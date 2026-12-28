@@ -118,6 +118,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const view = chat.view = createChatView(chat);
     const input = chat.input = createChatInput(chat);
     const { composerBar } = input;
+    let composing = false, pendingView = null;
+    input.textarea.addEventListener('compositionstart', () => { composing = true; });
+    input.textarea.addEventListener('compositionend', () => {
+      composing = false;
+      if (pendingView !== null) tab.setTui?.(pendingView);
+      pendingView = null;
+    });
     view.host.append(view.header, view.timelineWrap, input.footer);
     if (chat.talkFits && (talkEnabled(provider) || forkOf)) chat.useTalk();
     view.syncTui();
@@ -134,7 +141,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       host: view.host,
       isAgentChat: true,
       get hermitTui() { return chat.hermitTui; },
-      ...(external || lead ? {} : { setTui(on) {
+      ...(external || lead || provider === 'agy' ? {} : { setTui(on) {
+        if (composing) { pendingView = Boolean(on); return; }
+        if (chat.hermitTui === Boolean(on)) return;
         chat.hermitTui = Boolean(on);
         view.syncTui();
         link.scheduleConversationSave();

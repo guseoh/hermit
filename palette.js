@@ -55,6 +55,7 @@ const click = id => () => byId(id).click();
 const reviewFolder = async () => projectDirectory(reviewCwd() ?? await api.home());
 
 function paletteCommands() {
+  const bindings = window.hermitKeybindings?.list() ?? [];
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
@@ -163,7 +164,13 @@ function paletteCommands() {
     ]),
     ['설정', '절전 방지 설정…', '', 'sleep power 절전', () => byId('sleep-menu').showPopover()],
     ['설정', '리소스 관리자', '', 'memory resource 메모리 리소스', () => byId('resource-menu').showPopover()]
-  ].map(([group, label, keys, words, run, previewPreset]) => ({ group, label, keys, words, run, ...(previewPreset ? { previewPreset } : {}) }));
+  ].map(([group, label, keys, words, run, previewPreset]) => {
+    const combination = keys && window.hermitKeymap?.canonical(keys);
+    const matches = combination ? bindings.filter(binding => binding.defaultKeys === combination) : [];
+    const action = matches.length === 1 ? matches[0] : matches.find(binding => binding.label === label);
+    return { group, label, keys: action?.keys ?? keys, words, run,
+      ...(action ? { commandId: action.id } : {}), ...(previewPreset ? { previewPreset } : {}) };
+  });
   for (const task of tasks) {
     commands.push({
       group: '작업으로 이동', taskId: task.id, label: task.name, keys: agentName(task),
@@ -230,9 +237,14 @@ function paletteRecent() {
     return Array.isArray(list) ? list.filter(item => typeof item === 'string').slice(0, 8) : [];
   } catch { return []; }
 }
+function commandIdentity(command) {
+  const id = command.id || command.commandId || ((command.origin ?? command.group) + '\u0000' + command.label);
+  const target = command.targetId ?? command.taskId ?? command.cwd ?? command.detail ?? '';
+  return target ? JSON.stringify([id, target]) : id;
+}
 function rememberPaletteCommand(command) {
   if (command.taskId || !command.label || command.group === '열린 탭') return;
-  const key = (command.origin ?? command.group) + '\u0000' + command.label;
+  const key = commandIdentity(command);
   localStorage.setItem(paletteRecentKey, JSON.stringify([key, ...paletteRecent().filter(item => item !== key)].slice(0, 8)));
 }
 
@@ -366,14 +378,22 @@ function renderPalette() {
     // 글자를 치기 전에는 최근 작업 다섯 개만. 나머지는 이름을 치거나 Ctrl+K로 찾는다.
     const shown = new Set(tasks.filter(task => !closedTasks.has(task.id)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, 5).map(task => task.id));
     paletteItems = paletteItems.filter(command => !command.taskId || shown.has(command.taskId));
-    const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
-    const recent = paletteRecent().map(key => byKey.get(key)).filter(Boolean)
+    const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [commandIdentity(command), command]));
+    const oldKeys = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
+    const recent = [...new Set(paletteRecent().map(key => byKey.get(key) ?? oldKeys.get(key)).filter(Boolean))]
       .map(command => ({ ...command, group: '최근', recentOf: command }));
-    paletteItems.unshift(...recent);
+    const promoted = new Set(recent.map(command => commandIdentity(command.recentOf)));
+    paletteItems = [...recent, ...paletteItems.filter(command => !promoted.has(commandIdentity(command)))];
   }
   if (paletteMode === 'all') paletteItems = window.hermitPaletteGroups.groupPalette(paletteItems);
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
   paletteList.replaceChildren();
+  if (paletteMode === 'all' && !terms.length && !window.hermitPrefix?.get?.()?.enabled) {
+    const hint = document.createElement('div');
+    hint.className = 'palette-group';
+    hint.textContent = '리더 키 꺼짐 · 설정에서 ‘리더’ 검색 후 키를 선택하세요.';
+    paletteList.append(hint);
+  }
   let group;
   paletteItems.forEach((command, index) => {
     if (command.group !== group) {

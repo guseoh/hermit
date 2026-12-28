@@ -3,7 +3,7 @@
 // 배치 저장에 남기지 않는 임시 탭이다(describeWorkTab이 null).
 import { textStats } from '../core/command-blocks.mjs';
 
-function openTextViewer({ title = '', source = '', text = '', area = workAreaFor() } = {}) {
+function openTextViewer({ title = '', source = '', text = '', origin = null, area = workAreaFor() } = {}) {
   const body = String(text ?? '');
   const stats = textStats(body);
   const host = document.createElement('section');
@@ -24,6 +24,16 @@ function openTextViewer({ title = '', source = '', text = '', area = workAreaFor
   copy.title = copy.ariaLabel = '모두 복사';
   setPanelIcon(copy, 'copy');
   header.append(name, info, copy);
+  if (origin) {
+    const id = origin.id;
+    const back = button('원래 셸로', () => {
+      if (origin.exited || id !== origin.id || !origin.section?.isConnected) return toast('원래 셸이 종료되었습니다.');
+      selectPane(origin, true);
+    });
+    back.className = 'nx-btn';
+    back.title = source + '로 돌아가기';
+    header.append(back);
+  }
   const pre = document.createElement('pre');
   pre.className = 'text-viewer-body';
   pre.tabIndex = 0;

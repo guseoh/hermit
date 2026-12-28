@@ -23,6 +23,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function close() {
     pop.hidden = true;
     openAnchor = null;
+    const toggle = pop.querySelector('[data-switch-display]');
+    if (toggle) toggle.onclick = null;
   }
 
   function positionNear(anchor) {
@@ -37,7 +39,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pop.style.top = top + 'px';
   }
 
-  function open({ anchor, mode = 'chat', provider = 'claude', session = null, sessionId = null } = {}) {
+  function open({ anchor, mode = 'chat', display = null, connection = null, steer = null, steerReady = false, switchDisplay = null, provider = 'claude', session = null, sessionId = null } = {}) {
     if (!pop.hidden && openAnchor === anchor) {
       close();
       return;
@@ -84,6 +86,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       mVal.textContent = '확인 전';
     }
     modelRow.append(mLbl, mVal);
+    for (const [label, value] of [
+      ['표시', display ?? (mode === 'chat' ? '채팅' : '터미널')],
+      ['실행', connection ?? (mode === 'chat' ? '확인 전' : 'CLI 터미널')],
+      ['중간 입력', mode !== 'chat' ? null : steer === null ? '확인 전' : !steer ? '미지원 · 다음 차례에 보내기' : steerReady ? '지금 끼워 넣기 가능' : '지원 · 실행 중에만 가능']
+    ]) {
+      if (!value) continue;
+      const row = document.createElement('div');
+      row.className = 'sp-row sp-capability';
+      const key = document.createElement('span'), text = document.createElement('span');
+      key.className = 'sp-key';
+      key.textContent = label;
+      text.className = 'sp-val';
+      text.textContent = value;
+      if (label === '표시' && switchDisplay) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.dataset.switchDisplay = 'true';
+        toggle.className = 'sp-copy-id';
+        toggle.textContent = display === 'TUI' ? 'GUI로 보기' : 'TUI로 보기';
+        toggle.title = '현재 대화와 초안을 유지하고 표시만 바꿉니다.';
+        toggle.onclick = () => { close(); switchDisplay(); };
+        text.append(' · ', toggle);
+      }
+      row.append(key, text);
+      ctxSec.append(row);
+    }
     ctxSec.append(modelRow);
 
     const hasCtx = Number.isFinite(session?.contextTokens) && session.contextTokens >= 0;

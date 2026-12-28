@@ -59,6 +59,20 @@
 .talk-tail { display:flex; flex-direction:column; gap:12px; width:min(100%,760px); margin-inline:auto; } /* .chat-turn과 같은 폭 */
 .talk-tail:empty { display:none; }
 .talk-ask { display:flex; flex-direction:column; gap:10px; padding:14px; border:1px solid var(--border-strong); border-radius:var(--r-md); background:var(--card); font-size:var(--text-sm); }
+.talk-ask.is-compact { padding: 0; border: none; background: transparent; }
+.talk-ask.is-compact > :not(.talk-compact, .talk-review) { display: none; }
+.chat-timeline:has(.talk-ask.is-compact) { padding-block: 4px; }
+.talk-ask .talk-compact { justify-content: center; width: 100%; }
+.talk-ask .talk-compact[hidden] { display: none; }
+dialog.talk-review[open] {
+  display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 12px;
+  width: min(700px, 94vw); max-width: 94vw; max-height: 94vh; padding: 16px;
+  background: var(--card); color: var(--foreground); border: 1px solid var(--border-strong);
+}
+.talk-review-body { min-width: 0; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.talk-review-body pre { margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--canvas); font: var(--text-sm)/1.6 var(--mono); }
+.talk-review .talk-ask-acts { max-height: 36vh; overflow: auto; justify-content: flex-end; }
+.talk-review .talk-review-body .talk-diff-wrap { max-height: none; }
 .talk-ask:focus { outline:var(--focus-ring); outline-offset:1px; }
 .talk-ask header { display:flex; align-items:center; gap:9px; min-width:0; }
 .talk-ask header .nx-i { flex:none; display:inline-flex; width:15px; height:15px; color:var(--state-waiting); }
@@ -83,6 +97,9 @@
 .talk-act:focus-visible, .talk-link:focus-visible, .talk-more:focus-visible { outline:var(--focus-ring); outline-offset:2px; }
 .talk-act kbd { padding:0; border:0; background:transparent; color:inherit; opacity:.65; font:var(--text-2xs) var(--mono); }
 .talk-ask-acts .talk-link { font-size:var(--text-sm); padding-inline:8px; }
+.talk-fields { display:grid; gap:12px; max-height:min(42vh, 360px); overflow:auto; padding:3px; }
+.talk-optional summary { min-height:26px; cursor:pointer; color:var(--muted-foreground); }
+.talk-optional .talk-field + .talk-field { margin-top:12px; }
 .talk-field { display:flex; flex-direction:column; gap:6px; margin:0; padding:0; border:0; min-width:0; }
 .talk-field legend, .talk-field > label { padding:0; margin-bottom:4px; font-weight:600; overflow-wrap:anywhere; }
 .talk-option { display:flex; align-items:flex-start; gap:8px; padding:3px 0; cursor:pointer; }

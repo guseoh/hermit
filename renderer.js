@@ -118,12 +118,18 @@ function toast(message, { kind = 'info', timeout, action, actions, eventKey, tar
   const derived = window.hermitNoticeRules?.noticeKey({ eventKey, text, target }) ?? null;
   const key = derived ?? (action ? action.run : text);
   if (!action && target) action = { label: '이동', run: () => openNoticeTarget(target) };
-  const prior = derived && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
+  const now = Date.now();
+  // 대상 없는 단순 안내는 최근 1분만 묶는다. 다른 동작이나 등급을 섞지 않는다.
+  const plain = !derived && !action && !actions?.length;
+  const prior = recentNotices.find(n => n.key === key && n.text === text && n.kind === kind && !n.resolved &&
+    (derived || (plain && !n.action && !n.actions?.length && now - n.at < 60000)));
   const same = [...toastHost.children].find(n => !n.dataset.leaving && !n.notice.resolved && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
   if (same) {
     same.notice.count++;
     same.notice.read = false;
-    same.notice.at = Date.now();
+    same.notice.at = now;
+    const index = recentNotices.indexOf(same.notice);
+    if (index > 0) recentNotices.unshift(...recentNotices.splice(index, 1));
     if (action) same.notice.action = action;
     if (actions) same.notice.actions = actions;
     same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
@@ -132,11 +138,11 @@ function toast(message, { kind = 'info', timeout, action, actions, eventKey, tar
   }
   const node = document.createElement('div');
   node.className = 'toast';
-  node.notice = prior || {id: typeof key === 'string' ? key : crypto.randomUUID(), text, key, action, count: 0, kind, target: target ?? null};
+  node.notice = prior || {id: derived || crypto.randomUUID(), text, key, action, count: 0, kind, target: target ?? null, firstAt: now};
   if (action) node.notice.action = action;
   if (actions) node.notice.actions = actions;
   node.notice.read = false;
-  node.notice.at = Date.now();
+  node.notice.at = now;
   node.notice.count++;
   if (prior) recentNotices.splice(recentNotices.indexOf(prior),1);
   recentNotices.unshift(node.notice);
@@ -804,11 +810,13 @@ function openShellRecords(open = true) {
 }
 window.showShellRecords = () => { openShellRecords(); renderResults(); };
 function renderShellRecords(pane, list, records, hasAgent) {
-  const say = (text, kind) => { const node = document.createElement('p'); node.className = 'rp-empty'; node.dataset.emptyKind = kind; node.textContent = text; list.append(node); };
+  const say = (text, kind) => { const node = document.createElement('p'); node.className = 'rp-empty'; node.dataset.emptyKind = kind; node.textContent = text;
+    if (kind !== 'no-match') node.append(button('기록 열기', () => window.hermitRecords.open()));
+    list.append(node); };
   const scope = byId('results-scope').value, query = byId('results-search').value.trim();
   const filtered = Boolean(query) || scope !== 'session';
   if (!pane && !filtered) return say('연결된 터미널이 없습니다. 터미널을 열어 명령을 실행하세요.', 'disconnected');
-  if (!hasAgent && !filtered) say(window.hermitResultModel.emptyResultText(), 'no-results');
+  if (!hasAgent && !filtered && !records.length) say(window.hermitResultModel.emptyResultText(), 'no-results');
   if (filtered && !records.length) {
     say('조건에 맞는 결과가 없습니다.', 'no-match');
     const reset = button('필터 초기화', () => { byId('results-search').value = ''; byId('results-scope').value = 'session'; renderResults(); });
@@ -936,7 +944,13 @@ function sendPtyResize(pane) {
 const paneResizeQueue = new Set();
 let paneResizeFrame = 0;
 const paneResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
-  for (const entry of entries) if (entry.target.hermitPane) paneResizeQueue.add(entry.target.hermitPane);
+  // 크기 관찰 시점에는 배치가 이미 끝났다. 다음 프레임에 숨은 패인의 폭을 다시 읽지 않는다.
+  for (const { target } of entries) {
+    const pane = target.hermitPane;
+    if (!pane) continue;
+    if (target.clientWidth && target.clientHeight && pane.fittedBox !== target.clientWidth + 'x' + target.clientHeight) paneResizeQueue.add(pane);
+    else paneResizeQueue.delete(pane);
+  }
   if (paneResizeQueue.size && !paneResizeFrame) paneResizeFrame = requestAnimationFrame(() => {
     paneResizeFrame = 0;
     for (const pane of paneResizeQueue) {
@@ -963,7 +977,7 @@ function refreshPaneControls(tab) {
   if (!pane) return;
   const host = tab.workArea ? (tab.workArea.current === tab ? tab.workArea.actions : null) : byId('dock-pane-actions');
   if (host && pane.actions.parentElement !== host) host.replaceChildren(pane.actions);
-  pane.section.dataset.active = 'true';
+  if (pane.section.dataset.active !== 'true') pane.section.dataset.active = 'true';
 }
 
 // 지금 사용자가 보고 있는 터미널인가(창이 보이고, 그 탭이 앞에 있고, 창에 포커스가 있다).
@@ -1047,11 +1061,15 @@ function selectTab(tab, focus = true) {
   window.hermitTopBar?.schedule?.();
 }
 
-// T07: 탭·패인 전환의 결과 목록 다시 그리기(회당 7~15ms)는 선택 표시가 그려진 뒤로 미룬다(같은 프레임 안에서 여러 번이면 한 번).
+// T07: 탭·패인 전환의 결과 목록은 선택 표시와 함께 프레임당 한 번만 그린다.
 let resultsTimer = 0;
 function scheduleResults() {
-  if (resultsTimer) return;
-  resultsTimer = requestAnimationFrame(() => setTimeout(() => { resultsTimer = 0; renderResults(); }, 0));
+  // 다른 보기를 열어 둔 동안에는 setReview가 결과로 돌아올 때 그린다.
+  if (resultsTimer || byId('results-panel').dataset.review !== 'results') return;
+  resultsTimer = requestAnimationFrame(() => {
+    resultsTimer = 0;
+    if (byId('results-panel').dataset.review === 'results') renderResults();
+  });
 }
 window.flushResultsForTest = () => { if (resultsTimer) { cancelAnimationFrame(resultsTimer); resultsTimer = 0; } renderResults(); };
 
@@ -1416,7 +1434,7 @@ function openUnwrappedView(pane) {
   const text = selection
     ? selection.split(/\r?\n/).map(line => line.trimEnd()).join('\n')
     : unwrappedRecent(pane);
-  return window.hermitTextViewer.open({ title: selection ? '선택 영역' : '최근 출력', source, text, area: pane.tab.workArea ?? workAreaFor() });
+  return window.hermitTextViewer.open({ title: selection ? '선택 영역' : '최근 출력', source, text, origin: pane, area: pane.tab.workArea ?? workAreaFor() });
 }
 window.openUnwrappedView = openUnwrappedView;
 
@@ -1727,10 +1745,13 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
     if (pane.running) {
       api.input(pane.id, data).catch(report);
       // Broadcast Input 활성 시 다른 열린 분할 패인에도 동일 키 입력 전파
-      if (broadcastActive && pane.tab?.workArea && typeof leaves === 'function') {
-        for (const leaf of leaves()) {
-          const other = leaf.workArea?.current?.activePane;
-          if (other && other !== pane && other.running) api.input(other.id, data).catch(() => {});
+      if (broadcastActive && broadcastTargets.has(pane) && validateBroadcast() && data !== '\x1b[I' && data !== '\x1b[O') {
+        const group = broadcastTargets;
+        for (const other of group.keys()) {
+          if (other !== pane) api.input(other.id, data).catch(error => {
+            if (broadcastTargets === group) setBroadcastInput(false, '일부 터미널에 입력하지 못해 동시 입력을 껐습니다. 각 칸을 확인하세요.');
+            report(error);
+          });
         }
       }
     }
@@ -2053,6 +2074,7 @@ function disposePane(pane) {
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
+  if (broadcastActive && broadcastTargets.has(pane)) validateBroadcast();
   window.hermitWork?.remove(pane.id);
   announceAgentGone(pane, 'closed');
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
@@ -2149,7 +2171,7 @@ function queueOutputFeed(pane, data) {
   if (!outputFeedTimer) outputFeedTimer = setTimeout(flushOutputFeeds, 40);
 }
 
-// 06: 숨은 패인의 대량 출력을 32KB 이하 안전한 조각(UTF-16 서로게이트·ESC 보존)으로 나눠
+// 06: 숨은 패인의 대량 출력을 작은 조각(UTF-16 서로게이트·ESC 보존)으로 나눠
 // 라운드로빈으로 공정하게 공급해 메인 스레드 정지와 활성 입력 에코 지연을 막는다.
 const hiddenOutputPanes = new Set();
 let bgFlushTimer = 0;
@@ -2222,8 +2244,7 @@ function scheduleBgFlush(delayMs = 0) {
       scheduleBgFlush(Math.min(20, Math.ceil(activeInputGraceUntil - now)));
       return;
     }
-    const queue = [...hiddenOutputPanes];
-    const pane = queue[0];
+    const pane = hiddenOutputPanes.values().next().value;
     hiddenOutputPanes.delete(pane);
     if (!panes.has(pane.id) || !pane._bgChunks?.length) {
       if (hiddenOutputPanes.size) scheduleBgFlush(0);
@@ -2234,11 +2255,18 @@ function scheduleBgFlush(delayMs = 0) {
       if (hiddenOutputPanes.size) scheduleBgFlush(0);
       return;
     }
-    const slice = takeHiddenSlice(pane, 32768);
-    if (pane._bgChunks.length) hiddenOutputPanes.add(pane);
+    const slice = takeHiddenSlice(pane, 16384);
     if (slice) {
       const id = pane.id;
-      pane.terminal.write(window.hermitMapTerminalOutput?.(pane, slice) ?? slice, () => api.ptyAck?.(id, slice.length));
+      // 패인마다 쓰기 하나만 진행한다. 느린 xterm에 다음 묶음이 쌓여 키 입력을 막지 않게 한다.
+      pane.bgWriting = true;
+      pane.terminal.write(window.hermitMapTerminalOutput?.(pane, slice) ?? slice, () => {
+        api.ptyAck?.(id, slice.length);
+        pane.bgWriting = false;
+        if (panes.get(id) !== pane || !pane._bgChunks.length) return;
+        hiddenOutputPanes.add(pane);
+        scheduleBgFlush();
+      });
       pane.lastOutputAt = Date.now();
       pane.outputCount = (pane.outputCount ?? 0) + 1;
       queueOutputFeed(pane, slice);
@@ -2265,6 +2293,7 @@ api.onData((id, data) => {
     }
   } else {
     (pane._bgChunks ??= []).push(data);
+    if (pane.bgWriting) return;
     hiddenOutputPanes.add(pane);
     scheduleBgFlush(0);
   }
@@ -2276,6 +2305,7 @@ api.onExit((id, code, reason) => {
   pane.cancelShellStart?.();
   pane.shellStartPending = false;
   pane.running = false;
+  if (broadcastActive && broadcastTargets.has(pane)) validateBroadcast();
   pane.exited = true;
   // 사용자가 취소한 것이 아니다. 셸 없이 띄운 것이면 CLI가 스스로 끝난 것이다.
   pane.cancelInitialPrompt?.(pane.direct && reason !== 'service-lost' ? 'cli-exited' : 'pane-closed');
@@ -2692,7 +2722,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     toggle.title = description;
     if (hadFocusInside) toggle.focus({ preventScroll: true });
     window.syncCornerPanelFlags?.();
-    scheduleFit();
+    // 두 패널의 접힘이 모두 정해진 뒤 fitSidebars에서 한 번만 맞춘다.
     if (id === 'results-panel') updateExportButtons();
   };
   // 3차 분석 C2: 오른쪽 도크는 처음에 접힌 레일로 시작한다(첫 화면 단추를 덜어 낸다). 예전 설치본의 '펼침' 기록은 한 번 접는다.
@@ -2745,10 +2775,10 @@ function setPanelOverlay(id) {
   panelOverlay = id;
   if (id) document.body.dataset.overlay = id === 'workspaces-panel' ? 'left' : 'right';
   else delete document.body.dataset.overlay;
-  fitSidebars();
+  fitSidebars(true);
   if (id === 'workspaces-panel') window.scheduleTerminalList?.();
 }
-function fitSidebars() {
+function fitSidebars(overlayOnly = false) {
   const sizes = panelSizes();
   const shown = window.hermitPanelFit.fitNextPanels(sizes);
   lastFit = { ...shown, columns: sizes.columns };
@@ -2765,7 +2795,8 @@ function fitSidebars() {
     else if (!narrow && autoMaximized) { if (autoMaximized.dataset.maximized) toggleMaximizedPanel(autoMaximized); autoMaximized = null; }
   }
   window.syncCornerPanelFlags?.();
-  scheduleFit();
+  // 겹친 패널만 여닫으면 칸의 크기는 같다. 실제 너비 변화는 패인 크기 관찰자가 처리한다.
+  if (overlayOnly !== true || !paneResizeObserver) scheduleFit();
 }
 function toggleSidebar(id, collapsed) {
   const left = id === 'workspaces-panel';
@@ -2810,17 +2841,35 @@ fitSidebars();
 
 // Phase C: 멀티 패인 동시 입력(Broadcast Input) 제어
 let broadcastActive = false;
-function setBroadcastInput(next) {
-  broadcastActive = Boolean(next);
+let broadcastTargets = new Map();
+function visibleBroadcastPanes() {
+  return leaves().filter(leaf => !document.body.classList.contains('panel-maximized') || leaf.dataset.maximized)
+    .map(leaf => leaf.workArea?.current?.activePane)
+    .filter(p => p?.running && !p.exited && panes.get(p.id) === p);
+}
+function validateBroadcast() {
+  if (!broadcastActive) return false;
+  const current = visibleBroadcastPanes();
+  if (current.length === broadcastTargets.size && current.every(p => broadcastTargets.has(p) && broadcastTargets.get(p) === p.runId)) return true;
+  return setBroadcastInput(false, '입력 대상이 바뀌어 동시 입력을 껐습니다.');
+}
+function setBroadcastInput(next, message) {
+  if (next) window.closePanelOverlay?.();
+  const targets = next ? visibleBroadcastPanes() : [];
+  for (const leaf of leaves()) leaf.toggleAttribute('data-broadcast', targets.includes(leaf.workArea?.current?.activePane));
+  broadcastTargets = new Map(targets.map(p => [p, p.runId]));
+  broadcastActive = broadcastTargets.size > 0;
   document.body.classList.toggle('broadcast-input', broadcastActive);
   const badge = byId('status-broadcast-badge');
+  const names = targets.map(p => tabLabel(p.tab)).join(', ');
   if (badge) {
     badge.hidden = !broadcastActive;
-    const count = typeof leaves === 'function' ? leaves().filter(l => l.workArea?.current?.activePane?.running).length : 0;
-    badge.textContent = 'BROADCAST · ' + Math.max(1, count) + '패인';
+    badge.textContent = '동시 입력 · ' + targets.length + '곳';
+    badge.title = badge.ariaLabel = names + ' · 동시 입력 끄기 (Ctrl+B B)';
   }
-  toast(broadcastActive ? '동시 입력(Broadcast) 켜짐 — 모든 분할 패인에 입력됩니다.' : '동시 입력(Broadcast)을 껐습니다.', { kind: broadcastActive ? 'warn' : 'info', timeout: 2200 });
+  toast(message || (broadcastActive ? '동시 입력 ' + targets.length + '곳 · ' + names : next ? '입력 가능한 터미널이 없습니다.' : '동시 입력을 껐습니다.'), { kind: broadcastActive || message ? 'warn' : 'info', timeout: 3200 });
   return broadcastActive;
 }
+document.addEventListener('hermit-selection', validateBroadcast);
 byId('status-broadcast-badge')?.addEventListener('click', () => setBroadcastInput(false));
-window.hermitBroadcast = { isActive: () => broadcastActive, set: setBroadcastInput, toggle: () => setBroadcastInput(!broadcastActive) };
+window.hermitBroadcast = { isActive: () => broadcastActive, validate: validateBroadcast, set: setBroadcastInput, toggle: () => setBroadcastInput(!broadcastActive) };

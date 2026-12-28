@@ -44,8 +44,9 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  height: 22px;
-  min-height: 22px;
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
   margin: 0 2px;
   padding: 0 7px;
   border: 0;
@@ -87,7 +88,7 @@
 .pane-head[data-kind=failed] { background: var(--fail-bg); box-shadow: inset 0 2px 0 var(--state-failed); }
 /* 색이 깔린 머리에서는 흐린 글자가 밝은 화면에서 4.5:1에 못 미친다. 한 단계 진하게 쓴다. */
 .pane-head:is([data-kind=approval], [data-kind=input], [data-kind=failed]) { --ink-secondary: color-mix(in srgb, var(--ink-primary) 80%, transparent); --ink-muted: var(--ink-secondary); }
-.pane-head[data-merged=true] { flex: 0 1 auto; height: calc(var(--header-h) - 6px); max-width: 70%; border: 0; border-radius: 6px; -webkit-app-region: no-drag; }
+.pane-head[data-merged=true] { flex: 0 0 auto; height: calc(var(--header-h) - 6px); max-width: 70%; border: 0; border-radius: 6px; -webkit-app-region: no-drag; }
 .pane-head[data-merged=true]:not([data-kind=approval], [data-kind=input], [data-kind=failed]) { background: transparent; }
 .pane-head[data-merged=true] > :is(.ph-mark, .ph-name, .ph-branch) { display: none; }
 /* 탭이 이미 같은 이름을 다 보이면 머리는 지금 하는 일과 브랜치만 보인다(U03). */
@@ -124,7 +125,7 @@
 /* 낮은 창에서 탭 줄에 합친 머리: 좁으면 글자·분할·되돌리기(⋯ 메뉴에도 있다)를 빼고 허용·거절·⋯은 늘 남긴다. 줄어드는 것은 탭이다. */
 .pane-head[data-merged=true]:is([data-width=s], [data-width=xs]) { flex: none; max-width: none; padding: 0 2px; }
 .pane-head[data-merged=true]:is([data-width=s], [data-width=xs]) :is(.ph-text, .ph-flow, [data-act=split], [data-act=zoom]) { display: none; }
-.workspace-panel .pane-tabbar:has(> .pane-head[data-merged=true]:is([data-width=s], [data-width=xs])) > .pane-tabs { flex: 1 1 0; min-width: 0; }
+.workspace-panel .pane-tabbar:has(> .pane-head[data-merged=true]) > .pane-tabs { flex: 1 1 0; min-width: 0; }
 /* 좁을수록 글자부터 뺀다. 단추는 남는다(480px 미만에서도 허용·거절·다시 시작·⋯). */
 .pane-head:is([data-width=m], [data-width=s], [data-width=xs]) :is(.ph-branch, .ph-effort, .ph-context i) { display: none; }
 .pane-head:is([data-width=s], [data-width=xs]) :is(.ph-model, .ph-context) { display: none; }

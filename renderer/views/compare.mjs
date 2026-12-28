@@ -85,7 +85,15 @@ async function openCompare(task) {
     } catch (error) { report(error); }
   });
   mergeSelected.id = 'compare-merge-selected';
-  controls.replaceChildren(picker, run, button('검증 상태 새로고침', () => openCompare(task)), mergeTarget, mergeSelected);
+  const scope = toolElement('p', '', 'tool-muted');
+  const syncScope = () => {
+    const profile = profiles.find(entry => entry.id === picker.value);
+    scope.textContent = (profile ? group.length + '개 작업 검증 · ' + profile.command : '공통 검증 프로필 없음')
+      + '  /  병합 대상 · ' + mergeTarget.value;
+  };
+  picker.onchange = mergeTarget.onchange = syncScope;
+  syncScope();
+  controls.replaceChildren(scope, picker, run, button('검증 상태 새로고침', () => openCompare(task)), mergeTarget, mergeSelected);
   if (!profiles.length) controls.append(button('공통 실행 프로필 설정', () => { dialog.close(); showRunProfiles(task.worktree.root); }));
   // 같은 조건 비교인지: 후보마다 시작(기준) 커밋이 같아야 diff·검증을 나란히 볼 수 있다.
   const bases = new Set(group.map(item => item.worktree?.head).filter(Boolean));
@@ -96,9 +104,11 @@ async function openCompare(task) {
     : bases.size ? '모든 후보의 기준 커밋 ' + [...bases][0].slice(0, 8) : '기준 커밋 기록 없음';
   controls.after(baseNote);
   const shownFiles = 40;
+  const previous = columns.querySelector('.compare-column[data-shown=true]')?.dataset.cwd;
   columns.replaceChildren(...group.map(item => {
     const column = document.createElement('section');
     column.className = 'compare-column';
+    column.dataset.cwd = item.cwd;
     const head = document.createElement('header');
     const title = document.createElement('strong');
     title.textContent = nameOf(item);
@@ -167,6 +177,26 @@ async function openCompare(task) {
     }, () => { files.textContent = '변경을 읽지 못했습니다.'; });
     return column;
   }));
+  dialog.querySelector('.compare-switch')?.remove();
+  if (group.length > 1) {
+    const picker = document.createElement('select');
+    picker.className = 'compare-switch';
+    picker.ariaLabel = '같은 항목으로 비교 대상 전환';
+    group.forEach((item, i) => picker.add(new Option(nameOf(item), String(i))));
+    picker.selectedIndex = Math.max(0, group.findIndex(item => item.cwd === previous));
+    const show = () => {
+      const current = columns.querySelector('[data-shown=true]');
+      const children = [...(current?.children || [])];
+      const index = children.findIndex(child => child.getBoundingClientRect().bottom > dialog.getBoundingClientRect().top);
+      const top = children[index]?.getBoundingClientRect().top;
+      [...columns.children].forEach((column, i) => { column.dataset.shown = String(i === picker.selectedIndex); });
+      const next = columns.children[picker.selectedIndex]?.children[index];
+      if (next && top != null) dialog.scrollTop += next.getBoundingClientRect().top - top;
+    };
+    picker.onchange = show;
+    columns.before(picker);
+    show();
+  }
   if (!dialog.open) dialog.showModal();
   clearTimeout(dialog.verifyTimer);
   const refreshVerdicts = async () => {

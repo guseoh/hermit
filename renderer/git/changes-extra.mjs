@@ -1,4 +1,6 @@
 // 변경 탭 보조 기능(G4): 파일별 변경 버리기(자동 백업 + 되돌리기 토스트)와 잠시 보관(stash) 그룹.
+import { confirmDiscard } from './discard.mjs';
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
   const changesView = document.getElementById('changes-view');
@@ -84,25 +86,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function discardFile(cwd, file, kind) {
     try {
-      const res = await api.gitDiscard(cwd, file, kind);
-      window.refreshGit?.(true);
-      window.hermitGitStatusbar?.refresh(true);
-      window.toast?.(`${file} 변경을 버렸습니다`, {
-        timeout: 10000,
-        action: res.backupRef ? {
-          label: '되돌리기',
-          run: async () => {
-            await api.checkpointRestore(res.root, res.backupTaskId, res.backupRef);
-            window.refreshGit?.(true);
-            window.hermitGitStatusbar?.refresh(true);
-            window.toast?.(`${file} 변경을 복원했습니다`, { kind: 'info', timeout: 2500 });
-          }
-        } : undefined
-      });
+      const row = [...changesList.querySelectorAll('.change-file')].find(node => node.dataset.file === file && node.dataset.kind === kind);
+      await confirmDiscard({ cwd, file, kind, anchor: row?.closest('.change-row'),
+        retry: () => discardFile(cwd, file, kind), summary: row?.querySelector('.change-stat')?.textContent,
+        valid: () => window.reviewCwd?.() === cwd,
+        apply: (expected, id) => api.gitDiscard(cwd, file, kind, expected, id) });
     } catch (error) { window.report?.(error); }
   }
 
-  // 2. #changes-list에 렌더링된 unstaged/new 행에 [↶] 버리기 버튼 부착
   function decorateChangeRows() {
     const cwd = window.reviewCwd?.();
     if (!cwd || !changesList) return;
@@ -111,16 +102,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const fileBtn = line.querySelector('.change-file');
       const kind = fileBtn?.dataset.kind;
       const file = fileBtn?.dataset.file;
-      if (!file || (kind !== 'unstaged' && kind !== 'new')) continue;
+      if (!file) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'stage-toggle change-discard';
-      btn.title = btn.ariaLabel = `${file} 변경 버리기 (자동 백업)`;
-      if (typeof window.setPanelIcon === 'function') window.setPanelIcon(btn, 'refresh');
-      btn.onclick = () => discardFile(cwd, file, kind);
-      const tabBtn = line.querySelector('.diff-preview');
-      if (tabBtn) tabBtn.before(btn);
-      else line.append(btn);
+      btn.title = btn.ariaLabel = file + ' 파일 동작';
+      btn.setAttribute('aria-haspopup', 'menu');
+      window.setPanelIcon(btn, 'more');
+      btn.onclick = () => {
+        const rect = btn.getBoundingClientRect();
+        const mark = line.querySelector('.review-mark');
+        window.showContextMenu([
+          ...(mark ? [[mark.title, () => mark.click()]] : []),
+          ['변경 미리보기', () => line.querySelector('.diff-preview')?.click()],
+          ...(['new', 'unstaged'].includes(kind) ? [null,
+            [kind === 'new' ? '새 파일 삭제…' : '변경 버리기…', () => discardFile(cwd, file, kind)]] : [])
+        ], rect.right - 180, rect.bottom + 2, file + ' 파일 동작');
+      };
+      line.onkeydown = event => {
+        if (event.key === 'Escape') { event.stopPropagation(); fileBtn.focus(); }
+      };
+      line.append(btn);
     }
   }
 

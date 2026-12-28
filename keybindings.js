@@ -130,7 +130,7 @@ function isAgentTerminal(pane) {
 window.addEventListener('keydown', event => {
   // Never steal keys mid-composition (Korean IME), and leave modal dialogs alone.
   if (event.isComposing || event.keyCode === 229 || event.metaKey || document.querySelector('dialog[open]')) return;
-  if (window.keybindingRecording) return;
+  if (window.keybindingRecording || event.isComposing || event.keyCode === 229 || event.key === 'Process') return;
   const binding = keybindings.find(({ match }) => match && match.code === event.code && match.ctrl === event.ctrlKey &&
     match.shift === event.shiftKey && match.alt === event.altKey);
   if (!binding) return;

@@ -1,9 +1,13 @@
 // 터미널 입력·스크롤바: Shift+Enter가 \r(제출)로 나가지 않고, 스크롤백이 있으면 스크롤바가 사라지지 않는다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
   // 보이는 터미널 하나를 골라 테스트용 핸들로 잡는다.
+  // 좁은 창에선 변경 패널이 터미널 위에 뜬다. 조작할 칸을 드러내고 시험이 끝나면 되돌린다.
+  const restorePanel = await evaluate('byId("results-panel").dataset.collapsed === "false"');
+  if (restorePanel) await evaluate('toggleSidebar("results-panel",true);0');
   const found = await evaluate(`(() => {
     const pane = [...panes.values()].find(p => p.terminal && p.section.offsetParent && p.running);
     if (!pane) return false;
+    activateWorkAreaTab(pane.tab); selectPane(pane, true);
     window.__inputProbe = { pane, sent: [] };
     // 끝날 때 떼어 낸다. 남겨 두면 뒤 시나리오의 터미널 입력(포커스 알림 등)에서 지운 핸들을 읽다 오류가 난다.
     window.__inputProbe.listener = pane.terminal.onData(data => window.__inputProbe.sent.push(data));
@@ -29,9 +33,17 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     return { width: Math.round(box.width), slider: Math.round(el.querySelector('.slider').getBoundingClientRect().width), right: Math.round(host.right - box.right), scrollbar: window.__inputProbe.pane.section.dataset.scrollbar };
   })()`);
   assert.deepEqual(await geometry(), { width: 6, slider: 6, right: 0, scrollbar: 'thin' });
-  const barBox = await evaluate(`(() => { const r = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  // 패널 맞춤 뒤 실제로 포인터를 받을 수 있는 위치를 찾고 전환이 끝날 때까지 기다린다.
+  const barBox = await waitFor(() => evaluate(`(() => {
+    const bar = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical');
+    const r = bar.getBoundingClientRect();
+    for (const fraction of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+      const x = r.left + r.width / 2, y = r.top + r.height * fraction;
+      if (bar.contains(document.elementFromPoint(x, y))) return {x, y};
+    }
+  })()`), '터미널 스크롤바 포인터 위치');
   await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: barBox.x, y: barBox.y });
-  await sleep(250);
+  await waitFor(async () => (await geometry()).width === 10, '스크롤바 펼침');
   assert.deepEqual(await geometry(), { width: 10, slider: 10, right: 0, scrollbar: 'thin' });
   await shot('92-terminal-scrollbar-hover');
   await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
@@ -95,5 +107,6 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   const promptLine = '(() => { const b = window.__inputProbe.pane.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY)?.translateToString(true).trim() ?? ""; })()';
   await evaluate('window.__inputProbe.pane.terminal.input("\\x03", true); true');
   await waitFor(async () => /^\S?$/.test(await evaluate(promptLine)), 'empty prompt line', 15000);
+  if (restorePanel) await evaluate('toggleSidebar("results-panel",false);0');
   await evaluate(`(() => { const { pane, saved, listener } = window.__inputProbe; listener.dispose(); Object.assign(pane, saved); delete window.__inputProbe; return true; })()`);
 };

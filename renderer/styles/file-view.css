@@ -34,9 +34,14 @@
 }
 .file-view-statusbar > span { overflow: hidden; text-overflow: ellipsis; }
 .file-view-statusbar > .image-zoom { margin-left: auto; font-variant-numeric: tabular-nums; }
-.file-view-tools .segmented button { min-height: 20px; padding: 0 8px; }
-.file-view-tools > .icon-button { min-width: 24px; min-height: 24px; height: 24px; padding: 0; }
-.file-view-tools > button.ghost { min-height: 24px; font-size: var(--text-xs); }
+.file-view-picker { display:none; }
+@container (max-width: 440px) {
+  .file-view-tools .segmented.file-view-presets > button { display:none; }
+  .file-view-tools .file-view-picker { display:block; min-height:28px; max-width:130px; font-size:var(--text-xs); }
+}
+.file-view-tools .segmented button { min-height: 24px; padding: 0 8px; }
+.file-view-tools > .icon-button { min-width: 26px; min-height: 26px; height: 26px; padding: 0; }
+.file-view-tools > button.ghost { min-height: 26px; font-size: var(--text-xs); }
 
 /* F3 이미지: 맞춤은 가운데, 넘치면 끌어서 이동. 투명 배경 3가지 */
 .file-view-body.image-body { display: flex; flex-direction: column; overflow: hidden; }
@@ -171,3 +176,7 @@ body.csv-resizing { cursor: col-resize; user-select: none; }
 .change-thumb img { display: block; max-width: 160px; max-height: 160px; background: repeating-conic-gradient(color-mix(in srgb, var(--foreground) 10%, transparent) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
 .change-thumb[hidden] { display: none; }
 .bdiff-stage > .bdiff-pixels { align-self: flex-start; height: auto; }
+
+.csv-cell-detail summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.csv-cell-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; margin: 4px 0; font: inherit; }
+.csv-table td:has(.csv-cell-detail[open]) { height: auto; white-space: normal; }

@@ -18,7 +18,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
 
   let now = await read();
   assert.equal(now.badge, '', '셸 기록만 있으면 작업 결과 수는 없다');
-  assert.deepEqual([now.rows, now.head, now.empty], [0, '셸 기록 3건 · 실패 1', ['수집된 작업 결과가 없습니다.']]);
+  assert.deepEqual([now.rows, now.head, now.empty], [0, '셸 기록 3건 · 실패 1', []], '셸 기록이 있으면 중복 빈 안내를 표시하지 않는다');
   assert.equal(now.chip, true, '성공한 cd는 하단에 올리지 않는다');
   await evaluate('byId("commands").querySelector(".shell-records-toggle").click(); true');
   now = await read();
@@ -57,6 +57,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
   await evaluate(`closeTab(${pick('검토할 작업')}.tab); true`);
   await waitFor(() => evaluate('document.querySelector(".review-task-header").innerText.includes("닫힘")'), '닫힌 고정 표시');
   assert.equal((await read()).rows, 0);
+  assert.equal(await evaluate('reviewCwd() == null && !!document.querySelector("#review-task-header .review-reselect")'), true, '고정 종료 후에는 대체 폴더에 쓰지 않고 직접 고른다');
   await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); true');
 
   // 시작할 때 묶음 파일보다 먼저 그리라고 해도 오류를 내지 않고, 이미 그린 것을 지우지 않는다.
@@ -71,7 +72,18 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
     __reply('첫 번째 답', Date.now()); renderResults(); return true; })()`);
   const answer = () => evaluate('byId("commands").querySelector(".rp-result .rp-answer")?.textContent ?? null');
   await waitFor(async () => await answer() === '첫 번째 답', '요약에 답');
+  await evaluate('document.querySelector(".rp-return-toggle").click();0');
+  assert.equal(await evaluate('document.querySelectorAll(".rp-return-row").length'), 3);
+  await evaluate('document.querySelector(".rp-return [data-act=summary-log]").click();0');
+  assert.match(await evaluate('document.querySelector(".rp-return-log").textContent'), /로그가 없습니다/);
+  await shot('zz-summary-return');
+  await evaluate('document.querySelector(".rp-return [data-act=summary-read]").click();0');
+  assert.equal(await evaluate('document.querySelector(".rp-return-toggle").getAttribute("aria-expanded")'), 'false');
   await evaluate(`__reply('두 번째 답', Date.now()); true`);
   await waitFor(async () => await answer() === '두 번째 답', '열어 둔 요약이 새 답으로 바뀐다', 3000);
+  assert.match(await evaluate('document.querySelector(".rp-return-toggle").textContent'), /새 답변/);
+  await evaluate(`liveRuns.get('smoke-reply').files = [{path:'demo.js'}]; renderResults(); document.querySelector('.rp-return-toggle').click(); 0`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rp-return-row[data-changed]')].map(b=>b.dataset.act)`), ['commit']);
+  await shot('zz-return-delta');
   await evaluate(`(() => { const p = ${pick('입력할 작업')}; liveRuns.delete('smoke-reply'); Object.assign(p, { agentState: undefined, agentName: null, runId: undefined }); delete window.__reply; tasksSidebar(); return true; })()`);
 };

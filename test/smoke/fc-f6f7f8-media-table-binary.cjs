@@ -79,6 +79,11 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fs, path, fi
   assert.equal(await open('files-f6/broken.mp4'), 'video');
   await waitFor(() => evaluate(`${current}.host.dataset.loaded === 'error'`), 'broken mp4 falls back');
   assert.match(await evaluate(`${current}.host.querySelector('.file-meta-note').textContent`), /재생할 수 없습니다/);
+  await shot('fc-media-error');
+  fs.writeFileSync(path.join(dir, 'broken.mp4'), Buffer.from(webm, 'base64'));
+  await evaluate(`${current}.host.querySelector('.file-meta-card [data-retry-media]').click(); 0`);
+  await waitFor(() => evaluate(`${current}.host.dataset.loaded === 'true' && ${current}.mediaPlayer?.videoWidth === 160`), '파일 교체 후 다시 읽기');
+  assert.equal(await evaluate(`${current}.mediaPlayer.paused`), true);
   assert.equal(await open('files-f6/clip.mov'), 'binary');
 
   // 4) CSV 표: 머리 행 고정, 처음 5,000행, 따옴표·여러 줄 칸, 셀은 글자 그대로.
@@ -88,7 +93,10 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fs, path, fi
   assert.deepEqual(info, { rows: 5000, columns: 3, delimiter: ',', encoding: 'UTF-8', truncated: true });
   assert.match(await evaluate(`${current}.host.querySelector('.table-count').textContent`), /처음 5,000행만/);
   assert.deepEqual(await evaluate(`[...${current}.host.querySelectorAll('.csv-table thead th')].map(th => th.textContent)`), ['#', '이름', '설명', '값']);
-  assert.deepEqual(await evaluate(`[...${current}.host.querySelector('.csv-table tbody tr').cells].map(td => td.textContent)`), ['1', '홍, 길동', '여러\n줄 설명', '1']);
+  const detail = `${current}.host.querySelector('.csv-table tbody tr .csv-cell-detail')`;
+  assert.equal(await evaluate(`${detail}.querySelector('summary').textContent`), '여러…');
+  assert.equal(await evaluate(`${detail}.querySelector('summary').click(); ${detail}.open`), true);
+  assert.deepEqual(await evaluate(`[...${current}.host.querySelector('.csv-table tbody tr').cells].map(td => td.querySelector('pre')?.textContent ?? td.textContent)`), ['1', '홍, 길동', '여러\n줄 설명', '1']);
   assert.equal(await evaluate(`${current}.host.querySelectorAll('.csv-table tbody tr').length`), 5000);
   assert.equal(await evaluate(`getComputedStyle(${current}.host.querySelector('.csv-table thead th')).position`), 'sticky');
   // 열 폭 끌기(실제 마우스): 둘째 열을 60px 넓힌다.

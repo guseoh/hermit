@@ -168,6 +168,16 @@ export function detectAgyQuotaExhausted(text) {
   return { detected: true, model: modelMatch?.[1] ?? null };
 }
 
+// 상태바와 전체 보기는 로컬 대화 기록을 쓰지 않는다. 같은 상세를 다시 열어도 한 번만 읽는다.
+export function createLocalUsageReader(scan) {
+  let pending;
+  return (view, open) => {
+    if (view !== 'claude' || !open) return null;
+    pending ??= Promise.resolve().then(scan).finally(() => { pending = null; });
+    return pending;
+  };
+}
+
 function compactTokens(value) {
   if (value >= 1e6) return (value / 1e6).toFixed(value >= 1e7 ? 0 : 1) + 'M';
   if (value >= 1e3) return Math.round(value / 1e3) + 'k';
@@ -336,6 +346,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ?? (typeof currentPane === 'function' ? currentPane() : null);
     const running = window.hermitTerminalConfig?.runningAgent(pane);
     if (PROVIDERS.includes(running)) return running;
+    // 일반 셸에 초점이 있으면 다른 칸이나 직전에 고른 작업의 에이전트를 쓰지 않는다.
+    if (pane && !pane.tab?.task) return null;
     const provider = window.actionTask?.()?.provider;
     return PROVIDERS.includes(provider) ? provider : null;
   }
@@ -496,6 +508,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function renderPopover({ resetScroll = false } = {}) {
     if (!popover) return;
+    // 처음 여는 경우 showPopover 뒤에 표시 여부를 확인한다.
+    if (resetScroll && view === 'claude') queueMicrotask(readVisibleUsage);
     const prevScrollTop = resetScroll ? 0 : (popover.querySelector('.usage-pop-scroll')?.scrollTop ?? 0);
     const providers = availableProviders();
     if (view !== 'all' && !providers.includes(view) && !PROVIDERS.includes(view)) view = 'all';
@@ -758,9 +772,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     renderStatusBar();
   });
 
-  async function refreshClaudeLocal() {
-    try { claudeLocal = await api.claudeUsageScan(); } catch { claudeLocal = null; }
-    if (popover?.matches(':popover-open') && view === 'claude') renderPopover();
+  const refreshClaudeLocal = createLocalUsageReader(async () => {
+    try { claudeLocal = await api.claudeUsageScan(); }
+    catch (error) { claudeLocal = null; console.warn('Claude 로컬 집계 실패', error); }
+    if (popover?.matches(':popover-open') && view === 'claude') rerenderOpen();
+  });
+  function readVisibleUsage() {
+    return refreshClaudeLocal(view, popover?.matches(':popover-open') && !document.hidden);
   }
 
   const rerenderOpen = () => {
@@ -789,7 +807,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (next.agy?.status === 'ok') agyExhausted = null;
         saveCache();
       }
-      if (targets.includes('claude')) await refreshClaudeLocal();
+      if (targets.includes('claude')) void readVisibleUsage();
     } catch {}
     finally {
       for (const p of targets) pendingProviders.delete(p);

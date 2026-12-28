@@ -1,5 +1,5 @@
 // 새 오른쪽 패널의 실행·결과 본문(설계 H-4): 요청 · 한 일 · 답 · 바뀐 파일 · 병합까지.
-// 값은 실행 기록(liveRuns)과 작업에 남은 검증·PR에서만 읽는다. 모르는 것은 칸을 만들지 않는다.
+// 값은 실행 기록(liveRuns)과 작업에 남은 검증·PR에서만 읽는다. 검사·리뷰·병합 여부는 독립적으로 표시한다.
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { spanText, toolText } from '../core/side-model.mjs';
 import * as resultModel from '../core/result-model.mjs';
@@ -43,7 +43,7 @@ export function failureBox(item) {
 }
 
 // 병합까지: 테스트 → PR 검사 → 다음 한 단계. 확인하지 않은 것은 "아직 안 함"이라고 쓴다.
-export function mergeBox(item) {
+export function mergeBox(item, run) {
   const task = item?.task;
   if (!task) return null;
   const check = task.verification;
@@ -51,7 +51,12 @@ export function mergeBox(item) {
   const line = (state, text, button) => el('div', { class: 'rp-line' }, el('span', { class: 'rp-mark', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? ''), el('span', { title: text }, text), button ?? null);
   const verdict = window.hermitReviewHeader?.checkOf(task) ?? { state: 'none', label: '검사 없음' };
   const checkState = { passed: 'done', failed: 'failed', running: 'working' }[verdict.state] ?? 'idle';
-  const rows = [line(checkState, check ? verificationLine(check, Date.now(), verdict) : verdict.label, el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
+  const [agent, review, merge] = resultModel.reviewFacts(run, pr, runtime(task).mergedPull);
+  const rows = [
+    ...(run ? [line('idle', '에이전트 보고 · ' + agent)] : []),
+    line(checkState, '실행한 검사 · ' + (check ? verificationLine(check, Date.now(), verdict).replace(/^검증 · /, '') : verdict.label), el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
+  if (verdict.state === 'changed') rows.reverse();
+  if (pr || runtime(task).mergedPull) rows.push(line('idle', '리뷰 · ' + review), line('idle', '병합 조건 · ' + merge));
   if (pr) {
     const sent = (task.feedbackHistory ?? []).some(entry => entry.number === pr.number && entry.repository === pr.repository && entry.head === pr.head);
     const step = pullStep(pr, { sent });
@@ -65,7 +70,7 @@ export function mergeBox(item) {
   else if (runtime(task).github !== false && !runtime(task).pullChecked) rows.push(line('idle', 'PR 아직 확인 안 함', el('button', { class: 'nx-btn', data: { act: 'pr-check' } }, '확인')));
   else rows.push(runtime(task).github === false ? line('idle', '변경을 살펴보고 커밋', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '변경 보기')) : line('idle', 'PR 없음', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '커밋하고 PR')));
   const notes = window.hermitReviewHeader?.facts?.(item) ?? [];
-  return box('merge', '병합까지', null, rows, notes.length ? el('div', { class: 'rp-facts' }, notes) : null);
+  return box('merge', pr || runtime(task).mergedPull ? '병합까지' : '검사와 변경', null, rows, notes.length ? el('div', { class: 'rp-facts' }, notes) : null);
 }
 
 export function handleRunAct(event, item, redraw) {
@@ -107,6 +112,40 @@ async function mergePull(task, button, redraw) {
   showContextMenu(methods.map(method => [mergeMethodNames[method], () => run(method).catch(window.report)]), rect.right - 200, rect.bottom + 2, '병합 방식');
 }
 
+// 읽음 표시는 이 창의 요청에만 붙는다. 검사·승인·완료 상태는 건드리지 않는다.
+const returnViews = new WeakMap();
+function returnSnapshot(item, run) {
+  const task = item.task, verification = task?.verification;
+  const check = task ? window.hermitReviewHeader?.checkOf(task, { ask: false }) : null;
+  const evidence = resultModel.returnCheck(run, check, verification, run?.cwd || item.cwd || task?.cwd);
+  const facts = resultModel.returnFacts(run, evidence, item);
+  const rows = [
+    JSON.stringify([facts[0], run?.files]),
+    JSON.stringify([facts[1], verification?.runId, verification?.at]),
+    JSON.stringify([facts[2], run?.waitSeq ?? item.waitSeq])
+  ];
+  return { facts, evidence, rows, reply: run?.reply?.at ?? run?.reply?.text ?? null };
+}
+function returnBox(item, run, view) {
+  const { facts, evidence, rows, reply } = returnSnapshot(item, run);
+  const updated = rows.map((value, i) => Boolean(view.read && view.rows[i] !== value));
+  const report = (index, label, action) => el('button', { class: 'rp-return-row', data: { act: action, changed: updated[index] },
+    'aria-expanded': action === 'summary-log' ? String(Boolean(view.log)) : null },
+    el('strong', {}, label), el('span', {}, (updated[index] ? '바뀜 · ' : '') + facts[index]));
+  const changes = ['파일', '검사', '판단'].filter((_, i) => updated[i]);
+  if (view.read && reply !== null && reply !== view.reply) changes.push('새 답변');
+  if (view.read && !changes.length && !view.explicit) view.open = view.log = false;
+  const label = view.read ? [new Date(view.read).toLocaleTimeString('ko-KR'), changes.length ? '확인 뒤 달라짐 · ' + changes.join(', ') : '확인함'].join(' · ') : '현재 작업 요약';
+  return el('section', { class: 'rp-return', data: { key: 'return' } },
+    el('button', { class: 'rp-return-toggle', 'aria-expanded': String(view.open), data: { act: 'summary' } }, icon(view.open ? 'chevron-down' : 'chevron'), label),
+    view.open ? [
+      report(0, '변경', 'commit'), report(1, '검사', 'summary-log'), report(2, '판단', 'summary-wait'),
+      view.log ? el('pre', { class: 'rp-return-log' }, [view.read ? '확인 기준 · ' + new Date(view.read).toLocaleString('ko-KR') : '', evidence.log].filter(Boolean).join('\n')) : null,
+      view.reason ? el('small', { role: 'status' }, view.reason) : null,
+      el('button', { class: 'nx-btn quiet', data: { act: 'summary-read' } }, '여기까지 읽음')
+    ] : null);
+}
+
 // 결과 탭 맨 위: 에이전트면 마지막 답·검증·실패 원인. 상태·모델·시각을 늘어놓던 카드를 대신한다.
 export function renderAgentResult(pane, list) {
   const old = list.querySelector(':scope > .rp-result');
@@ -114,12 +153,61 @@ export function renderAgentResult(pane, list) {
   const item = session && typeof paneItem === 'function' ? paneItem(pane) : null;
   if (!item || item.agent === 'shell') { old?.remove(); return false; }
   const run = pane.runId ? liveRuns.get(pane.runId) ?? null : null;
-  const boxes = [failureBox(item), answerBox(run), mergeBox(item)].filter(Boolean);
-  if (!boxes.length) boxes.push(el('p', { class: 'rp-empty', data: { key: 'empty' } }, resultModel.emptyResultText({ agent: true, prompted: Boolean(run?.prompt), working: ['working', 'waiting', 'starting'].includes(item.state) })));
+  const boxes = [failureBox(item), answerBox(run), mergeBox(item, run)].filter(Boolean);
+  if (!boxes.length) boxes.push(el('p', { class: 'rp-empty', data: { key: 'empty' } }, resultModel.emptyResultText({ agent: true, prompted: Boolean(run?.prompt), working: ['working', 'waiting', 'starting'].includes(item.state) }), el('button', { class: 'nx-btn', data: { act: 'records' } }, '기록 열기')));
   const host = old ?? el('div', { class: 'rp-result' });
-  host.onclick = event => handleRunAct(event, item, () => renderAgentResult(pane, list));
+  const key = pane.runId ?? item.task?.id;
+  if (!returnViews.has(pane) || returnViews.get(pane).key !== key) returnViews.set(pane, { key, open: false });
+  const view = returnViews.get(pane);
+  boxes.unshift(returnBox(item, run, view));
+  host.onclick = event => {
+    const action = event.target.closest('[data-act]')?.dataset.act;
+    if (!action) return;
+    if ((window.hermitReviewPin?.getPane?.() ?? currentPane()) !== pane || window.hermitReviewPin?.hasClosedPin?.() ||
+        (pane.runId ?? item.task?.id) !== key) { renderResults(); return; }
+    const redraw = () => renderAgentResult(pane, list);
+    if (action === 'records') return window.hermitRecords.open();
+    view.reason = '';
+    if (action === 'summary') view.explicit = view.open = !view.open;
+    else if (action === 'commit' && event.target.closest('.rp-return')) {
+      view.focus = 'commit';
+      setReview('changes');
+      return;
+    }
+    else if (action === 'summary-log') { view.log = !view.log; view.focus = action; }
+    else if (action === 'summary-wait') {
+      const current = paneItem(pane);
+      view.focus = action;
+      if (current?.state !== 'waiting') {
+        view.reason = (view.read ? new Date(view.read).toLocaleString('ko-KR') + ' 기준 · ' : '') + '지금 답할 요청이 없습니다.';
+        redraw();
+      } else if (!window.hermitApprovals?.detailFor(current)) setReview('execution');
+      else {
+        const dialog = document.querySelector('dialog[open]');
+        dialog?.addEventListener('close', () => { if (view.focus === action && host.isConnected) redraw(); }, { once: true });
+      }
+      return;
+    }
+    else if (action === 'summary-read') {
+      const snapshot = returnSnapshot(item, run);
+      view.rows = snapshot.rows;
+      view.reply = snapshot.reply;
+      view.read = Date.now();
+      view.explicit = view.open = view.log = false;
+      view.focus = 'summary';
+    } else { handleRunAct(event, item, redraw); return; }
+    redraw();
+  };
   morphChildren(host, boxes);
   if (!old) list.prepend(host);
+  if (view.focus && document.getElementById('results-panel')?.dataset.review === 'results' && !document.querySelector('dialog[open]')) {
+    const origin = view.focus;
+    requestAnimationFrame(() => {
+      if (!host.isConnected || view.focus !== origin || document.getElementById('results-panel')?.dataset.review !== 'results') return;
+      view.focus = '';
+      (host.querySelector('.rp-return [data-act="' + origin + '"]') ?? host.querySelector('.rp-return-toggle'))?.focus();
+    });
+  }
   return true;
 }
 if (typeof window !== 'undefined') window.hermitResultModel = resultModel;

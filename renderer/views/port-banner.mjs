@@ -17,7 +17,7 @@ function openPreviewSplit(pane, url, direction = 'right') {
   const anchorArea = pane?.tab?.workArea && panelTree.contains(pane.tab.workArea.panel)
     ? pane.tab.workArea
     : workAreaFor();
-  const tabs = previewTabs();
+  const tabs = previewTabs().filter(tab => pane?.id && tab.previewPaneId === pane.id && tab.cwd === pane.cwd);
   const reuse = tabs.find(t => t.previewAddress === url)
     ?? (direction !== 'tab' ? tabs.find(t => t.workArea !== anchorArea) : tabs.find(t => t.workArea === anchorArea));
   if (reuse) {
@@ -29,11 +29,11 @@ function openPreviewSplit(pane, url, direction = 'right') {
     const leaf = document.createElement('section');
     const splitArea = workArea(leaf);
     placeWorkspacePanel(leaf, anchorArea.panel, direction);
-    const tab = openPreviewPanel(splitArea, { address: url, cwd: pane?.cwd });
+    const tab = openPreviewPanel(splitArea, { address: url, cwd: pane?.cwd, previewPaneId: pane?.id });
     if (tab) activateWorkAreaTab(tab);
     return tab;
   }
-  const tab = openPreviewPanel(anchorArea, { address: url, cwd: pane?.cwd });
+  const tab = openPreviewPanel(anchorArea, { address: url, cwd: pane?.cwd, previewPaneId: pane?.id });
   if (tab) activateWorkAreaTab(tab);
   return tab;
 }
@@ -62,14 +62,14 @@ function openInPreview(pane, entry) {
   const area = pane.tab?.workArea && panelTree.contains(pane.tab.workArea.panel)
     ? pane.tab.workArea
     : workAreaFor();
-  const tabs = previewTabs();
+  const tabs = previewTabs().filter(tab => pane?.id && tab.previewPaneId === pane.id && tab.cwd === pane.cwd);
   const reuse = tabs.find(tab => tab.previewAddress === entry.url) ?? tabs.find(tab => tab.workArea === area) ?? tabs[0];
   if (reuse) {
     if (reuse.previewAddress !== entry.url) reuse.navigate(entry.url);
     activateWorkAreaTab(reuse);
     return;
   }
-  const tab = openPreviewPanel(area, { address: entry.url, cwd: pane.cwd });
+  const tab = openPreviewPanel(area, { address: entry.url, cwd: pane.cwd, previewPaneId: pane.id });
   if (tab) activateWorkAreaTab(tab);
 }
 
@@ -106,8 +106,8 @@ function renderBanner(pane, state) {
   setPanelIcon(icon, 'web');
   const label = document.createElement('span');
   label.className = 'pane-port-url';
-  label.textContent = latest.url;
-  label.title = latest.url;
+  label.textContent = latest.url + ' · ' + (pane.tab?.name || '현재 셸');
+  label.title = label.textContent;
   info.append(icon, label);
   if (entries.length > 1) {
     const more = document.createElement('button');

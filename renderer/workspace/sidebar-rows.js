@@ -20,7 +20,7 @@ function renderSpaceRunBar() {
   }
   bar.hidden = false;
   bar.replaceChildren(...profiles.slice(0, 6).map(prof => {
-    const chip = button('▶ ' + prof.name, async () => {
+    const chip = button(prof.name, async () => {
       const target = currentPane();
       if (target?.running && !window.hermitTerminalConfig?.isAgentTerminal?.(target)) {
         await api.input(target.id, prof.command + '\r').catch(report);
@@ -31,6 +31,9 @@ function renderSpaceRunBar() {
       }
     });
     chip.className = 'space-run-chip';
+    window.setPanelIconSvg(chip, 'terminal');
+    chip.append(prof.name);
+    chip.setAttribute('aria-label', prof.name + ' 실행');
     chip.title = prof.command + '\n클릭해 즉시 실행';
     return chip;
   }));

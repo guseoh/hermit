@@ -13,8 +13,9 @@ async function toggleTerminalPanel() {
   const shells = scratchShellTabs();
   const here = shells.find(tab => tab === active);
   if (here) {
-    const back = scratchReturnTab && scratchReturnTab !== here && (tabs.has(scratchReturnTab.id) || noteTabs.has(scratchReturnTab.id)) ? scratchReturnTab : null;
-    if (back?.workArea) activateWorkAreaTab(back);
+    // 파일·미리보기·기록 탭도 같은 칸의 탭 집합에 있다. 닫힌 탭은 되살리지 않는다.
+    const back = scratchReturnTab;
+    if (back !== here && back?.workArea?.tabs.has(back) && panelTree.contains(back.workArea.panel)) activateWorkAreaTab(back);
     return;
   }
   scratchReturnTab = workAreaFor()?.current ?? null;
@@ -202,11 +203,20 @@ const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 
   : state.state === 'incompatible' ? '버전이 맞지 않아 쓰지 않음 · 새 터미널은 앱이 직접 띄움'
   : state.state === 'connected' ? '켜짐 · 연결됨' + (state.live ? ' · 붙은 실행 ' + state.live + '개' : '') + (state.mismatch ? ' · 서비스 v' + state.mismatch : '')
   : '켜짐 · 연결 중';
+let serviceRequest = 0;
 async function refreshServiceSettings() {
+  const request = ++serviceRequest;
   const state = await api.serviceState?.().catch(() => null);
-  if (!state) return;
+  if (request !== serviceRequest) return;
+  if (!state) {
+    byId('execution-service-state').textContent = '서비스 상태 미확인';
+    byId('execution-service-stop').disabled = true;
+    return;
+  }
   appSettingsForm.elements['execution-service'].checked = state.enabled;
-  byId('execution-service-state').textContent = serviceStateLabel(state);
+  byId('execution-service-state').textContent = [state.enabled ? '다음 시작 사용' : '다음 시작 꺼짐',
+    state.running ? '실행 중' : '실행 안 함', serviceStateLabel(state),
+    state.running && state.state === 'connected' ? '서비스에 연결된 실행만 앱 종료 뒤 유지' : '앱이 직접 시작한 로컬 실행은 앱 종료 시 중단'].join(' · ');
   byId('execution-service-stop').disabled = !(state.running && state.state === 'connected');
 }
 byId('execution-service-stop').onclick = () => api.serviceStopAll?.().then(result => {

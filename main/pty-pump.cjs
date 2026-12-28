@@ -27,11 +27,11 @@ function createPtyPump({
     inputGraceUntil = 0;
     let stagger = 0;
     for (const [id, st] of states) {
-      if (id === activeId || !st.size) continue;
-      if (!st.timer) {
-        stagger += 4;
-        st.timer = setTimer(() => flush(id), stagger);
-      }
+      if (id === activeId || !st.deferred) continue;
+      clearTimer(st.timer);
+      st.deferred = false;
+      stagger = Math.min(16, stagger + 4);
+      st.timer = setTimer(() => flush(id), stagger);
     }
   }
 
@@ -41,6 +41,9 @@ function createPtyPump({
     const t = now();
     lastInputAt.set(id, t);
     inputGraceUntil = t + 40;
+    // 다른 터미널에 우선권을 주느라 멈춘 셸도 직접 입력하면 원래 한도까지 쓸 수 있다.
+    const state = states.get(id);
+    if (state?.paused && state.backgroundPause && state.pending < high) resume(state);
   }
 
   function attach(id, session) {
@@ -58,6 +61,14 @@ function createPtyPump({
       text.length <= leadingBytes && t - state.lastSent >= quietMs;
     state.chunks.push(text);
     state.size += text.length;
+    // 다른 셸은 입력 에코를 먼저 보낸다. 연속 타건에도 첫 기한을 늘리지 않고 두 묶음이면 바로 비운다.
+    if (!isActive && t < inputGraceUntil && state.size < 2 * maxBatch) {
+      if (!state.timer) {
+        state.deferred = true;
+        state.timer = setTimer(() => flush(id), inputGraceUntil - t);
+      }
+      return;
+    }
     if (fastEcho || quiet) {
       state.immediate++;
       flush(id);
@@ -69,8 +80,7 @@ function createPtyPump({
       // 직전 묶음이 크고 연속 출력 중이면 한 프레임까지 모은다. 입력 직후와 짧은 출력은 기존 지연을 유지한다.
       const streaming = isActive && !recentInput && state.lastSize >= 8192 && t - state.lastSent < quietMs;
       const batchDelay = streaming ? Math.max(delay, 16) : delay;
-      const wait = (!isActive && inputGraceUntil > t) ? Math.max(batchDelay, Math.min(40, inputGraceUntil - t)) : batchDelay;
-      state.timer = setTimer(() => flush(id), wait);
+      state.timer = setTimer(() => flush(id), batchDelay);
     }
   }
 
@@ -78,6 +88,7 @@ function createPtyPump({
     const state = states.get(id);
     if (!state) return;
     if (state.timer) { clearTimer(state.timer); state.timer = null; }
+    state.deferred = false;
     if (!state.size) return;
     const text = state.chunks.length === 1 ? state.chunks[0] : state.chunks.join('');
     state.chunks.length = 0;
@@ -86,12 +97,16 @@ function createPtyPump({
     state.lastSent = now();
     state.lastSize = text.length;
     send(id, text);
-    if (!state.paused && state.pending > high) pause(state);
+    // 여러 셸이 쏟아낼 때 최근 입력한 셸 앞에 수 MB의 출력이 한꺼번에 쌓이지 않게 한다.
+    const background = activeId && id !== activeId && high > 128 * 1024;
+    if (!state.paused && (state.pending > high || (background && state.pending >= 128 * 1024))) pause(state, background);
   }
 
-  function pause(state) {
+  function pause(state, background) {
     try { state.session.pause(); } catch {}
     state.paused = true;
+    state.backgroundPause = !!background;
+    state.resumeBelow = background ? Math.min(low, 64 * 1024) : low;
     state.pauses++;
     state.watchdog = setTimer(() => { state.watchdog = null; state.forgiven += state.pending; state.pending = 0; resume(state); }, stallMs);
   }
@@ -110,7 +125,7 @@ function createPtyPump({
     const late = Math.min(state.forgiven, count);
     state.forgiven -= late;
     state.pending = Math.max(0, state.pending - (count - late));
-    if (state.paused && state.pending < low) resume(state);
+    if (state.paused && state.pending < state.resumeBelow) resume(state);
   }
 
   // 끝날 때: 남은 출력을 먼저 보내고(종료 알림보다 앞서게) 잊는다.

@@ -104,8 +104,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     // T22-e: 설정의 상태 글자, '모든 실행 끝내기'(시험은 확인 생략), --tray-only(창 숨김·서비스 연결).
     const shellId = await evaluate(`(async()=>{const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());window.__svc2=p;return p.id;})()`);
     await waitFor(() => evaluate('__svc2.running&&__svc2.atPrompt'), 'second service shell', 60000);
-    await evaluate('openAppSettings(); true');
-    await waitFor(() => evaluate('byId("execution-service-state").textContent.startsWith("켜짐 · 연결됨")'), 'settings show service state', 10000);
+    await evaluate('openAppSettings(); hermitSettingsHub.selectPage("service"); true');
+    await waitFor(() => evaluate('byId("execution-service-state").textContent.startsWith("다음 시작 사용 · 실행 중 · 켜짐 · 연결됨")'), 'settings show service state', 10000);
     assert.equal(await evaluate('appSettingsForm.elements["execution-service"].checked'), true);
     await evaluate('appSettings.close(); true');
     const stopped = await evaluate('api.serviceStopAll({ confirm: false })');

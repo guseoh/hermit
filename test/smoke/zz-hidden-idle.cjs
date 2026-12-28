@@ -50,4 +50,24 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile })
     await evaluate(`(async () => { delete document.hidden; document.removeEventListener('hermit-git-status', window.__onGit); hermitPeek.close();
       ensureGitWatch(null); const pane = ${pane}; if (pane) await closeTab(pane.tab, { confirm: false }); return true; })()`).catch(() => {});
   }
+
+  // 일반 폴더에서 목록을 열어 둬도 5초마다 다시 그리지 않는다. 저장소를 만든 뒤 수동 조회는 즉시 반영한다.
+  const plain = path.join(profile, 'idle-plain');
+  fs.mkdirSync(plain, { recursive: true });
+  const shell = await evaluate(`newShellTab(${JSON.stringify(plain)}, workAreaFor()).then(p => p.id)`);
+  const active = `panes.get(${JSON.stringify(shell)})`;
+  try {
+    await waitFor(() => evaluate(`${active}.atPrompt === true`), '일반 폴더 셸', 60000);
+    await evaluate(`activateWorkAreaTab(${active}.tab, true); openReview('changes'); 0`);
+    await waitFor(() => evaluate(`gitNotRepo && !gitBusyFor && gitReviewCwd === ${JSON.stringify(plain)}`), '일반 폴더');
+    const at = await evaluate('gitPollAt = Date.now() - 12000');
+    await sleep(5400);
+    assert.equal(await evaluate('gitPollAt'), at, '일반 폴더의 이른 재조회');
+    execFileSync('git', ['init', '-b', 'main'], { cwd: plain, stdio: 'ignore' });
+    fs.writeFileSync(path.join(plain, 'new.txt'), 'new');
+    await evaluate('refreshGit(true).then(() => true)');
+    assert.ok(await evaluate(`!gitNotRepo && document.querySelector('#changes-list [data-file="new.txt"]') !== null`));
+  } finally {
+    await evaluate(`closeTab(${active}.tab, { confirm: false }).then(() => true)`);
+  }
 };

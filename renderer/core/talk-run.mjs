@@ -56,8 +56,18 @@ function reportFact(state, n) {
 // 에이전트가 이 요청에서 마지막으로 돌린 시험. Hermit의 검사와 달리 그때의 코드가 지금과 같은지는 모른다.
 function testFact(state, n) {
   const tools = state.items.filter(item => item.type === 'tool' && item.turn === n);
-  const at = tools.findLastIndex(tool => tool.kind === 'execute' && tool.status !== 'denied' && isTestCommand(tool.command || tool.title));
-  if (at < 0) return null;
+  let pending = null;
+  const at = tools.findLastIndex(tool => {
+    if (tool.kind !== 'execute' || tool.status === 'denied' || !isTestCommand(tool.command || tool.title)) return false;
+    const ask = state.asks.findLast(item => item.kind === 'approval' && item.turn === n && item.toolId === tool.id);
+    if (!ask || tool.status !== 'running') return true;
+    const allowed = ask.options.some(option => option.id === ask.choice?.optionId && option.allow);
+    if (ask.status === 'answered' && allowed && tool.output) return true;
+    if (ask.status === 'open' || allowed) pending ??= fact('tests', '검사 요청', allowed ? 'idle' : 'waiting',
+      allowed ? '시작 미확인' : STATE_NAMES.approval, { about: tool.command || tool.title });
+    return false;
+  });
+  if (at < 0) return pending;
   const tool = tools[at], about = unwrap(tool.command || tool.title).command;
   const later = tools.slice(at + 1).some(one => one.status === 'done' && one.diffs.length);
   const make = (mark, text) => fact('tests', '에이전트가 돌린 시험', mark, text + (later ? ' · 뒤에 또 고침' : ''), { about, detail: [about, countText(parseTestCounts(tool.output))].filter(Boolean).join('\n') });

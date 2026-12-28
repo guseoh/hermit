@@ -34,7 +34,26 @@ function keepFocus(pane) {
   if (element?.classList.contains('focus')) element.querySelector('.xterm-rows')?.classList.add('xterm-focus');
 }
 
+// xterm은 새 글자마다 숨은 span의 글을 바꾸고 즉시 폭을 읽는다.
+// 이 네 개만 격리해 앱 전체의 관계 선택자를 다시 검사하지 않게 한다.
+// 글꼴·굵기와 수명은 xterm이 원래 요소에서 계속 관리한다.
+function isolateWidthCache(pane) {
+  const box = pane.terminal?.element?.querySelector?.('.xterm-width-cache-measure-container');
+  if (!box?.attachShadow || box.shadowRoot || box.tagName !== 'DIV') return;
+  const spans = [...box.children];
+  if (spans.length !== 4 || !spans.every(s => s.classList.contains('xterm-char-measure-element'))) return;
+  const root = box.attachShadow({ mode: 'open' });
+  for (const span of spans) {
+    Object.assign(span.style, {
+      display: 'inline-block', visibility: 'hidden', position: 'absolute',
+      top: '0', left: '-9999em', lineHeight: 'normal'
+    });
+  }
+  root.append(...spans);
+}
+
 function useDom(pane, why) {
+  isolateWidthCache(pane);
   pane.webglParked = false;
   pane.renderer = 'dom';
   pane.rendererReason = why;

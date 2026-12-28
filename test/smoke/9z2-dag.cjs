@@ -49,6 +49,17 @@ module.exports = async ({ ui, evaluate, waitFor, assert, fs, path, profile }) =>
   assert.equal(await evaluate(`${dagCard}.querySelectorAll('.run-card-arrow').length`), 1);
   assert.equal(await evaluate(`${dagCard}.querySelector('.run-card-kind').textContent`), '리드 계획');
 
+  assert.deepEqual(await evaluate(`(() => {
+    [...${dagCard}.querySelectorAll('button')].find(b => b.textContent.includes('의존 관계')).click();
+    const map = document.querySelector('.exec-map-dialog');
+    try {
+      map.querySelector('.exec-map-detail button[data-id="c"]').click();
+      const next = document.activeElement.dataset.id;
+      map.querySelector('.exec-map-detail button[data-id="b"]').click();
+      return [next, document.activeElement.dataset.id];
+    } finally { map.close(); }
+  })()`), ['c','b']);
+
   // 다음 노드가 저절로 시작돼도 보던 화면(실행 카드)과 포커스는 그대로다.
   await evaluate('window.__dagSeen = workAreaFor().current; 0');
 

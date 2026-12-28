@@ -1,3 +1,4 @@
+import { selectCheckProfile } from '../core/check-report.mjs';
 import { attemptTotals } from '../core/workflow-cost.mjs';
 // 오케스트레이션 탭(설계 §7.2 '하나의 화면', 고도화 §8 O): 파이프라인과 리드 계획 실행 목록·새 실행 구성·프리셋 편집.
 // 이어받기·대기열·교차 검토·턴 기록은 터미널 메뉴와 팔레트에 있고(O6), 여기에는 진행 중인 흐름의 상태만 보인다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
@@ -185,11 +186,14 @@ function stepEditor(step, index, rerender) {
     const profiles = profilesFor(draft.cwd);
     if (!profiles.length) who.append(el('span', 'orch-warn', '실행 프로필 없음'));
     else {
-      const picked = profiles.find(p => p.name === step.profileName) ?? profiles[0];
-      step.profileName = picked.name;
-      const profile = select(profiles.map(p => [p.name, p.name + ' · ' + p.command]), picked.name);
+      const picked = selectCheckProfile(profiles, step.profileName);
+      if (picked) step.profileName = picked.name;
+      const options = profiles.map(p => [p.name, p.name + ' · ' + p.command]);
+      if (!picked) options.unshift(['', '실행 프로필 다시 선택']);
+      const profile = select(options, picked?.name ?? '');
+      if (!picked) profile.options[0].disabled = true;
       profile.setAttribute('aria-label', (index + 1) + '단계 실행 프로필');
-      profile.onchange = () => { step.profileName = profile.value; };
+      profile.onchange = () => { step.profileName = profile.value; rerender(); };
       who.append(profile);
     }
   }
@@ -273,8 +277,8 @@ function composeWarnings() {
     if (clash) out.push(`같은 폴더에서 '${String(clash.goal).split(/\r?\n/, 1)[0].slice(0, 40)}' 실행이 진행 중입니다. 끝나기 전에는 시작할 수 없습니다.`);
     if (draft.steps.some(step => step.kind === 'parallel')) out.push(...orchestrator().environmentWarnings(draft.cwd));
   }
-  if (draft.steps.some(step => step.kind === 'verify') && !profilesFor(draft.cwd).length) {
-    out.push("검증 단계에 쓸 실행 프로필이 이 폴더에 없습니다. 그대로 시작하면 그 단계는 '검사 건너뜀(프로필 없음)'으로 기록됩니다.");
+  if (draft.steps.some(step => step.kind === 'verify' && !selectCheckProfile(profilesFor(draft.cwd), step.profileName))) {
+    out.push('검증할 명령이 없습니다. 이 폴더에서 실행 프로필을 지정하거나 검증 단계를 빼세요.');
   }
   const usage = window.hermitAgentUsage?.state ?? {};
   const providers = new Set(draft.steps.flatMap(step => step.kind === 'agent' ? [step.provider] : step.kind === 'parallel' ? step.providers ?? [] : []));
@@ -325,11 +329,12 @@ function savePresetDialog(rerender) {
 async function startDraft(area) {
   const steps = draft.steps.map(step => ({ ...step }));
   const profiles = profilesFor(draft.cwd);
-  // D2: 프로필이 없는 검증 단계는 막지 않고 '검사 건너뜀(프로필 없음)'으로 기록한다(작업 완료와 검사 결과를 나눈다).
-  const unchecked = [];
   for (const step of steps.filter(item => item.kind === 'verify')) {
-    const profile = profiles.find(p => p.name === step.profileName) ?? profiles[0];
-    if (!profile) { Object.assign(step, { command: '', profileName: '' }); unchecked.push(step.title); continue; }
+    const profile = selectCheckProfile(profiles, step.profileName);
+    if (!profile) {
+      window.toast('검증 단계의 실행 프로필을 다시 선택하세요.', { kind: 'warn' });
+      return null;
+    }
     Object.assign(step, { command: profile.command, profileName: profile.name });
   }
   const presets = orchestrator().presetsFor(projectKey(draft.cwd || ''));
@@ -337,7 +342,7 @@ async function startDraft(area) {
     presetId: draft.presetId, presetName: presets.find(p => p.id === draft.presetId)?.name, goal: draft.goal, cwd: draft.cwd, steps,
     autoAdvance: draft.autoAdvance, allowFallback: draft.allowFallback, maxRetries: draft.maxRetries, ...(area ? { area } : {})
   }).catch(error => { report(error); return null; });
-  if (run && unchecked.length) window.toast?.(`실행 프로필이 없어 '${unchecked.join(', ')}' 단계는 검사 건너뜀(프로필 없음)으로 기록됩니다.`, { kind: 'warn', timeout: 7000 });
+
   return run;
 }
 

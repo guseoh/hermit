@@ -10,8 +10,11 @@
 }
 .space-run-bar[hidden] { display: none; }
 .space-run-chip {
-  min-height: 20px;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  height: 26px;
   padding: 0 7px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

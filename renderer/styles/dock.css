@@ -25,6 +25,7 @@
 #progress-view :is([data-state=blocked],[data-state=approval],[data-state=auth],[data-state=confirm],[data-state=question]) { color:var(--agent-question); }
 #progress-view .progress-graph { padding:10px 16px; margin-inline:-16px; border-block:1px solid var(--border); background-color:var(--card); }
 #progress-view .progress-graph button { min-width:0; background:var(--secondary); }
+#progress-view button[data-blocker] { display:block; max-width:100%; min-height:28px; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #progress-view .progress-graph :is(strong,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #progress-view .progress-graph > svg { display:block; width:100%; height:20px; fill:none; stroke:var(--muted-foreground); opacity:.45; }
 #progress-view .progress-graph > svg path[data-highlight=true] { stroke:var(--agent-working); stroke-width:1.6; opacity:1; }
@@ -126,6 +127,7 @@
 #changes-list {
   padding: 6px 8px;
 }
+#changes-list button.change-group { min-height: 26px; align-items: center; }
 #changes-list .change-group {
   margin: 8px 0 4px;
   padding: 2px 6px;
@@ -570,6 +572,8 @@
 /* ── C1: 변경 보기 빈 상태 ─────────────────────────────────────────────
  * 폴더가 없거나 Git 저장소가 아니면 범위·필터 도구줄을 숨기고 안내만 보인다. 변경이 없으면 필터 줄만 숨긴다
  * (범위는 '브랜치 전체'로 바꿔 커밋한 변경을 볼 수 있어야 하므로 남긴다). */
+#changes-view[data-empty="not-repo"] > .changes-toolbar:not(:has(#progress-back:not([hidden]))),
+#changes-view[data-empty="not-repo"] > .changes-toolbar > :not(#progress-back),
 #changes-view[data-empty="no-folder"] > .changes-toolbar,
 #changes-view:is([data-empty="no-folder"], [data-empty="not-repo"], [data-empty="clean"]) .changes-filter-bar,
 #changes-view[data-empty] #changes-ratio-bar { display: none; }

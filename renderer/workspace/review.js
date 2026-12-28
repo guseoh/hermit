@@ -43,7 +43,11 @@ function workFolder(pin = {}) {
   }) ?? null;
 }
 
-function resetGit() {
+let gitSwitchTimer;
+let gitNotRepo = false;
+function resetGit(switchOnly = false) {
+  gitNotRepo = false;
+  clearTimeout(gitSwitchTimer);
   gitReviewCwd = reviewCwd();
   gitEpoch++;
   window.hermitChangesSession?.renderSummary(null);
@@ -55,8 +59,13 @@ function resetGit() {
   byId('git-branch').textContent = '';
   byId('review-changes-count').textContent = '';
   byId('commit-box').hidden = true;
-  refreshGit();
-  if (byId('results-panel').dataset.review === 'github') refreshGitHub();
+  // 대상이 바뀌면 쓰기 대상과 이전 결과는 즉시 지우고, 연속 전환 중에는 마지막 탭만 읽는다.
+  const read = () => {
+    if (byId('results-panel').dataset.review === 'github') refreshGitHub();
+    else refreshGit();
+  };
+  if (switchOnly === true) gitSwitchTimer = setTimeout(read, 150);
+  else read();
 }
 
 async function refreshGitHub() {
@@ -65,10 +74,26 @@ async function refreshGitHub() {
   const link = byId('github-repository');
   const refresh = byId('refresh-github');
   link.hidden = true;
+  const filters = byId('github-pr-filters');
+  const issue = window.hermitIssues?.getView?.() === 'issue';
+  filters.hidden = issue;
+  refresh.hidden = false;
   refresh.disabled = true;
+  const missing = () => {
+    filters.hidden = refresh.hidden = true;
+    byId('review-github-count').textContent = '';
+    const choose = terminalItems().some(item => item.pane && !item.pane.exited);
+    const next = button(choose ? '저장소 선택' : '프로젝트 폴더 추가', () => {
+      const pick = document.querySelector('.review-target-pick');
+      if (choose && pick) pick.click();
+      else addProjectFolder();
+    });
+    next.className = 'nx-btn github-choose';
+    list.replaceChildren('GitHub origin이 있는 작업 폴더를 선택하세요.', next);
+  };
   if (window.hermitIssues?.getView?.() === 'issue') {
     list.textContent = 'GitHub Issue 확인 중…';
-    try { await window.hermitIssues.render({ list, link, cwd: reviewCwd(), isCurrent: () => epoch === githubEpoch }); }
+    try { await window.hermitIssues.render({ list, link, missing, cwd: reviewCwd(), isCurrent: () => epoch === githubEpoch }); }
     catch { if (epoch === githubEpoch) list.textContent = 'Issue 목록을 읽지 못했습니다.'; }
     finally { if (epoch === githubEpoch) refresh.disabled = false; }
     return;
@@ -81,7 +106,7 @@ async function refreshGitHub() {
     const result = window.hermitPrLinks?.fetchPulls ? await window.hermitPrLinks.fetchPulls(cwd, state, scope) : await api.githubPulls(cwd, state, scope);
     if (epoch !== githubEpoch) return;
     if (!result) {
-      list.textContent = 'GitHub origin이 있는 작업 폴더를 선택하세요.';
+      missing();
       return;
     }
     link.textContent = result.repository + ' ↗';
@@ -123,6 +148,20 @@ function noteChanges(message, kind = 'error', hint = '') {
     small.textContent = hint;
     note.append(small);
   }
+  const choose = () => {
+    const pick = document.querySelector('.review-target-pick');
+    if (pick && !pick.disabled) pick.click();
+    else addProjectFolder();
+  };
+  const next = kind === 'error' ? button('다시 확인', () => refreshGit(true)) :
+    kind === 'clean' && byId('review-scope') ? button('비교 기준 확인', () => byId('review-scope').focus()) : button('작업 폴더 선택', choose);
+  next.className = 'nx-btn';
+  note.append(next);
+  if (kind === 'not-repo') {
+    const retry = button('다시 확인', () => refreshGit(true));
+    retry.className = 'nx-btn quiet';
+    note.append(retry);
+  }
   byId('changes-view').dataset.empty = kind;
   byId('changes-list').replaceChildren(note);
 }
@@ -132,6 +171,7 @@ function noteChanges(message, kind = 'error', hint = '') {
 let gitWatchedCwd;
 let gitWatching = false;
 let gitRefreshAgain = false;
+const pendingGitReads = new Map();
 function ensureGitWatch(cwd) {
   if (cwd === gitWatchedCwd) return;
   gitWatchedCwd = cwd;
@@ -231,7 +271,14 @@ async function refreshGit(force = false) {
   // 그대로 두면 다음 포커스 확인에서 폴더가 바뀐 것으로 보아 검토 상태를 지웠다(9d 뒤 9e: 방금 연 파일의 선택 표시가 사라짐).
   if (cwd !== gitReviewCwd) { resetGit(); return; }
   ensureGitWatch(cwd);
-  if (gitBusyFor === cwd) { gitRefreshAgain = true; return; }
+  if (gitBusyFor === cwd) {
+    if (!force) { gitRefreshAgain = true; return; }
+    // 스테이지 직전 시작한 감시 읽기는 새 diff의 근거가 되지 않는다.
+    return new Promise(resolve => {
+      if (!pendingGitReads.has(cwd)) pendingGitReads.set(cwd, []);
+      pendingGitReads.get(cwd).push(resolve);
+    });
+  }
   const epoch = gitEpoch;
   gitBusyFor = cwd;
   try {
@@ -239,6 +286,8 @@ async function refreshGit(force = false) {
     const target = visible?.content !== undefined && visible.kind !== 'base' ? { name: visible.name, kind: visible.kind } : undefined;
     const { patch: content, ...snapshot } = await api.gitStatus(cwd, target);
     if (epoch !== gitEpoch || cwd !== reviewCwd()) return;
+    gitNotRepo = snapshot.root === null;
+    gitPollAt = Date.now();
     const key = JSON.stringify(snapshot);
     let preserve = !!chosenPatch && (!!chosenPatch.selected.size || reviewNoteEditorOpen());
     if (target && chosenPatch === visible) {
@@ -386,10 +435,16 @@ async function refreshGit(force = false) {
     if (force && chosenPatch && !preserve && chosenPatch === visible) await openPatch(cwd, chosenPatch, byId('changes-list').querySelector('[aria-current=true]'), content);
     window.hermitReviewScope?.refresh(cwd);
   } catch (error) {
-    if (epoch === gitEpoch && cwd === reviewCwd()) noteChanges(error.message);
+    if (epoch === gitEpoch && cwd === reviewCwd()) { gitNotRepo = false; noteChanges(error.message); }
   } finally {
     if (gitBusyFor === cwd) gitBusyFor = undefined;
-    if (gitRefreshAgain) { gitRefreshAgain = false; setTimeout(() => refreshGit(), 0); }
+    const waiters = pendingGitReads.get(cwd);
+    pendingGitReads.delete(cwd);
+    if (waiters) {
+      gitRefreshAgain = false;
+      const next = cwd === reviewCwd() ? refreshGit(true) : undefined;
+      for (const resume of waiters) resume(next);
+    } else if (gitRefreshAgain) { gitRefreshAgain = false; setTimeout(() => refreshGit(), 0); }
   }
 }
 
@@ -405,6 +460,7 @@ async function openPatch(cwd, entry, row, currentContent) {
   const patch = { ...entry, cwd, selected: new Map(), rows: new Map(), order: [] };
   chosenPatch = patch;
   const area = byId('patch-lines');
+  if (area.nextElementSibling?.classList.contains('discard-state')) area.nextElementSibling.remove();
   area.replaceChildren();
   byId('patch-float').hidden = true;
   byId('patch-title').textContent = entry.name;
@@ -445,6 +501,7 @@ async function openPatch(cwd, entry, row, currentContent) {
     }
     const line = document.createElement(number ? 'button' : 'div');
     line.className = 'patch-row' + (hunk ? ' hunk' : number && code === '+' ? ' add' : number && code === '-' ? ' remove' : '');
+    line.dataset.position = newNumber ? 'n' + newNumber : oldNumber ? 'o' + oldNumber : '';
     line.dataset.index = String(index); // G4c: 헝크·줄 스테이징이 diff 안 위치로 patch를 만든다
     const before = document.createElement('span');
     before.className = 'patch-number';
@@ -511,6 +568,11 @@ function placePatchActions(patch, row) {
   const bar = byId('patch-float');
   bar.hidden = !patch.selected.size;
   byId('patch-float-count').textContent = patch.selected.size + '줄';
+  const discard = byId('patch-float').querySelector('[data-stage-action="discard"]');
+  if (discard) {
+    discard.textContent = patch.selected.size ? patch.selected.size + '줄 버리기…' : '버리기…';
+    discard.ariaLabel = discard.title = patch.name + ' · 선택한 변경 ' + patch.selected.size + '줄 버리기…';
+  }
   if (!patch.selected.size || !row) return;
   const area = byId('patch-lines');
   bar.style.top = Math.max(0, row.offsetTop - area.scrollTop + row.offsetHeight + 4) + 'px';
@@ -648,15 +710,18 @@ byId('expand-diff').onclick = () => {
   if (chosenPatch) window.openDiffTab(chosenPatch.cwd, chosenPatch).catch(report);
 };
 byId('refresh-git').onclick = () => refreshGit(true);
-// 감시 중이면 30초마다(놓친 변경 대비), 감시할 수 없으면 5초마다 확인한다. 창이 안 보이면 건너뛴다.
+// 접힌 목록은 쉬고, 감시 중이거나 일반 폴더로 확인했으면 30초마다 보완한다.
 let gitPollAt = 0;
 setInterval(() => {
   if (document.hidden) return;
+  const panel = byId('results-panel');
+  const visible = panel.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
+  const interval = window.hermitGitStatusbar?.changesPollMs(visible, gitWatching && gitWatchedCwd === gitReviewCwd, gitNotRepo);
   const now = Date.now();
-  if (now - gitPollAt < (gitWatching ? 30000 : 5000)) return;
+  if (!visible || now - gitPollAt < (interval ?? 5000)) return;
   gitPollAt = now;
   refreshGit();
-}, 1000);
+}, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
 let panelRefreshTimer, reviewOwner;
 // 탭 객체의 동일성은 유지하되 닫힌 탭의 터미널 버퍼를 붙잡지 않는다.
@@ -680,7 +745,7 @@ onWorkspacePanelFocus = (switchOnly = false) => {
   const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? (currentTab?.diffEntry && reviewOwner ? reviewOwner : reviewTabKey(currentTab));
   if (reviewOwner !== owner || reviewCwd() !== gitReviewCwd) {
     reviewOwner = owner;
-    resetGit();
+    resetGit(switchOnly);
   }
   clearTimeout(panelRefreshTimer);
   const refresh = () => {

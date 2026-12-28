@@ -34,7 +34,8 @@ function updateCommitButtons() {
   const primary = byId('commit-primary');
   primary.dataset.action = action.kind;
   primary.disabled = action.disabled;
-  primary.title = action.title;
+  primary.title = [snapshot?.branch, action.title].filter(Boolean).join(' · ');
+  primary.setAttribute('aria-description', primary.title);
   byId('commit-primary-label').textContent = action.label;
   setPanelIcon(primary.querySelector('.commit-primary-icon'), commitBusy ? 'loader' : action.icon);
   primary.classList.toggle('busy', commitBusy);
@@ -160,6 +161,10 @@ function renderCommitBox(cwd, snapshot) {
 
 async function runGitAction(cwd, action, done, step) {
   if (commitBusy) return;
+  if (!cwd || cwd !== window.reviewCwd?.() || cwd !== commitState?.cwd) {
+    window.toast('검토 대상이 바뀌었습니다. 폴더를 다시 확인하세요.', { kind: 'warn' });
+    return;
+  }
   commitBusy = true;
   updateCommitButtons();
   try {
@@ -216,7 +221,7 @@ async function commitNow(thenPush = false) {
     if (commitState?.cwd === cwd) byId('commit-message').value = '';
     setCommitStatus('커밋했습니다: ' + result.hash + ' ' + result.subject);
   }, '커밋');
-  if (thenPush && committed && commitState?.cwd === cwd && !byId('push-button').disabled) byId('push-button').click();
+  if (thenPush && committed && commitState?.cwd === cwd && !byId('push-button').disabled) await pushChanges(true);
 }
 byId('commit-box').onsubmit = event => {
   event.preventDefault();
@@ -239,7 +244,8 @@ function openLinkedPullRequest() {
   else api.githubOpen(pr.repository, pr.number).catch(report);
 }
 byId('commit-more').onclick = event => showCommitMenu(event.currentTarget);
-byId('push-button').onclick = async () => {
+byId('push-button').onclick = () => pushChanges(false);
+async function pushChanges(afterCommit) {
   const cwd = commitState?.cwd;
   const branch = commitState?.snapshot.branch;
   if (!cwd) return;
@@ -255,8 +261,8 @@ byId('push-button').onclick = async () => {
     if (!accepted || commitState?.cwd !== cwd || commitState.snapshot.branch !== branch) return;
   }
   setCommitStatus('푸시하는 중…');
-  runGitAction(cwd, () => api.gitPush(cwd), result => { setCommitStatus(result.branch + ' → ' + result.upstream + ' 푸시했습니다.'); window.recheckPullRequests?.(); }, '푸시');
-};
+  await runGitAction(cwd, () => api.gitPush(cwd), result => { setCommitStatus(result.branch + ' → ' + result.upstream + ' 푸시했습니다.'); window.recheckPullRequests?.(); }, afterCommit ? '로컬 커밋 완료 · 원격 푸시' : '푸시');
+}
 byId('pr-button').onclick = () => {
   const cwd = commitState?.cwd;
   if (!cwd) return;

@@ -102,6 +102,8 @@ test('위험하거나 다 알지 못하는 요청: 넓게 허락하는 단추를
   const push = await card({ command: 'git push --force' });
   assert.deepEqual([push.careful, push.danger !== '', push.buttons.map(b => b.role)], [true, true, ['allow', 'deny']]);
   const blind = await card({ files: ['C:\\w\\a.ts'] });
+  assert.equal(blind.complete, false, '원문을 받지 못하면 허용하지 않는다');
+  assert.equal(push.complete, true, '위험하지만 원문이 있는 경우는 상세 검토한다');
   assert.deepEqual([blind.careful, blind.problem !== '', blind.buttons.map(b => b.role)], [true, true, ['allow', 'deny']]);
   const wrapped = await card({ command: `"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'echo ''ㄱ'''` });
   assert.deepEqual([wrapped.command, wrapped.shell], ["echo 'ㄱ'", 'PowerShell']);

@@ -53,6 +53,7 @@ function layoutMenu(area, cwd) {
     null,
     ...Object.entries(layoutPresets).map(([id, preset]) => [preset.label, () => applyLayoutPreset(id), allWorkAreaTabs().length < 2]),
     null,
+    ['이전 배치로 돌아가기', () => window.undoLayout(), !window.canUndoLayout?.()],
     ['현재 배치 저장', () => saveWorkspaceLayout()],
     ['저장된 배치 열기…', () => showWorkspaceLayouts()]
   ]];
@@ -92,7 +93,13 @@ function closeTabsMenu(item, area) {
 function chatView(tab) {
   const branch = tab.branchEntries?.() ?? [];
   if (!tab.setTui) return branch.length ? [...branch, null] : [];
-  return [...branch, [tab.hermitTui ? '채팅 모양으로 보기' : '터미널 모양으로 보기', () => tab.setTui(!tab.hermitTui)],
+  const choices = [['GUI', false], ['TUI', true]].map(([label, on]) =>
+    [label, () => tab.setTui(on), { checked: tab.hermitTui === on }]);
+  return [...branch, ['채팅 표시', [...choices, null, ['TUI 꾸미기…', () => {
+    openAppSettings();
+    window.hermitSettingsHub.selectPage('cli-tui');
+    document.dispatchEvent(new CustomEvent('hermit-tui-edit', { detail: tab.provider }));
+  }]]],
     [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(tab)], null];
 }
 

@@ -80,7 +80,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function getPinnedPane() {
     if (!pinnedPaneId) return null;
     const p = typeof panes !== 'undefined' ? panes.get(pinnedPaneId) : null;
-    if (!p) {
+    if (!p || p.exited) {
       if (!closedPinnedSnapshot) {
         closedPinnedSnapshot = { id: pinnedPaneId, closedAt: Date.now(), ...lastPinned };
       }
@@ -420,7 +420,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const release = el('button', 'review-pin-btn', '고정 해제');
       release.type = 'button';
       release.onclick = unpin;
-      top.append(label, release);
+      const choose = el('button', 'nx-btn review-reselect', '대상 선택');
+      choose.type = 'button';
+      choose.setAttribute('aria-haspopup', 'menu');
+      choose.onclick = () => showTargetMenu(choose);
+      top.append(label, choose, release);
       header.replaceChildren(top);
       return;
     }
@@ -481,7 +485,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pin.setAttribute('aria-pressed', String(isPinned));
     pin.title = pin.ariaLabel = isPinned ? '고정 해제(현재 칸을 다시 따라갑니다)' : '검토 대상을 이 터미널에 고정';
     if (!isPinned) setPanelIcon(pin, 'pin');
-    pin.disabled = !item.pane;
+    pin.disabled = !item.pane || item.pane.exited;
     pin.onclick = () => togglePin(item.pane);
     line.append(pick, pin, more);
     header.replaceChildren(line);

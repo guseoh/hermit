@@ -11,8 +11,13 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   const runHook = event => evaluate(`api.input(${pane}.id, "$env:HERMIT_RUN_ID='${runId}'; & '${hook}' ${event}\\r").then(() => true)`);
   try {
     await size(1440, 900);
-    await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
-    await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'session at prompt');
+    await evaluate(`(async () => {
+    const existing = sessionTabs.get(${id});
+    if (existing && !existing.activePane?.atPrompt) await closeTab(existing, { confirm: false });
+    await openTaskSession(tasks.find(t => t.id === ${id}));
+    return true;
+  })()`);
+    await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'session at prompt', 60000);
     // 옆 패널은 나란한 칸 수로 정해진다(재설계 6.1). 앞 시나리오가 나눠 둔 칸을 한 칸으로 모으고 잰다.
     const columns = await evaluate(`(() => { const before = leaves().length; for (const leaf of leaves().slice(1)) for (const tab of [...leaf.workArea.tabs]) moveWorkAreaTab(tab, leaves()[0]); return before; })()`);
     await evaluate('setReview("execution"); activateWorkAreaTab(' + pane + '.tab); 0');

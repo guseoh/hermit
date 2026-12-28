@@ -57,6 +57,20 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   assert.ok(await evaluate(`${current}.imageScale < 1`), '큰 그림은 맞춤에서 줄어든다');
   assert.match(await evaluate(`${current}.host.querySelector('.image-view-img').src`), /^blob:/);
   await shot('fb-image-fit');
+  assert.deepEqual(await evaluate(`(async () => {
+    const host = ${current}.host;
+    const old = host.style.maxWidth;
+    host.style.maxWidth = '350px';
+    try {
+      const picker = host.querySelector('select[aria-label="보기 배율"]');
+      const preset = host.querySelector('button[data-value="fit"]');
+      picker.value = '100';
+      picker.dispatchEvent(new Event('change'));
+      const pressed = host.querySelector('button[data-value="100"]').getAttribute('aria-pressed');
+      await preset.onclick();
+      return [!!picker.offsetWidth, !!preset.offsetWidth, pressed, picker.value];
+    } finally { host.style.maxWidth = old; }
+  })()`), [true,false,'true','fit']);
 
   // 2) 100%·Ctrl+=·Ctrl+−·Ctrl+0·더블클릭 전환. 넘치면 끌어서 이동할 수 있다.
   await evaluate(`[...${current}.host.querySelectorAll('.file-view-tools [data-value]')].find(b => b.textContent === '100%').click(); 0`);

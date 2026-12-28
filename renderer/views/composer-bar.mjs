@@ -296,6 +296,14 @@ export function createModelPopoverController({
       note.className = 'cmp-pop-note';
       note.textContent = caps?.model?.supported !== false ? (caps ? '모델 지원 여부를 확인할 수 없습니다. CLI 설치 상태를 확인하세요.' : '모델 지원 여부 확인 중…') : '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
       listSec.append(note);
+      if (caps) {
+        const settings = document.createElement('button');
+        settings.type = 'button';
+        settings.className = 'nx-btn';
+        settings.textContent = 'CLI 설치와 지원 확인…';
+        settings.onclick = () => { close(); openAppSettings(); window.hermitSettingsHub.selectPage('tools'); };
+        listSec.append(settings);
+      }
     } else {
       const agyEffortTailRe = /\s*\((Low|Medium|High|Very High|Extra High|XHigh|Max|Minimal)\)\s*$/i;
       const listedIds = new Set();
@@ -979,7 +987,7 @@ export function createComposerBar({
   attachBtn.className = 'composer-icon-btn composer-attach-btn';
   attachBtn.title = '첨부(@diff, @error, 파일, 이미지)';
   attachBtn.setAttribute('aria-label', '첨부 추가');
-  attachBtn.textContent = '+';
+  setPanelIcon(attachBtn, 'plus');
 
   const textarea = document.createElement('textarea');
   if (inputId) textarea.id = inputId;
@@ -994,7 +1002,7 @@ export function createComposerBar({
   const helpBtn = document.createElement('button');
   helpBtn.type = 'button';
   helpBtn.className = 'composer-help-btn';
-  helpBtn.textContent = '?';
+  setPanelIcon(helpBtn, 'question');
   helpBtn.title = 'Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error 첨부 · /프리셋 · Ctrl+V 스크린샷';
   helpBtn.setAttribute('aria-label', '입력 단축키 안내');
   helpBtn.onclick = () => {
@@ -1020,14 +1028,14 @@ export function createComposerBar({
   const sendBtn = document.createElement('button');
   sendBtn.type = 'button';
   sendBtn.className = 'composer-action-btn composer-send-btn';
-  sendBtn.textContent = '↑';
+  setPanelIcon(sendBtn, 'arrow-up');
   sendBtn.title = '전송 (Enter)';
   sendBtn.setAttribute('aria-label', '전송');
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'composer-icon-btn composer-close-btn';
-  closeBtn.textContent = '×';
+  setPanelIcon(closeBtn, 'close');
   closeBtn.title = '컴포저 닫기 (Ctrl+Shift+Space)';
   closeBtn.setAttribute('aria-label', '컴포저 닫기');
   closeBtn.hidden = !onClose;
@@ -1053,7 +1061,7 @@ export function createComposerBar({
   folderText.className = 'composer-chip-text';
   const folderCaret = document.createElement('span');
   folderCaret.className = 'composer-chip-caret';
-  folderCaret.textContent = '▾';
+  setPanelIcon(folderCaret, 'chevron-down');
   folderChip.append(folderIcon, folderText, folderCaret);
 
   const branchChip = document.createElement('button');
@@ -1066,7 +1074,7 @@ export function createComposerBar({
   branchText.className = 'composer-chip-text';
   const branchCaret = document.createElement('span');
   branchCaret.className = 'composer-chip-caret';
-  branchCaret.textContent = '▾';
+  setPanelIcon(branchCaret, 'chevron-down');
   branchChip.append(branchIcon, branchText, branchCaret);
 
   // v2 C1: 체크 상자 대신 [로컬 | Worktree] 두 칸 선택(STYLEGUIDE: 선택지 2~4개는 .segmented).
@@ -1105,7 +1113,7 @@ export function createComposerBar({
   modelText.className = 'composer-chip-label';
   const modelCaret = document.createElement('span');
   modelCaret.className = 'composer-chip-caret';
-  modelCaret.textContent = '▾';
+  setPanelIcon(modelCaret, 'chevron-down');
   modelChip.append(modelText, modelCaret);
 
   const permChip = document.createElement('button');
@@ -1119,7 +1127,7 @@ export function createComposerBar({
   permText.className = 'composer-chip-label';
   const permCaret = document.createElement('span');
   permCaret.className = 'composer-chip-caret';
-  permCaret.textContent = '▾';
+  setPanelIcon(permCaret, 'chevron-down');
   permChip.append(permIcon, permText, permCaret);
 
   const ctxChip = document.createElement('button');
@@ -1133,7 +1141,14 @@ export function createComposerBar({
   ctxChip.append(ctxRingHost, ctxText);
 
   runGroup.append(switchStatusEl, modelChip, permChip, ctxChip);
-  selectors.append(locGroup, runGroup);
+  const compact = document.createElement('button');
+  compact.type = 'button';
+  compact.className = 'composer-compact ghost';
+  compact.setAttribute('aria-expanded', 'false');
+  compact.onclick = () => compact.setAttribute('aria-expanded', String(compact.getAttribute('aria-expanded') !== 'true'));
+  selectors.append(locGroup);
+  if (mode === 'chat') selectors.append(compact);
+  selectors.append(runGroup);
 
   // ── 모델·추론 팝오버 (위로 열림, 폭 280px) ──────────────────────────
   const modelPopover = document.createElement('div');
@@ -1155,12 +1170,18 @@ export function createComposerBar({
     attachBar.replaceChildren(...attachments.map((att, idx) => {
       const chip = document.createElement('span');
       chip.className = 'composer-chip';
-      chip.textContent = (att.kind === 'image' ? '🖼 ' : '📎 ') + att.name;
+      const mark = document.createElement('span');
+      setPanelIcon(mark, att.kind === 'image' ? 'image' : 'file');
+      const name = document.createElement('span');
+      name.textContent = att.name;
+      chip.append(mark, name);
       chip.title = att.path || att.name;
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'composer-chip-rm';
-      rm.textContent = '×';
+      setPanelIcon(rm, 'close');
+      rm.title = att.name + ' 첨부 제거';
+      rm.setAttribute('aria-label', rm.title);
       rm.onclick = () => { attachments.splice(idx, 1); renderAttachBar(); };
       chip.append(rm);
       return chip;
@@ -1406,10 +1427,11 @@ export function createComposerBar({
     const steer = mode === 'chat' && streaming && Boolean(ctx.steer);
     sendBtn.hidden = mode === 'chat' && streaming && !steer;
     sendBtn.classList.toggle('steer', steer);
-    if (sendBtn.textContent !== (steer ? '지금 끼워 넣기' : '↑')) sendBtn.textContent = steer ? '지금 끼워 넣기' : '↑';
+    if (steer && sendBtn.textContent !== '지금 끼워 넣기') sendBtn.textContent = '지금 끼워 넣기';
+    if (!steer && !sendBtn.querySelector('svg')) setPanelIcon(sendBtn, 'arrow-up');
     if (mode === 'chat') queueBtn.hidden = !streaming || !ctx.queueLabel;
     if (ctx.placeholder && textarea.placeholder !== ctx.placeholder) textarea.placeholder = ctx.placeholder;
-    sendBtn.setAttribute('aria-label', steer ? '지금 끼워 넣기' : '전송');
+    sendBtn.setAttribute('aria-label', offline ? '연결 대기 중' : steer ? '지금 끼워 넣기' : ctx.busy ? '다음 차례에 보내기' : '전송');
     if (ctx.queueLabel) { queueBtn.textContent = ctx.queueLabel; queueBtn.title = '지금 하는 일이 끝나면 보냅니다'; }
     sendBtn.disabled = disabled;
     queueBtn.disabled = disabled;
@@ -1444,9 +1466,9 @@ export function createComposerBar({
     folderCaret.hidden = readOnlyLoc;
 
     const branch = ctx.branch || fetchBranchIfNeeded(cwd);
-    branchText.textContent = branch || '—';
+    branchText.textContent = branch || '브랜치';
     const madeWorktree = Boolean(ctx.worktreeMade), fixedBranch = readOnlyLoc || madeWorktree;
-    branchChip.title = !branch ? 'Git 브랜치 없음' : ctx.branch ? `새 worktree를 시작할 브랜치: ${branch}` : `브랜치: ${branch}`;
+    branchChip.title = !branch ? (fixedBranch ? '브랜치 정보 없음' : '브랜치 목록 확인') : ctx.branch ? `새 worktree를 시작할 브랜치: ${branch}` : `브랜치: ${branch}`;
     branchChip.dataset.readonly = String(fixedBranch);
     branchCaret.hidden = fixedBranch;
 
@@ -1514,7 +1536,13 @@ export function createComposerBar({
     }
 
     permText.textContent = ctx.permissionOptions?.find(option => option.value === ctx.permission)?.shortLabel ?? permissionShortLabel(provider, ctx.permission || 'default', caps, mode);
-    permChip.title = mode === 'terminal' ? '권한 모드 (다음 시작 때 적용)' : '권한 모드';
+    compact.textContent = ['실행 옵션', permText.textContent, modelText.dataset.model].filter(Boolean).join(' · ');
+    const scope = mode === 'terminal' ? '다음 터미널 시작 때 적용' : '이 대화의 다음 요청부터 적용';
+    compact.ariaLabel = compact.title = compact.textContent + ' · ' + scope;
+    permChip.ariaLabel = permChip.title = '권한 모드 · ' + permText.textContent + ' · ' + scope;
+    modelChip.ariaLabel = modelChip.title = ['모델과 추론', modelChip.title, scope].filter(Boolean).join(' · ');
+    folderChip.ariaLabel = '작업 폴더 · ' + folderChip.title;
+    branchChip.ariaLabel = branchChip.title;
 
     // A4·S5: 채팅에서 세션 시작 전에는 컨텍스트 칩을 숨기되, 터미널 컴포저 병합 또는 세션 기록이 있을 때는
     // 컨텍스트 미조회 상태라도 세션 상세 진입점('—')을 유지한다.

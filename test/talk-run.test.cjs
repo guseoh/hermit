@@ -8,6 +8,18 @@ const plan = (...list) => ({ type: 'plan', planId: 'p', entries: list.map(([text
 const end = { type: 'idle', reason: 'end' }, none = { check: { state: 'none', label: '검사 없음' } };
 const edit = (path, before, after, change = 'edit') => ({ path, change, before, after, patch: '' });
 
+test('승인 전 검사는 실행으로 세지 않고 다른 검사의 근거를 남긴다', async () => {
+  const pending = tool('e', 'execute', { status: 'running', command: 'npm test' });
+  const ask = { type: 'approval', askId: '1:0', toolId: 'e', title: 'npm test', options: [] };
+  const fact = async (...events) => {
+    const { state, runFacts } = await build(...events);
+    return runFacts(state, 1, none).find(item => item.key === 'tests');
+  };
+  assert.equal((await fact(pending, ask)).state, 'waiting');
+  assert.equal((await fact(tool('z', 'execute', { command: 'npm test', exitCode: 0 }), pending, ask)).state, 'idle');
+  assert.equal((await fact(tool('a', 'execute', { command: 'npm test', status: 'running' }), pending, ask)).state, 'working');
+});
+
 test('할 일: 이 요청에서 적은 것만 보이고, 끝난 뒤에 남은 일을 도는 중이라고도 완료라고도 하지 않는다', async () => {
   const list = plan(['찾기', 'completed'], ['고치기', 'in_progress'], ['시험', 'pending']);
   const live = await build(list);

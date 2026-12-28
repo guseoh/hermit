@@ -4,6 +4,7 @@
 /* global newShellTab, openWorkspace, workAreaFor, activateWorkAreaTab, terminalItems, tasks, panes, openReview, toast, report,
    confirmAction, toolDialog, toolsDialog, showContextMenu, ipcMessage */
 import { registerOverviewSection } from './git-overview.mjs';
+import { icon } from '../ui/morph.mjs';
 import { agoText } from '../core/time-format.mjs';
 
 const api = window.workbench;
@@ -112,8 +113,10 @@ function renderTable(container) {
     const linkedTd = el('td');
     linkedTd.append(linkedCell(linked.get(row.path) ?? []));
     const actions = el('td', 'wt-actions');
-    const more = btn('⋯', event => rowMenu(row, event.currentTarget), 'ghost icon-button');
-    more.setAttribute('aria-label', (row.branch ?? baseName(row.path)) + ' 메뉴');
+    const more = btn('', event => rowMenu(row, event.currentTarget), 'ghost icon-button');
+    more.append(icon('more'));
+    more.title = (row.branch ?? baseName(row.path)) + ' 메뉴';
+    more.setAttribute('aria-label', more.title);
     more.setAttribute('aria-haspopup', 'menu');
     actions.append(more);
     tr.append(pathCell, branchCell, el('td', 'wt-base', row.main ? '' : row.base ?? ''), el('td', 'wt-num', row.main ? '' : sync), changes,

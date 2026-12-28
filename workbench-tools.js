@@ -117,7 +117,10 @@ async function showWorktrees(cwd) {
       } catch (error) { toolError(feedback, error); }
       finally { create.disabled = false; }
     };
-    content.append(form);
+    const createPanel = toolElement('details', '', 'worktree-create');
+    createPanel.append(toolElement('summary', '새 worktree 만들기…'),
+      toolElement('p', '기준 폴더 · ' + cwd + ' · 현재 HEAD에서 새 브랜치와 폴더를 만듭니다.', 'tool-muted'), form);
+    content.append(createPanel);
   } catch (error) { toolError(list, error); }
 }
 
@@ -231,6 +234,8 @@ async function restoreContentTab(entry, area, { hidden = false } = {}) {
   return tab;
 }
 
+// 고정은 실행 중인 이 창의 터미널에만 속한다. 배치 저장 형식에는 넣지 않는다.
+const layoutPins = new Map();
 async function saveWorkspaceLayout() {
   const pane = focusedPanel.terminalTab?.activePane ?? currentPane();
   const tree = workspaceLayout(panelTree.firstElementChild, pane);
@@ -244,6 +249,10 @@ async function saveWorkspaceLayout() {
   layouts[key] = { cwd, tree, savedAt: Date.now() };
   localStorage.setItem(layoutKey, JSON.stringify(layouts));
   localStorage.setItem(lastLayoutKey, key);
+  const pinned = window.hermitReviewPin?.getPane();
+  const slot = pinned ? matchOpenLayout(tree).matched.findIndex(tab => tab?.activePane === pinned) : -1;
+  if (slot >= 0) layoutPins.set(key, { savedAt: layouts[key].savedAt, slot, paneId: pinned.id });
+  else layoutPins.delete(key);
   status(`${cwd} · 터미널 패널 ${count}개 배치 저장됨`);
 }
 
@@ -298,11 +307,89 @@ async function restoreWorkspaceLayout(entry) {
   } finally { restoringLayoutPreset = false; }
 }
 
+// 폴더와 프로필이 같아도 탭을 구분하지 못하면 자동 선택하지 않는다.
+function matchOpenLayout(tree) {
+  const tabs = allWorkAreaTabs().filter(tab => !tab.task && tab.activePane && terminalLeaf(tab));
+  const used = new Set(), matched = [], info = [];
+  const walk = node => {
+    if (!node) return null;
+    if (!node.cwd) return { axis: node.axis, ratio: node.ratio, resized: node.resized, first: walk(node.first), last: walk(node.last) };
+    const options = tabs.filter(tab => {
+      const entry = terminalLeaf(tab);
+      return terminalFolderKey(entry.cwd) === terminalFolderKey(node.cwd) && (entry.launcher ?? 'shell') === (node.launcher ?? 'shell') &&
+        (entry.profileId ?? '') === (node.profileId ?? '') && (!node.name || node.name === entry.name);
+    });
+    const tab = options.length === 1 && !used.has(options[0]) ? options[0] : null;
+    const mark = tab ? '열림' : options.length ? '구분 필요' : '없음';
+    info.push([node.focused ? '활성 칸' : '', node.name || node.launcher || '셸', node.cwd, mark].filter(Boolean).join(' · '));
+    matched.push(tab);
+    if (!tab) return null;
+    used.add(tab);
+    return { tab, focused: node.focused };
+  };
+  const root = walk(tree);
+  return { root, matched, info, count: used.size };
+}
+
+function matchingLayoutPin(entry) {
+  const saved = layoutPins.get(terminalFolderKey(entry.cwd));
+  const review = window.hermitReviewPin;
+  if (!saved || saved.savedAt !== entry.savedAt || !review || review.pinnedId() || review.hasClosedPin() || review.isFleetMode()) return null;
+  const pane = matchOpenLayout(entry.tree).matched[saved.slot]?.activePane;
+  return pane?.id === saved.paneId && panes.get(saved.paneId) === pane && pane.running && pane.tab.workArea?.current === pane.tab ? pane : null;
+}
+
+function layoutPreview(entry, content) {
+  const preview = matchOpenLayout(entry.tree);
+  const paneIds = preview.matched.map(tab => tab?.activePane?.id);
+  const section = toolElement('details', '', 'layout-preview');
+  const map = node => {
+    if (node.cwd) return toolElement('span', node.focused ? '활성' : node.name || '셸', 'layout-slot');
+    const group = toolElement('div', '', 'layout-tree');
+    group.dataset.axis = node.axis;
+    group.append(map(node.first), map(node.last));
+    return group;
+  };
+  const apply = button('열린 탭만 재배치', () => {
+    const now = matchOpenLayout(entry.tree);
+    if (!now.count || now.matched.length !== paneIds.length || now.matched.some((tab, i) =>
+      tab !== preview.matched[i] || tab?.activePane?.id !== paneIds[i])) {
+      toast('열린 탭이 바뀌었습니다. 배치를 다시 확인하세요.', { kind: 'warn' });
+      return;
+    }
+    toolsDialog.close();
+    if (!window.arrangeOpenTabs(now.root)) return;
+    const undoId = window.layoutUndoId();
+    const target = matchingLayoutPin(entry);
+    const stale = () => toast('배치나 검토 대상이 바뀌었습니다. 현재 작업을 확인하세요.', { kind: 'warn' });
+    const paneId = target?.id;
+    toast(target ? `재배치 완료 · 이전 검토 대상 ${target.tab.name || '셸'}` : '열린 탭을 재배치했습니다.', {
+      timeout: 8000, action: { label: '되돌리기', run: () => window.layoutUndoId() === undoId ? window.undoLayout() : stale() },
+      actions: target ? [{ label: '검토 다시 고정', run: () => {
+        const pane = matchingLayoutPin(entry);
+        if (window.layoutUndoId() !== undoId || !pane || pane.id !== paneId) return stale();
+        window.hermitReviewPin.toggle(pane);
+      } }] : []
+    });
+  });
+  apply.disabled = preview.count === 0;
+  const pin = matchingLayoutPin(entry);
+  section.append(toolElement('summary', '배치 미리보기 · 열린 탭 ' + preview.count + '/' + preview.info.length),
+    map(entry.tree), ...preview.info.map(text => toolElement('p', text, 'tool-muted')),
+    toolElement('p', '없는 칸은 건너뜁니다. 다른 탭은 활성 칸에 모으고 명령은 실행하지 않습니다.', 'tool-muted'));
+  if (pin) section.append(toolElement('p', '검토 대상 · ' + tabLabel(pin.tab) + ' · 적용 후 다시 고정할 수 있습니다.', 'tool-muted layout-pin-hint'));
+  const actions = toolElement('div', '', 'tool-actions');
+  actions.append(apply, button('현재 배치 유지', () => toolsDialog.close()));
+  section.append(actions);
+  content.append(section);
+}
+
 function showWorkspaceLayouts() {
   const content = toolDialog('저장된 터미널 배치');
   const layouts = loadToolSettings(layoutKey);
   const keys = Object.keys(layouts);
-  if (!keys.length) content.append(toolElement('p', '저장된 배치가 없습니다. 패널 메뉴(…)의 "현재 배치 저장"으로 만들 수 있습니다.', 'tool-muted'));
+  if (!keys.length) content.append(toolElement('p', '열려 있는 셸의 위치와 분할을 저장합니다. 다음에 배치만 다시 적용할 수 있습니다.', 'tool-muted'),
+    button('현재 배치 저장', async () => { await saveWorkspaceLayout(); showWorkspaceLayouts(); }));
   for (const key of keys) {
     const entry = layouts[key];
     const row = toolElement('div', '', 'tool-row tool-list-row');
@@ -310,7 +397,8 @@ function showWorkspaceLayouts() {
     text.append(toolElement('strong', entry.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? entry.cwd),
       toolElement('div', entry.cwd + ' · 터미널 ' + layoutSize(entry.tree) + '개' + (entry.savedAt ? ' · ' + new Date(entry.savedAt).toLocaleString('ko-KR') : ''), 'tool-muted'));
     const actions = toolElement('div', '', 'tool-actions');
-    actions.append(button('배치 열기', () => {
+    layoutPreview(entry, text);
+    actions.append(button('새 터미널로 열기', () => {
       toolsDialog.close();
       return restoreWorkspaceLayout(entry);
     }), button('삭제', async () => {
@@ -318,6 +406,7 @@ function showWorkspaceLayouts() {
       const next = loadToolSettings(layoutKey);
       delete next[key];
       localStorage.setItem(layoutKey, JSON.stringify(next));
+      layoutPins.delete(key);
       showWorkspaceLayouts();
     }));
     row.append(text, actions);
@@ -338,7 +427,8 @@ function showRunProfiles(cwd) {
   const key = terminalFolderKey(cwd);
   const stored = loadToolSettings(runProfilesKey);
   const profiles = stored[key] ?? [];
-  content.append(toolElement('p', cwd, 'tool-muted'));
+  content.append(toolElement('p', cwd, 'tool-muted'),
+    toolElement('p', '저장한 명령은 이 폴더에서 실행합니다. 시험 건수를 요구하면 결과를 읽지 못한 검사도 통과하지 않습니다.', 'tool-muted'));
   const form = toolElement('form', '', 'tool-form');
   const name = toolInput('이름', '개발 서버', 80);
   const command = toolInput('PowerShell 명령', 'npm run dev', 500);
@@ -368,6 +458,21 @@ function showRunProfiles(cwd) {
     const row = toolElement('div', '', 'tool-row tool-list-row');
     const text = toolElement('div');
     text.append(toolElement('strong', profile.name), toolElement('code', profile.command));
+    const records = availableResults().filter(record => record.sourceCwd && terminalFolderKey(record.sourceCwd) === key && record.command?.trim() === profile.command.trim());
+    const verified = tasks.filter(task => task.cwd && terminalFolderKey(task.cwd) === key).map(task => task.verification)
+      .filter(result => result?.command?.trim() === profile.command.trim() && result.profile === profile.name);
+    const last = [...records, ...verified].sort((a, b) => b.at - a.at)[0];
+    if (last) {
+      const tests = profile.needs === 'tests' || window.hermitCheck.isTestCommand(profile.command);
+      const counts = last.counts ?? (tests ? window.hermitCheck.parseTestCounts(last.output ?? '') : null);
+      const when = last.at ? new Date(last.at).toLocaleString('ko-KR') : '시각 미확인';
+      const code = Number.isFinite(last.exitCode) ? '종료 코드 ' + last.exitCode : '종료 코드 미확인';
+      const summary = [when, last.result || (last.exitCode ? '실패' : '셸 기록'), code, tests ? window.hermitCheck.countText(counts) || '검사 건수 미확인' : ''].filter(Boolean).join(' · ');
+      text.append(toolElement('small', summary), button('마지막 결과 보기', () => {
+        const log = toolDialog('실행 기록 · ' + profile.name);
+        log.append(toolElement('p', cwd), toolElement('p', summary), toolElement('pre', last.output || '출력 기록 없음'));
+      }));
+    } else text.append(toolElement('small', '실행 기록 없음 · 이 폴더와 명령 기준'));
     const actions = toolElement('div', '', 'tool-actions');
     actions.append(button('실행', async () => {
       toolsDialog.close();
@@ -423,8 +528,9 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   input.required = true;
   const load = toolElement('button', '열기');
   let address;
-  const reload = button('새로고침', () => { frame.src = address; });
+  const reload = button('새로고침', () => toolbar.requestSubmit());
   const external = button('외부 브라우저', () => api.openLocalPreview(address));
+  external.title = '표시 중인 주소를 기본 브라우저에서 열기';
   // 스크린샷을 앱 데이터에 PNG로 저장하고, 그 경로를 활성 터미널에 넣는다(Claude Code·Codex는 이미지 경로를 읽는다).
   const capture = button('스크린샷', async () => {
     const rect = frame.getBoundingClientRect();
@@ -441,38 +547,92 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   });
   capture.title = '미리보기 화면을 PNG로 저장하고 경로를 활성 터미널에 넣습니다';
   capture.className = 'preview-capture-btn';
+  capture.title = '화면을 PNG로 저장하고 활성 터미널에 경로 붙여넣기';
   reload.disabled = external.disabled = capture.disabled = true;
   const feedback = toolElement('p', '', 'tool-error');
   feedback.hidden = true;
   feedback.setAttribute('role', 'status');
-  const frame = toolElement('iframe');
+  let frame = toolElement('iframe');
   frame.title = '로컬 개발 서버';
   frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
   frame.referrerPolicy = 'no-referrer';
   frame.hidden = true;
-  toolbar.append(input, load, reload, external, capture);
+  const previewTools = [reload, external, capture];
+  const showTools = visible => {
+    for (const item of previewTools) item.hidden = item.disabled = !visible;
+  };
+  showTools(false);
+  let loaded = false;
+  let pending;
+  input.oninput = () => {
+    showTools(loaded && address === input.value);
+    load.textContent = '열기';
+  };
+  toolbar.append(input, load, ...previewTools);
   toolbar.onsubmit = event => {
     event.preventDefault();
     try {
-      address = parsePreviewAddress(input.value);
-      input.value = frame.src = address;
-      tab.previewAddress = address;
-      saveWorkbenchLayout();
-      frame.hidden = false;
-      feedback.hidden = true;
-      reload.disabled = external.disabled = capture.disabled = false;
-    } catch (error) { toolError(feedback, error); feedback.hidden = false; }
+      const url = parsePreviewAddress(input.value);
+      pending?.();
+      loaded = false;
+      showTools(false);
+      input.value = address = url;
+      const next = frame.cloneNode(false);
+      next.removeAttribute('src');
+      next.name = 'hermit-preview-' + crypto.randomUUID();
+      next.hidden = false;
+      feedback.textContent = '로컬 서버 연결 중…';
+      feedback.hidden = false;
+      load.textContent = '다시 열기';
+      const finish = error => {
+        if (frame !== next) return;
+        pending?.();
+        pending = null;
+        if (error) {
+          next.hidden = true;
+          const target = new URL(url);
+          feedback.textContent = '포트 ' + (target.port || (target.protocol === 'https:' ? '443' : '80')) + ' 연결 실패 · ' + error;
+          load.textContent = '다시 시도';
+          return;
+        }
+        loaded = true;
+        load.textContent = '열기';
+        tab.previewAddress = url;
+        feedback.hidden = true;
+        showTools(input.value === url);
+        saveWorkbenchLayout();
+      };
+      const off = api.onPreviewResult((id, error) => {
+        if (id === next.name) finish(error);
+      });
+      const timeout = setTimeout(() => finish('응답 시간 초과'), 30000);
+      pending = () => { off(); clearTimeout(timeout); };
+      next.src = url;
+      frame.replaceWith(next);
+      frame = next;
+      external.title = '기본 브라우저에서 열기 · ' + address;
+    } catch (error) {
+      pending?.();
+      pending = null;
+      loaded = false;
+      showTools(false);
+      load.textContent = '다시 시도';
+      toolError(feedback, error);
+      feedback.hidden = false;
+    }
   };
   const pane = area.current?.activePane ?? currentPane();
   if (pane) input.value = recentContext(pane).text.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+/i)?.[0] ?? '';
   panel.append(toolbar, feedback, frame);
   const tab = { name: '웹 미리보기', icon: 'web', host: panel, cwd: area.current?.cwd ?? pane?.cwd ?? reviewCwd() };
   // 포트 배너 등에서 이 미리보기 탭을 다른 주소로 다시 쓴다.
+  tab.previewPaneId = saved?.previewPaneId ?? pane?.id;
+  tab.onClose = () => pending?.();
   tab.navigate = url => { input.value = url; toolbar.requestSubmit(); };
   attachWorkAreaTab(tab, area, !saved);
   if (saved) {
     tab.cwd = saved.cwd;
-    tab.previewAddress = input.value = saved.address ?? '';
+    input.value = saved.address ?? '';
     if (input.value) toolbar.requestSubmit();
   } else activateWorkAreaTab(tab);
   return tab;
@@ -665,9 +825,9 @@ function loadRichEditor() {
 
 // 도구 막대(한 줄): 블록 드롭다운 | B I S <> | 목록 3종 | 인용·코드블록·구분선·링크 | 실행 취소·다시 실행
 const noteToolbar = [
-  ['bold', '굵게 (Ctrl+B)', 'B'], ['italic', '기울임 (Ctrl+I)', 'I'], ['strike', '취소선', 'S'], ['code', '인라인 코드', 'icon:code'], null,
-  ['bulletList', '글머리 목록', 'icon:list-bullet'], ['orderedList', '번호 목록', 'icon:list-ordered'], ['taskList', '할 일 목록', 'icon:list-checks'], null,
-  ['blockquote', '인용', 'icon:quote'], ['codeBlock', '코드 블록', 'icon:square-code'], ['rule', '구분선', 'icon:minus'], ['link', '링크', 'icon:link'], null,
+  ['bold', '굵게 (Ctrl+B)', 'B'], ['bulletList', '글머리 목록', 'icon:list-bullet'], ['code', '인라인 코드', 'icon:code'], ['link', '링크', 'icon:link'], null,
+  ['italic', '기울임 (Ctrl+I)', 'I'], ['strike', '취소선', 'S'], ['orderedList', '번호 목록', 'icon:list-ordered'], ['taskList', '할 일 목록', 'icon:list-checks'], null,
+  ['blockquote', '인용', 'icon:quote'], ['codeBlock', '코드 블록', 'icon:square-code'], ['rule', '구분선', 'icon:minus'], null,
   ['undo', '실행 취소 (Ctrl+Z)', 'icon:undo-2'], ['redo', '다시 실행 (Ctrl+Y)', 'icon:redo-2']
 ];
 
@@ -753,6 +913,8 @@ function buildNoteTab(note) {
 
   function updateStatusBar() {
     chars.textContent = tab.text.length.toLocaleString('ko-KR') + '자';
+    feedback.title = tab.file || '';
+    const fileName = tab.file?.split(/[\\/]/).at(-1);
     if (tab.conflict) {
       feedback.replaceChildren(document.createTextNode('파일이 바깥에서 바뀌었습니다 · '));
       const reload = button('다시 불러오기', async () => {
@@ -795,14 +957,11 @@ function buildNoteTab(note) {
       return;
     }
     if (tab.dirty) {
-      feedback.textContent = (saving ? '저장 중… · ' : '변경됨 · ') + (tab.file || '새 노트');
-      feedback.title = tab.file || '';
+      feedback.textContent = (saving ? '저장 중… · ' : '변경됨 · ') + (fileName || '새 노트');
       return;
     }
     if (tab.file) {
-      const ago = tab.savedAt ? ' · 저장됨 ' + window.hermitTime.agoText(tab.savedAt) : '';
-      feedback.textContent = (ago ? '저장됨 · ' : '') + tab.file;
-      feedback.title = tab.file;
+      feedback.textContent = (tab.savedAt ? '저장됨 · ' : '') + fileName;
     } else {
       feedback.textContent = cachedNotesFolder ? '노트 폴더에 자동 저장됩니다' : '';
     }
@@ -1064,17 +1223,27 @@ function buildNoteTab(note) {
     }
   };
 
+  let sourceSelection = null, viewGeneration = 0;
   const setView = async (view, focus = true) => {
+    const generation = ++viewGeneration;
+    if (host.dataset.view === 'source') sourceSelection = {
+      start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection, top: editor.scrollTop
+    };
     host.dataset.view = view;
     saveWorkbenchLayout();
     for (const choice of views.children) choice.setAttribute('aria-pressed', String(choice.dataset.view === view));
     if (view === 'source') {
       editor.value = tab.text;
-      if (focus) editor.focus();
+      if (sourceSelection) {
+        editor.setSelectionRange(sourceSelection.start, sourceSelection.end, sourceSelection.direction);
+        editor.scrollTop = sourceSelection.top;
+      }
+      if (focus) editor.focus({ preventScroll: true });
       return;
     }
     try {
       const apiEditor = await loadRichEditor();
+      if (generation !== viewGeneration) return;
       if (!richEditor) {
         richEditor = apiEditor.create({ element: rich, markdown: tab.text, placeholder: '메모를 작성하세요. # 제목, - 목록, **굵게**를 쓰면 바로 서식이 적용됩니다.',
           onChange: changed, onSelection: syncToolbar });
@@ -1089,6 +1258,7 @@ function buildNoteTab(note) {
       syncToolbar();
       if (focus) richEditor.focus();
     } catch (error) {
+      if (generation !== viewGeneration) return;
       feedback.textContent = error.message + ' 원본으로 편집합니다.';
       setView('source', focus);
     }
@@ -1285,7 +1455,7 @@ const floatingNotes = (() => {
       panel.style.height = rect.height + 'px';
       if (Number.isFinite(rect.left) && Number.isFinite(rect.top)) {
         panel.style.left = Math.min(Math.max(0, rect.left), innerWidth - 120) + 'px';
-        panel.style.top = Math.min(Math.max(0, rect.top), innerHeight - 60) + 'px';
+        panel.style.setProperty('--note-top', Math.min(Math.max(0, rect.top), innerHeight - 60) + 'px');
         panel.style.right = panel.style.bottom = 'auto';
       }
     }
@@ -1297,7 +1467,22 @@ const floatingNotes = (() => {
       localStorage.setItem(floatingNotesRectKey, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }));
     }
   };
-  new ResizeObserver(saveRect).observe(panel);
+  function fitNoteWindow() {
+    if (panel.hidden) return;
+    const rect = panel.getBoundingClientRect();
+    if (rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight) {
+      panel.style.left = Math.max(0, Math.min(rect.left, innerWidth - rect.width - 8)) + 'px';
+      panel.style.setProperty('--note-top', Math.max(0, Math.min(rect.top, innerHeight - rect.height - 8)) + 'px');
+      panel.style.right = panel.style.bottom = 'auto';
+    }
+  }
+  window.addEventListener('resize', fitNoteWindow);
+  new ResizeObserver(() => {
+    fitNoteWindow();
+    // 창에 맞춰 임시로 줄인 크기는 직접 정한 배치에 덮어쓰지 않는다.
+    const limits = getComputedStyle(panel);
+    if (panel.offsetWidth < parseFloat(limits.maxWidth) && panel.offsetHeight < parseFloat(limits.maxHeight)) saveRect();
+  }).observe(panel);
 
   const header = toolElement('header', '', 'floating-notes-bar');
   const strip = toolElement('nav', '', 'floating-notes-tabs');
@@ -1309,7 +1494,7 @@ const floatingNotes = (() => {
   const tools = toolElement('div', '', 'floating-notes-tools');
   const maximize = button('', () => dock());
   maximize.className = 'icon-button';
-  maximize.title = maximize.ariaLabel = '탭으로 열기(최대화)';
+  maximize.title = maximize.ariaLabel = '작업 탭으로 옮기기';
   setPanelIcon(maximize, 'expand');
   const minimize = button('', () => { panel.hidden = true; });
   minimize.className = 'icon-button';
@@ -1339,7 +1524,7 @@ const floatingNotes = (() => {
       }
       select.title = tab.file ?? tab.name;
       const close = button('', () => closeNote(tab));
-      close.ariaLabel = tab.name + ' 닫기';
+      close.title = close.ariaLabel = tab.name + ' 닫기';
       setPanelIcon(close, 'close');
       item.append(select, close);
       return item;
@@ -1347,6 +1532,7 @@ const floatingNotes = (() => {
     panel.hidden = !current;
   }
   function show(tab) {
+    window.closePanelOverlay?.();
     if (!open.includes(tab)) {
       open.push(tab);
       tab.onRename = render;
@@ -1355,6 +1541,7 @@ const floatingNotes = (() => {
     for (const entry of open) entry.host.hidden = entry !== tab;
     current = tab;
     render();
+    fitNoteWindow();
     tab.focusEditor?.();
   }
   function remove(tab) {
@@ -1394,8 +1581,8 @@ const floatingNotes = (() => {
     const dx = event.clientX - rect.left;
     const dy = event.clientY - rect.top;
     trackPointer(event, next => {
-      panel.style.left = Math.min(Math.max(0, next.clientX - dx), innerWidth - 120) + 'px';
-      panel.style.top = Math.min(Math.max(0, next.clientY - dy), innerHeight - 60) + 'px';
+      panel.style.left = Math.min(Math.max(0, next.clientX - dx), innerWidth - rect.width) + 'px';
+      panel.style.setProperty('--note-top', Math.min(Math.max(0, next.clientY - dy), innerHeight - rect.height) + 'px');
       panel.style.right = panel.style.bottom = 'auto';
     }, saveRect);
   });
@@ -1418,6 +1605,8 @@ async function openMarkdownFile(area) {
   showNote({ id: crypto.randomUUID(), ...result }, area === 'scratch' || panelTree.contains(area?.panel) ? area : workAreaFor());
 }
 
+// 노트 선택창을 다시 열면 같은 폴더에서만 이전 검색을 이어 간다.
+let noteFilter = null;
 async function showMarkdownNotes(area = workAreaFor()) {
   const content = toolDialog('Markdown 노트');
   const topBar = toolElement('div', '', 'tool-actions');
@@ -1432,21 +1621,45 @@ async function showMarkdownNotes(area = workAreaFor()) {
 
   const search = toolElement('input', '', 'note-list-search');
   search.type = 'search';
-  search.placeholder = '노트 제목·내용 검색…';
+  search.placeholder = '제목·첫 줄 또는 최근 파일 경로 검색';
   search.setAttribute('aria-label', '노트 검색');
 
+  const folder = toolElement('div', '노트 폴더 확인 중…', 'note-list-folder');
   const listWrap = toolElement('div', '', 'note-list-wrap');
-  content.append(topBar, search, listWrap);
-
-  const data = await api.noteList().catch(() => ({ folder: '', notes: [] }));
+  content.append(topBar, folder, search, listWrap);
+  search.disabled = true;
+  let data;
+  try { data = await api.noteList(); }
+  catch (error) {
+    if (!content.isConnected || !toolsDialog.open) return;
+    folder.textContent = '노트 폴더를 읽지 못했습니다.';
+    toolError(listWrap, error);
+    return;
+  }
+  if (!content.isConnected || !toolsDialog.open) return;
+  const path = data.isPending ? '' : data.folder;
+  folder.textContent = path || '노트 폴더 미지정 · 폴더를 선택하면 자동 저장됩니다.';
+  folder.title = folder.textContent;
+  folderBtn.textContent = path ? '노트 폴더 변경…' : '노트 폴더 선택…';
+  search.disabled = false;
+  search.value = noteFilter?.folder === path ? noteFilter.query : '';
   const recentExt = loadRecentExternalNotes();
 
   const renderList = () => {
     const q = search.value.trim().toLowerCase();
+    noteFilter = { folder: path, query: search.value };
     listWrap.replaceChildren();
     const filtered = (data.notes ?? []).filter(n => !q || n.name.toLowerCase().includes(q) || n.firstLine.toLowerCase().includes(q));
-    if (!filtered.length && !recentExt.length) {
-      listWrap.append(toolElement('p', '저장된 노트가 없습니다. "새 노트"로 시작하세요.', 'tool-muted'));
+    const extFiltered = recentExt.filter(n => !q || (n.name ?? '').toLowerCase().includes(q) || n.file.toLowerCase().includes(q));
+    if (!filtered.length && !extFiltered.length) {
+      const empty = toolElement('p', q ? '검색 결과가 없습니다.' : path ? '저장된 노트가 없습니다. 새 노트로 시작하세요.' : '노트 폴더를 선택하거나 파일을 여세요.', 'tool-muted');
+      empty.setAttribute('role', 'status');
+      listWrap.append(empty);
+      if (q) {
+        const clear = button('검색 지우기', () => { search.value = ''; renderList(); search.focus(); });
+        clear.className = 'ghost note-list-clear';
+        listWrap.append(clear);
+      }
       return;
     }
     for (const item of filtered) {
@@ -1457,6 +1670,7 @@ async function showMarkdownNotes(area = workAreaFor()) {
         showNote({ id: crypto.randomUUID(), ...loaded }, area);
       });
       main.className = 'note-list-main';
+      main.title = item.file;
       const title = toolElement('strong', item.name);
       const preview = toolElement('span', item.firstLine || '(비어 있음)', 'note-list-preview');
       const time = toolElement('span', new Date(item.mtimeMs).toLocaleDateString('ko-KR'), 'note-list-time');
@@ -1479,7 +1693,6 @@ async function showMarkdownNotes(area = workAreaFor()) {
       row.append(main, more);
       listWrap.append(row);
     }
-    const extFiltered = recentExt.filter(n => !q || n.name.toLowerCase().includes(q) || n.file.toLowerCase().includes(q));
     if (extFiltered.length) {
       listWrap.append(toolElement('div', '최근 연 파일', 'palette-group'));
       for (const ext of extFiltered) {
@@ -1500,8 +1713,16 @@ async function showMarkdownNotes(area = workAreaFor()) {
     }
   };
   search.oninput = renderList;
+  search.onkeydown = event => {
+    if (event.key !== 'Escape' || !search.value || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    search.value = '';
+    renderList();
+  };
   renderList();
   search.focus();
+  search.select();
 }
 
 // Ctrl+P: 활성 터미널(없으면 현재 작업)의 저장소에서 파일을 찾아 소스 탭으로 연다.

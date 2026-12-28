@@ -217,6 +217,9 @@ export function normalizeStep(step = {}, index = 0) {
     provider,
     ...(kind === 'parallel' ? { providers: providers.slice(0, 2) } : {}),
     instruction: text(step.instruction, 4000),
+    ...(kind !== 'verify' && text(step.writeHint, 300) ? { writeHint: text(step.writeHint, 300) } : {}),
+    ...(kind === 'verify' && Number.isInteger(step.retryLimit) && step.retryLimit >= 0 && step.retryLimit <= 3 ? { retryLimit: step.retryLimit } : {}),
+    ...(kind === 'verify' && Number.isInteger(step.retryCount) && step.retryCount > 0 ? { retryCount: Math.min(3, step.retryCount) } : {}),
     gate: typeof step.gate === 'boolean' ? step.gate : null,
     // O5: 단계마다 모델·추론(에이전트 단계만). 모델을 고른 에이전트(modelFor)와 실제로 시작하는 에이전트가 다르면 쓰지 않는다.
     ...(kind === 'agent' && modelPattern.test(String(step.model ?? '')) ? { model: String(step.model) } : {}),
@@ -364,6 +367,7 @@ export function buildPipelineStepPrompt(run, stepIndex, previousContext = null, 
   const retry = run.retry && run.retry.stepIndex === stepIndex ? run.retry : null;
 
   const parts = [
+    step.writeHint && '사용자가 지정한 쓰기 범위: ' + step.writeHint,
     `[다단계 오케스트레이션 · 단계 ${stepIndex + 1}/${run.steps.length}: ${step.title}]`,
     lane ? '이 단계는 두 에이전트가 각자 다른 worktree에서 같은 목표를 맡습니다. 지금 폴더(이 worktree) 안에서만 작업하세요.' : run.cwd && `작업 폴더: ${run.cwd}`,
     branch && !lane && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
@@ -431,8 +435,9 @@ export function advancePipelineStep(run, outcome = {}) {
     // 자동 재시도는 '실패'(테스트가 졌다)에만. '판정 불가'(명령 오류·시간 초과)는 멈추고 묻는다.
     let target = -1;
     for (let index = run.currentIndex - 1; index >= 0; index--) if (run.steps[index].kind === 'agent') { target = index; break; }
-    if (outcome.verdict === '실패' && target >= 0 && run.retries < run.maxRetries) {
+    if (outcome.verdict === '실패' && target >= 0 && run.retries < run.maxRetries && (step.retryLimit == null || (step.retryCount ?? 0) < step.retryLimit)) {
       run.retries += 1;
+      step.retryCount = (step.retryCount ?? 0) + 1;
       run.retry = { stepIndex: target, fromIndex: run.currentIndex, command: step.command, output: tail(outcome.output, 4000), attempt: run.retries,
         evidence: step.evidence ? formatEvidence(step.evidence) : '' };
       step.status = 'pending';

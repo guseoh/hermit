@@ -44,10 +44,10 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, fixture
     // 검증 결과는 실행 탭의 '병합까지'에 둔다.
     const verified = '[...document.querySelectorAll("#results-panel .rp-line")].find(line => line.textContent.includes("스모크 검사"))?.querySelector("[title]")';
     await evaluate('setReview("execution"); true');
-    await waitFor(() => evaluate(verified + '?.textContent.startsWith("검증 · 스모크 검사 · ")'), 'verification shown');
+    await waitFor(() => evaluate(verified + '?.textContent.startsWith("실행한 검사 · 스모크 검사 · ")'), 'verification shown');
     const recorded = await evaluate(task + '.verification');
     assert.ok(['통과', '실패', '판정 불가'].includes(recorded.result), JSON.stringify(recorded));
-    assert.match(await evaluate(verified + '.textContent'), new RegExp('^검증 · 스모크 검사 · ' + recorded.result + ' · 방금$'));
+    assert.match(await evaluate(verified + '.textContent'), new RegExp('^실행한 검사 · 스모크 검사 · ' + recorded.result + ' · 방금$'));
 
     // 새 노트 → 처음 저장하면 작업에 연결되고 메뉴에 '노트 · 이름'이 생긴다.
     await openMenu();

@@ -4,6 +4,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   const nowSec = Math.floor(Date.now() / 1000);
   const seg = id => `byId("usage-button").querySelector(".usage-agent[data-provider=${id}]")`;
   const original = await evaluate('window.hermitTerminalConfig.runningAgent.toString()');
+  // 한도 소진 상태가 뒤의 DAG 배정 시험에 남지 않게 한다.
+  const prevUsage = await evaluate('JSON.stringify({claude:null,codex:null,agy:null,...window.hermitAgentUsage.state.data})');
   const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
   try {
     await evaluate('window.hermitStatusbar.update({ compactUsage: false, showSystemChips: true }); true');
@@ -58,7 +60,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     assert.equal(await evaluate('getComputedStyle(' + seg('claude') + ').display !== "none"'), true);
   } finally {
     await command('Emulation.clearDeviceMetricsOverride', {}).catch(() => {});
-    await evaluate(`window.hermitTerminalConfig.runningAgent = (${original}); window.hermitStatusbar.update(${prevSb});
+    await evaluate(`window.hermitTerminalConfig.runningAgent = (${original}); window.hermitStatusbar.update(${prevSb}); window.hermitAgentUsage.setDataForTest(${prevUsage});
       toggleSidebar("workspaces-panel", false); toggleSidebar("results-panel", false); true`);
   }
 };

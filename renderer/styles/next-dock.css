@@ -1,3 +1,10 @@
+.github-options { min-width: 0; flex: 1; }
+.github-options summary { cursor: pointer; padding: 5px 8px; min-height: 26px; color: var(--ink-secondary); font-size: var(--text-xs); }
+.github-options summary:hover, .github-options[open] summary { color: var(--ink-primary); background: var(--surface-hover); }
+.github-options .text-toggles { flex-wrap: wrap; }
+.review-target-line .review-target-pin { min-width: 26px; min-height: 26px; }
+.github-choose { display: block; margin-top: 8px; min-height: 32px; }
+.github-pr-filters[hidden], #refresh-github[hidden] { display: none; }
 /* 오른쪽 패널(설계 H-4): 탭 36px + 대상 28px, 그 아래 바로 본문. 그리는 곳은 views/run-panel.mjs, review-header.mjs. */
 #results-panel { background: var(--surface-shell); }
 #results-panel .review-tabs { padding: 0 6px; box-shadow: none; }
@@ -28,7 +35,7 @@
 .rp-steps { margin: 0; padding: 0; list-style: none; }
 .rp-steps li, .rp-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 22px; font-size: var(--text-xs); color: var(--ink-secondary); }
 .rp-line { min-height: 28px; }
-#progress-view .rp-fold { display: inline-flex; align-items: center; gap: 5px; height: 20px; min-height: 20px; margin-left: -3px; padding: 0 4px 0 2px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; }
+#progress-view .rp-fold { display: inline-flex; align-items: center; gap: 5px; height: 24px; min-height: 24px; margin-left: -3px; padding: 0 6px 0 2px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; }
 #progress-view .rp-fold:hover { background: var(--surface-hover); }
 .rp-fold .workbench-icon { width: 11px; height: 11px; }
 .rp-fold[aria-expanded=true] .workbench-icon { transform: rotate(90deg); }
@@ -141,7 +148,20 @@
 #results-panel .review-tabs[data-label-mode=active] .review-tab-btn[aria-pressed=true] .review-tab-count { display: none; }
 /* 이름이 모두 들어갈 때도 고른 탭만 넓어지지 않게 여백을 같게 둔다. */
 #results-panel .review-tabs[data-label-mode=all] .review-tab-btn { padding-inline: 4px; }
+@container (max-width: 390px) {
+  #results-panel .review-tabs[data-label-mode=all] .review-tab-btn { gap: 2px; padding-inline: 2px; }
+}
 /* 숫자가 자주 붙는 두 탭은 자리를 미리 잡는다. 늦게 온 숫자가 옆 탭을 밀지 않는다. */
-#results-panel .review-tabs[data-label-mode=all] :is(#review-results, #review-changes) { flex: 1 0 76px; min-width: auto; }
+#results-panel .review-tabs[data-label-mode=all] :is(#review-results, #review-changes) { flex: 1 0 72px; min-width: auto; }
 /* 320px 변경 줄: 비교 대상·파일 수·조작이 한 줄에 온전히 남게 검토 수를 뺀다(S8). 검토 표시는 파일 줄에 있다. */
 @container (max-width: 359px) { #changes-view .changes-toolbar > #review-progress { display: none; } }
+
+.rp-return { margin: 6px 10px 0; display: grid; gap: 3px; }
+.rp-return > button { min-width: 0; min-height: 26px; justify-content: flex-start; padding: 4px 8px; border: 0; color: var(--ink-secondary); background: transparent; font-size: var(--text-xs); text-align: left; }
+.rp-return > button:hover { background: var(--surface-hover); color: var(--ink-primary); }
+.rp-return-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; }
+.rp-return > .rp-return-toggle { white-space:normal; overflow-wrap:anywhere; }
+.rp-return > .rp-return-row { min-height:28px; }
+.rp-return-row[data-changed] span { color:var(--ink-primary); font-weight:600; }
+.rp-return-row span, .rp-return-log { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rp-return-log { max-height: 160px; margin: 0; padding: 8px; overflow: auto; background: var(--surface-canvas); font: var(--text-xs)/1.5 var(--mono); }

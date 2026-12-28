@@ -201,36 +201,56 @@ export async function openRemoteStartDialog({ cwd } = {}) {
   dialog.append(form, review, actions);
   document.body.append(dialog);
   dialog.showModal();
-  let prepared = null;
-  const close = () => { dialog.close(); dialog.remove(); };
+  let prepared = null, generation = 0;
+  const close = () => { generation++; dialog.close(); dialog.remove(); };
   cancel.onclick = close;
   dialog.addEventListener('cancel', close);
-  for (const input of [where, agent, prompt, files, isolate, local]) input.addEventListener('input', () => { prepared = null; go.hidden = true; next.hidden = false; });
+  for (const input of [where, agent, prompt, files, isolate, local]) input.addEventListener('input', () => {
+    generation++;
+    prepared = null;
+    review.replaceChildren();
+    go.hidden = true;
+    next.hidden = false;
+    next.disabled = false;
+  });
   next.onclick = async () => {
+    const mine = ++generation;
     next.disabled = true; review.replaceChildren(node('span', 'remote-chip', '로컬 HEAD와 원격 체크아웃을 맞춰 보는 중…'));
     try {
       const res = await api.remotePrepare({ alias: where.value, cwd: localCwd, agent: agent.value, prompt: prompt.value,
         files: files.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean), isolate: isolate.checked, includeLocalChanges: local.checked });
+      if (mine !== generation || !dialog.open) return;
       window.hermitRemotePrepareLast = res;
       if (res.problems.length) { review.replaceChildren(...res.problems.map(p => node('p', 'remote-problem', p)), node('p', 'remote-chip', '문제를 고친 뒤 다시 확인하세요. Hermit은 자동으로 push·checkout하지 않습니다.')); return; }
       prepared = res.scope;
       const shown = { ...res.scope };
-      review.replaceChildren(node('p', 'remote-chip', '아래 범위 그대로 원격에 보냅니다(바꾸면 다시 확인). 보낸 요청은 바깥 전송 기록(내용 없이)과 issued.jsonl에 남습니다.'),
-        node('pre', '', JSON.stringify(shown, null, 1)),
+      const details = node('details');
+      details.append(node('summary', '', '전송 범위 원문'), node('pre', '', JSON.stringify(shown, null, 1)));
+      review.replaceChildren(node('strong', '', [shown.alias, shown.workspace].join(' · ')),
+        node('p', 'remote-chip', [shown.agent, shown.isolate ? '별도 작업 트리' : '기존 체크아웃', '참고 경로 ' + shown.files.length + '개'].join(' · ')),
+        node('div', 'remote-command', shown.prompt),
+        node('p', 'remote-chip', '참고 파일은 경로만 보냅니다. 요청을 수정하면 범위를 다시 확인합니다.'),
+        details,
         ...(res.scope.localChanges.length ? [node('p', 'remote-problem', `로컬 변경 ${res.scope.localChanges.length}개 파일(${res.display.patchBytes}바이트)의 내용을 보냅니다: ${res.scope.localChanges.join(', ')}`)] : []));
       next.hidden = true; go.hidden = false; go.focus();
-    } catch (error) { review.replaceChildren(node('p', 'remote-problem', error.message)); }
-    finally { next.disabled = false; }
+    } catch (error) { if (mine === generation) review.replaceChildren(node('p', 'remote-problem', error.message)); }
+    finally { if (mine === generation) next.disabled = false; }
   };
   go.onclick = async () => {
-    if (!prepared) return;
+    if (!prepared || go.disabled) return;
+    const scope = prepared;
     go.disabled = true;
+    for (const input of [where, agent, prompt, files, isolate, local]) input.disabled = true;
     try {
-      const result = await api.remoteStart(prepared);
+      const result = await api.remoteStart(scope);
       window.hermitRemoteStartLast = result;
       close();
-      openRemoteRunTab({ alias: prepared.alias, id: prepared.id, workspace: prepared.workspace, prompt: prepared.prompt, localCwd });
-    } catch (error) { review.append(node('p', 'remote-problem', error.message)); go.disabled = false; }
+      openRemoteRunTab({ alias: scope.alias, id: scope.id, workspace: scope.workspace, prompt: scope.prompt, localCwd });
+    } catch (error) {
+      review.append(node('p', 'remote-problem', error.message));
+      go.disabled = false;
+      for (const input of [where, agent, prompt, files, isolate, local]) input.disabled = false;
+    }
   };
   return dialog;
 }

@@ -152,20 +152,27 @@ function showProjectMenu(key, folder, name, x, y) {
   const isPinned = Boolean(spaceApi?.get?.(key)?.pinned);
   const openAgent = provider => openWorkspace(folder, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, workAreaFor());
   showContextMenu([
-    ['터미널 열기 (PowerShell)', () => newShellTab(folder)],
+    ['새 작업…', () => window.hermitStart.open({ folder })],
+    ['여기서 셸 열기', () => newShellTab(folder)],
+    ['지난 대화 보기', () => window.hermitRecords.open({ kind: 'talk', folder })],
+    ['에이전트와 실행 방식', [
     ['Claude Code 열기', () => openAgent('claude')],
     ['Codex CLI 열기', () => openAgent('codex')],
-    ['지난 대화 보기', () => window.hermitRecords.open({ kind: 'talk', folder })],
+    ['Antigravity 열기', () => openAgent('agy')],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
     ['경쟁 실행 (Claude vs Codex)…', () => window.openOrchestration?.({ compose: true, cwd: folder, presetId: 'parallel-compare-verify' })],
     ['리드로 시작 (계획 → 스레드)…', () => window.hermitAgentChat?.chooseLead?.({ cwd: folder, x, y })],
+    ]],
     null,
     [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
+    ['프로젝트 설정과 정리', [
     ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
     // v2 C4: 명령이 돌지 않고 보이지 않는 셸만 묻고 닫는다(sidebar-cleanup.mjs).
-    ...(window.hermitSidebarCleanup ? [[`유휴 셸 닫기 (${window.hermitSidebarCleanup.candidates(folder).length})`, () => window.hermitSidebarCleanup.closeIdle(folder, name)]] : []),
     ['실행 프로필…', () => showRunProfiles(folder)],
+    ...(window.hermitSidebarCleanup ? [null, [`유휴 셸 닫기 (${window.hermitSidebarCleanup.candidates(folder).length})…`, () => window.hermitSidebarCleanup.closeIdle(folder, name),
+      { disabled: !window.hermitSidebarCleanup.candidates(folder).length, reason: '이 폴더에 닫을 유휴 셸이 없습니다.' }]] : [])
+    ]],
     null,
     ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],
     ['탐색기에서 열기', () => api.openInExplorer(folder)],

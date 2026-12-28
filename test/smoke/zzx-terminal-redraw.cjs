@@ -61,7 +61,23 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures, f
         streaming: p.section.dataset.streaming, atPrompt: p.atPrompt, hidden: p.tab.host.hidden, windowActive: document.documentElement.dataset.windowActive }); })()`).catch(String);
       throw error;
     }
+    // Windows의 동작 줄이기는 애니메이션 자체를 0ms로 끝낸다. 이 구간만 일반 모션으로 검사한다.
+    await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    const cursor = '__redraw.host.querySelector(".xterm-cursor-blink")';
+    await evaluate('__redraw.terminal.blur(); document.documentElement.dataset.windowActive = "true"; __redraw.terminal.focus(); true');
+    await waitFor(() => evaluate(`${cursor}?.getAnimations().some(a=>a.animationName?.startsWith('blink_'))`), '일반 모션에서 커서 다시 시작');
+    assert.deepEqual(await evaluate(`(() => {
+      const el = ${cursor}, anim = el.getAnimations().find(a=>a.animationName?.startsWith('blink_'));
+      if (!anim || anim.effect.getTiming().iterations !== 10) return [getComputedStyle(el).animation, anim?.effect.getTiming().iterations];
+      anim.currentTime = 0;
+      const visible = getComputedStyle(el).backgroundColor;
+      anim.finish();
+      return [getComputedStyle(el).backgroundColor === visible, anim.playState, __redraw.terminal.options.cursorBlink];
+    })()`), [true,'finished',true], '유휴 커서는 켜 둔 채로 멈추고 설정은 유지한다');
+    await evaluate("api.input(__redraw.id, 'x').then(() => true)");
+    await waitFor(() => evaluate(`${cursor}?.getAnimations().some(a=>a.playState === 'running')`), '입력 후 커서 깜빡임 재개');
   } finally {
+    await command('Emulation.setEmulatedMedia', { features: [] });
     await command('Emulation.setFocusEmulationEnabled', { enabled: false });
     await evaluate(`api.input(__redraw.id, '\\x03').then(() => true)`).catch(() => {});
     await sleep(500);

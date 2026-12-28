@@ -52,6 +52,6 @@ export function mountHandoffPicker(host, { rows, targets = {}, choice, usage = {
   };
   applyLast();
   render();
-  return { value: () => fields.value(), name: () => nameOf(chosen) };
+  return { valid: () => fields.valid(), value: () => fields.value(), name: () => nameOf(chosen) };
 }
 window.hermitHandoffPicker = { mount: mountHandoffPicker };

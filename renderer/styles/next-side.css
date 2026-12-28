@@ -17,7 +17,7 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next #side-find { flex: 1; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ink-primary); font-size: var(--text-xs); box-shadow: none; outline: 0; }
 #side-next #side-find::placeholder { color: var(--ink-muted); }
 #side-next .sn-seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-canvas); }
-#side-next .sn-seg button { flex: 1; height: 22px; min-height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); }
+#side-next .sn-seg button { flex: 1; height: 26px; min-height: 26px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); }
 #side-next .sn-seg button:hover { color: var(--ink-primary); }
 #side-next .sn-seg button[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); font-weight: 600; }
 
@@ -60,17 +60,24 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sn-diff + .sn-chev-slot { margin-left: 0; }
 #side-next .sn-chev { color: var(--ink-muted); }
 #side-next [aria-expanded=true] > .sn-chev-slot > .sn-chev, #side-next .sn-fold[aria-expanded=true] .nx-i { transform: rotate(90deg); }
-#side-next .sn-head-tools { position: absolute; top: 6px; right: 6px; display: flex; opacity: 0; background: var(--surface-card); }
-#side-next .sn-head:hover .sn-head-tools, #side-next .sn-head:focus-within .sn-head-tools { opacity: 1; }
+#side-next .sn-head[data-tools] .sn-head-main { padding-right: 62px; }
+#side-next .sn-head-tools .nx-icon { width: 24px; height: 24px; min-width: 24px; }
+#side-next .sn-need-actions > button { min-height: 26px; }
+#side-next .sn-head-tools { gap: 4px; position: absolute; top: 6px; right: 6px; display: flex; color: var(--ink-muted); background: var(--surface-card); }
+#side-next .sn-head-tools .nx-icon { color: inherit; }
+#side-next .sn-head-tools .nx-icon:is(:hover, :focus-visible) { color: var(--ink-primary); background: var(--surface-hover); }
 #side-next .sn-tags { display: flex; grid-column: 1 / -1; gap: 5px; min-width: 0; padding: 0 10px 7px 38px; margin-top: -4px; }
 #side-next .sn-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 17px; min-height: 17px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--surface-float); color: var(--ink-secondary); font-size: var(--text-3xs); font-weight: 400; }
 #side-next .sn-tag > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#side-next button.sn-tag { flex: none; }
+#side-next button.sn-tag { flex: 0 1 auto; height: 24px; min-height: 24px; white-space: nowrap; padding: 0 8px; border-radius: var(--radius-sm); }
+#side-next .sn-tags:has(button) { align-items: center; flex-wrap: wrap; margin-top: 0; }
 #side-next button.sn-tag:hover { color: var(--ink-primary); }
 #side-next .sn-tag .workbench-icon { width: 10px; height: 10px; }
 #side-next .sn-tag[data-tone=done] { color: var(--state-done); }
 #side-next .sn-tag[data-tone=failed] { color: var(--state-failed); }
 #side-next .sn-title { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 600; }
+#side-next .sn-section { width: 100%; border: 0; background: transparent; box-shadow: none; }
+#side-next .sn-section:hover { background: var(--surface-hover); }
 #side-next .sn-title small { color: var(--ink-muted); font-size: var(--text-2xs); font-weight: 400; }
 
 /* 작업 줄 */
@@ -128,9 +135,10 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sn-more { position: absolute; right: 5px; bottom: 4px; opacity: 0; background: var(--surface-hover); }
 #side-next .sn-inline { position: absolute; right: 32px; bottom: 4px; opacity: 0; }
 #side-next .sn-row:hover > :is(.sn-more, .sn-inline), #side-next .sn-row:focus-within > :is(.sn-more, .sn-inline) { opacity: 1; }
-#side-next .sn-row[data-state=failed] > .sn-inline { opacity: 1; right: 8px; }
-#side-next .sn-row[data-state=failed]:is(:hover, :focus-within) > .sn-inline { right: 32px; }
-#side-next .sn-row[data-state=failed] > .sn-row-main .sn-now { padding-right: 24px; }
+#side-next .sn-row[data-state=failed] > .sn-inline { opacity: 1; }
+#side-next .sn-row[data-restart] > .sn-row-main { height: 56px; align-items: start; padding-top: 5px; }
+#side-next .sn-row[data-restart] .sn-when { margin-top: 0; }
+#side-next .sn-row[data-restart] .sn-now { padding-right: 96px; }
 #side-next .sn-resume { display: none; color: var(--ink-primary); }
 #side-next .sn-row:is(:hover, :focus-within) .sn-resume { display: inline; }
 #side-next .sn-row:is(:hover, :focus-within) .sn-time { display: none; }
@@ -162,11 +170,12 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sn-foot { display: flex; align-items: center; gap: 1px; flex: none; height: 36px; padding: 0 6px; border-top: 1px solid var(--line-subtle); }
 #side-next .sn-foot-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; min-height: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 400; }
 #side-next .sn-foot-btn b { min-width: 14px; padding: 0 4px; border-radius: 7px; background: var(--wait-bg); color: var(--state-waiting); font-size: var(--text-3xs); font-weight: 600; line-height: 14px; text-align: center; }
+#side-next .sn-foot [data-act=settings] { width: 26px; min-width: 26px; height: 26px; padding: 0; justify-content: center; }
 #side-next .sn-foot-btn:hover { background: var(--surface-hover); color: var(--ink-primary); }
 #side-next .sn-foot-btn[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); }
 .sr-gap { flex: 1; }
 /* 240~299px: "지금 하는 일"을 뺀다. */
-#side-next[data-width=narrow] .sn-row[data-shape=selected] .sn-body > .sn-now, #side-next[data-width=narrow] .sn-name small { display: none; }
+#side-next[data-width=narrow] .sn-row[data-shape=selected]:not([data-state=waiting],[data-state=failed]) .sn-body > .sn-now, #side-next[data-width=narrow] .sn-name small { display: none; }
 #side-next[data-width=narrow] .sn-foot-btn { padding: 0 5px; }
 
 /* 48px 좁은 줄 */
@@ -191,8 +200,8 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sn-row[data-shape=plain] .sn-name { flex: 0 1 auto; }
 #side-next .sn-row[data-shape=plain] .sn-now { flex: 1 1 0; min-width: 40px; margin: 0; }
 /* 실패한 줄의 "다시 시작"은 둘째 줄 높이에 낮게 두어 위의 상태·시각과 겹치지 않는다. 한 줄짜리에서는 시각 자리를 대신한다. */
-#side-next .sn-row > .sn-inline { height: 20px; min-height: 20px; padding: 0 8px; bottom: 5px; top: auto; }
-#side-next .sn-row[data-shape=plain]:has(> .sn-inline) .sn-when { visibility: hidden; }
+#side-next .sn-row > .sn-inline { height: 24px; min-height: 24px; padding: 0 8px; bottom: 5px; top: auto; }
+#side-next .sn-row[data-shape=plain][data-restart] .sn-when { visibility: hidden; }
 
 /* 여러 작업 고르기(설계 N-5): 고른 줄은 바탕과 왼쪽 안쪽 선으로, 입력 칸은 고른 것이 있을 때만. */
 #side-next .sn-row[data-picked] > .sn-row-main { background: var(--surface-active); box-shadow: inset 2px 0 0 var(--ink-primary); }
@@ -204,8 +213,8 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sb-box textarea { box-sizing: border-box; width: 100%; min-height: 46px; padding: 6px 8px; border: 1px solid var(--line-subtle); border-radius: 6px; background: var(--surface-canvas); color: var(--ink-primary); font-size: var(--text-xs); line-height: 1.45; resize: vertical; }
 #side-next .sb-box textarea:focus { border-color: var(--accent-line); outline: 0; box-shadow: none; }
 #side-next .sb-foot { display: flex; align-items: flex-end; gap: 8px; }
-#side-next .sb-foot .nx-btn { flex: none; }
-#side-next .sb-plan { display: grid; flex: 1; gap: 2px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
-#side-next .sb-plan p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#side-next .sb-foot .nx-btn { flex: 1; min-height: 28px; }
+#side-next .sb-plan { display: grid; flex: none; max-height: 96px; overflow: auto; gap: 2px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
+#side-next .sb-plan p { margin: 0; overflow-wrap: anywhere; }
 #side-next .sb-plan b { color: var(--ink-primary); font-weight: 600; }
 #side-next .sb-plan [data-kind=skip] b { color: var(--state-waiting); }

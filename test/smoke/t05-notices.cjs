@@ -15,11 +15,29 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
   await waitFor(() => evaluate(`sessionTabs.get(tasks[0].id)?.workArea?.current === sessionTabs.get(tasks[0].id)`), 'jump to task A', 15000);
 
   // 2) 알림 이력: 이동·해결 단추.
+  const grouped = await evaluate(`(() => {
+    for (let i=0; i<3; i++) toast('반복 안내 T05', {historyOnly:true});
+    toast('반복 안내 T05', {kind:'error', historyOnly:true});
+    return recentNotices.filter(n=>n.text==='반복 안내 T05').map(n=>[n.kind,n.count]);
+  })()`);
+  assert.deepEqual(grouped, [['error',1],['info',3]]);
   let rows = [];
   // 기록 화면의 '알림'에서 고르면 오른쪽에 같은 단추가 나온다.
   await evaluate('hermitRecords.open({ kind: "notice" }); 0');
   const listed = `[...hermitRecords.view.tab.host.querySelectorAll('.rc-row[data-key^="notice:"]')].filter(row => row.querySelector('.rc-title').textContent.startsWith('같은 오류 T05'))`;
   await waitFor(() => evaluate(`${listed}.length === 2`), 'notice records');
+  await evaluate(`${listed}.find(row=>row.textContent.includes('×10')).click();0`);
+  assert.match(await evaluate("hermitRecords.view.tab.host.querySelector('.rc-main').textContent"), /10회.*처음.*최근/);
+  await shot('notice-repeat');
+  assert.equal(await evaluate(`(() => {
+    const row = ${listed}[0], item = hermitNotices.find(row.dataset.key.slice('notice:'.length));
+    const id = item.target.taskId, wasClosed = closedTasks.has(id);
+    closedTasks.add(id);
+    try {
+      row.click();
+      return ![...hermitRecords.view.tab.host.querySelectorAll('.rc-acts button')].some(b => b.textContent === '이동');
+    } finally { if (!wasClosed) closedTasks.delete(id); }
+  })()`), true, '닫힌 작업을 알림에서 다시 시작하지 않는다');
   for (const index of [0, 1]) rows.push(await evaluate(`(() => { ${listed}[${index}].click(); return [...hermitRecords.view.tab.host.querySelectorAll('.rc-acts button')].map(b => b.textContent); })()`));
   // 좁은 칸에서는 목록과 자세히가 번갈아 보인다. 기록을 펼쳐 둔 채 알림 이력을 다시 열면 목록이 나온다.
   const shown = await evaluate(`(() => { const host = hermitRecords.view.tab.host; host.style.width = '480px'; const see = () => [host.querySelector('.rc-side'), host.querySelector('.rc-main')].map(node => getComputedStyle(node).display !== 'none');

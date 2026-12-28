@@ -202,24 +202,63 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const cancelBtn = el('button', 'ghost', '취소');
     cancelBtn.type = 'button';
     cancelBtn.onclick = () => dialog?.close();
-    const submitBtn = el('button', 'primary', '리드로 시작');
+    const submitBtn = el('button', 'primary', '계획 열기');
     submitBtn.id = 'issue-lead-submit';
     submitBtn.type = 'submit';
     actions.append(cancelBtn, submitBtn);
 
-    form.append(summary, cwdLabel, providerLabel, followLabel, errorEl, actions);
+    const request = document.createElement('textarea');
+    request.rows = 3;
+    request.ariaLabel = '내가 요청할 작업';
+    request.value = '이 Issue를 검토하고 작업 계획을 제안해 주세요.';
+    const reference = document.createElement('details');
+    const body = el('pre', '', '불러오는 중…');
+    reference.append(el('summary', '', '외부 참고 자료 · Issue 본문'), body);
+    let shown;
+    let fetchId = 0;
+    const isSource = detail => normPath(window.reviewCwd?.()) === normPath(cwd) &&
+      detail.repository?.toLowerCase() === repository.toLowerCase() && Number(detail.number) === Number(issue.number);
+    reference.ontoggle = async () => {
+      if (!reference.open || shown || submitBtn.disabled) return;
+      const id = ++fetchId;
+      try {
+        const detail = await fetchView(cwd, issue.number);
+        if (!form.isConnected || !dialog.open || id !== fetchId) return;
+        if (detail?.ok !== false && detail && !isSource(detail)) { body.textContent = '저장소가 바뀌었습니다. Issue를 다시 여세요.'; return; }
+        if (!detail || detail.ok === false) { body.textContent = '본문을 읽지 못했습니다. 다시 펼쳐 보세요.'; return; }
+        shown = detail;
+        body.textContent = detail.body || '본문 없음';
+      } catch (error) { if (id === fetchId) body.textContent = String(error.message || error); }
+    };
+    form.append(summary, reference, el('label', '', '내가 요청할 작업'), request,
+      el('p', 'tool-muted', '계획 초안을 엽니다. 대화에서 보내기 전에는 실행하지 않습니다.'), cwdLabel, providerLabel, followLabel, errorEl, actions);
     form.onsubmit = async event => {
       event.preventDefault();
+      if (submitBtn.disabled) return;
       const targetCwd = cwdInput.value.trim();
+      const chosenProvider = providerSelect.value;
+      const confirmedRequest = request.value.trim();
+      const follow = followCheck.checked;
+      if (!request.value.trim()) { request.focus(); errorEl.hidden = false; errorEl.textContent = '요청할 작업을 입력하세요.'; return; }
       if (!targetCwd) {
         errorEl.textContent = '프로젝트 폴더를 선택하세요.';
         errorEl.hidden = false;
         return;
       }
+      ++fetchId;
       submitBtn.disabled = true;
       errorEl.hidden = true;
       try {
         const detail = await fetchView(cwd, issue.number);
+        if (!form.isConnected || !dialog?.open) return;
+        if (cwdInput.value.trim() !== targetCwd || request.value.trim() !== confirmedRequest ||
+            providerSelect.value !== chosenProvider || follow !== followCheck.checked ||
+            (detail && detail.ok !== false && !isSource(detail))) {
+          errorEl.textContent = '저장소 또는 계획 조건이 바뀌었습니다. Issue와 요청을 다시 확인하세요.';
+          errorEl.hidden = false;
+          submitBtn.disabled = false;
+          return;
+        }
         if (!detail || detail.ok === false) {
           errorEl.textContent = detail?.error === 'auth'
             ? STALE_MESSAGES.auth
@@ -230,7 +269,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           submitBtn.disabled = false;
           return;
         }
-        const prompt = issuePrompt(detail, { fetchedAt: detail.fetchedAt });
+        if (shown && (shown.body !== detail.body || shown.title !== detail.title)) {
+          shown = detail;
+          body.textContent = detail.body || '본문 없음';
+          reference.open = true;
+          errorEl.textContent = 'Issue가 변경됐습니다. 내용을 다시 확인하세요.';
+          errorEl.hidden = submitBtn.disabled = false;
+          return;
+        }
+        const prompt = issuePrompt(detail, { fetchedAt: detail.fetchedAt }) + '\n\n내 요청\n' + confirmedRequest;
         dialog?.close();
         window.hermitAgentChat?.openLead?.({
           cwd: targetCwd,
@@ -254,12 +301,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     content.append(form);
   }
 
-  async function render({ list, link, cwd, isCurrent = () => true }) {
+  async function render({ list, link, cwd, missing = null, isCurrent = () => true }) {
     const result = await fetchList(cwd);
     if (!isCurrent()) return;
     if (!result || result.error === 'not-github' || !result.repository) {
       link.hidden = true;
-      list.textContent = 'GitHub origin이 있는 작업 폴더를 선택하세요.';
+      if (missing) missing();
+      else list.textContent = 'GitHub origin이 있는 작업 폴더를 선택하세요.';
       return;
     }
 
@@ -313,7 +361,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const meta = el('small', 'github-issue-meta', metaParts.join(' · '));
 
       const actions = el('div', 'github-issue-actions');
-      const startBtn = el('button', 'issue-start-lead', '리드로 시작');
+      const startBtn = el('button', 'issue-start-lead', '계획 열기…');
+      startBtn.title = 'Issue #' + issue.number + ' · 프로젝트와 리드를 먼저 선택합니다';
       startBtn.type = 'button';
       startBtn.onclick = () => openIssueLeadDialog(cwd, result.repository, issue).catch(window.report);
       const browserBtn = el('button', 'ghost issue-open-browser', '브라우저');

@@ -218,7 +218,7 @@ function buildNotificationsExtra() {
 export function buildTerminalPane() {
   const reset = el('button', 'ghost', '기본값으로');
   reset.type = 'button';
-  const pane = section('terminal', '터미널', '바꾸면 열린 모든 터미널에 바로 반영됩니다.', reset);
+  const pane = section('terminal', '터미널', '열린 모든 터미널에 바로 적용됩니다. 앱 글자 크기와 새 셸의 프로필은 바뀌지 않습니다.', reset);
   const fonts = el('datalist');
   fonts.id = 'terminal-font-list';
   const fontInput = (key, placeholder) => {
@@ -348,7 +348,7 @@ export function buildTerminalPane() {
     card('한글 정렬 미리보기', sample),
     onPage('input', card('커서와 화면',
       row('커서 모양', '', cursor),
-      row('커서 깜빡임', '', blink),
+      row('커서 깜빡임', 'DOM 화면에서는 10번 깜빡인 뒤 멈추고 입력하면 다시 시작합니다.', blink),
       row('커서를 강조색으로', '꾸미기 색 세트의 강조색을 커서에 씁니다. 커서 색을 직접 바꿨으면 그 색이 먼저입니다.', accentCursor),
       row('글자 대비 보정', '흐린 글자를 바탕 위에서 읽히게(4.5:1) 밝기만 끌어올립니다. 끄면 스킴 색 그대로입니다.', contrastBoost),
       row('안쪽 여백', '', padding),
@@ -430,7 +430,7 @@ export function buildTerminalPane() {
 export function buildProfilesPane() {
   const add = el('button', 'primary', '새 프로필');
   add.type = 'button';
-  const pane = section('profiles', '셸 & 에이전트 프로필', '+ 단추와 Ctrl+T는 기본 프로필을 엽니다. 사용자 정의 프로필은 이름·시작 폴더·탭 색·컬러 스킴을 따로 정합니다.', add);
+  const pane = section('profiles', '셸 & 에이전트 프로필', '새 터미널부터 적용됩니다. 열린 셸은 유지됩니다. + 단추는 기본 프로필을 엽니다. 사용자 정의 프로필은 이름·시작 폴더·탭 색·컬러 스킴을 따로 정합니다.', add);
   const list = el('div', 'settings-hub-list');
   const editor = el('div', 'profile-editor');
   editor.hidden = true;
@@ -589,7 +589,7 @@ export function buildShortcutsPane(getActiveTab) {
   const keyGroups = el('div', 'settings-key-groups');
   let shownGroup = '';
   const widgets = el('div', 'settings-hub-list');
-  pane.append(card('앱 단축키', keyGroups, list), onPage('keys-terminal', card('터미널 안의 키', notes)), onPage('statusbar', card('상태바 위젯', widgets)));
+  pane.append(card('앱 단축키', keyGroups, list), onPage('keys-terminal', card('터미널 안의 키 · 참조 전용', notes)), onPage('statusbar', card('상태바 위젯', widgets)));
   function render() {
     const bindings = window.hermitKeybindings?.list() ?? [];
     const conflicts = window.hermitKeybindings?.conflicts() ?? new Map();
@@ -642,11 +642,13 @@ export function buildShortcutsPane(getActiveTab) {
     button.dataset.recording = 'true';
     window.keybindingRecording = true;
     const finish = () => {
+      button.removeEventListener('blur', finish);
       window.keybindingRecording = false;
       document.removeEventListener('keydown', onKey, true);
       render();
     };
     const onKey = event => {
+      if (event.isComposing || event.keyCode === 229 || event.key === 'Process' || event.repeat) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === 'Escape') { finish(); return; }
@@ -657,7 +659,7 @@ export function buildShortcutsPane(getActiveTab) {
       finish();
     };
     document.addEventListener('keydown', onKey, true);
-    button.addEventListener('blur', () => { if (window.keybindingRecording) finish(); }, { once: true });
+    button.addEventListener('blur', finish, { once: true });
   }
   resetAll.onclick = async () => {
     if (!await confirmAction({ title: '단축키를 모두 기본값으로 되돌릴까요?', confirmLabel: '되돌리기' })) return;

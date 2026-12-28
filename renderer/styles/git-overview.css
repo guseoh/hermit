@@ -98,8 +98,9 @@
 .wt-linked-item { display: inline-flex; width: 14px; height: 14px; }
 .wt-linked-item svg, .wt-linked-item .agent-tile { width: 14px; height: 14px; }
 .wt-linked-more { color: var(--muted-foreground); font-size: var(--text-2xs); }
-.wt-actions { width: 28px; text-align: right; }
-.wt-actions button { min-height: 22px; height: 22px; width: 24px; padding: 0; }
+.wt-table th:last-child, .wt-actions { position: sticky; right: 0; box-shadow: -1px 0 var(--border); }
+.wt-actions { width: 28px; text-align: right; background: var(--surface-canvas); }
+.wt-actions button { min-height: 26px; height: 26px; width: 26px; padding: 0; }
 /* 정리 대화상자 */
 .wt-cleanup-list { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
 .wt-cleanup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); }

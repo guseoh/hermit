@@ -12,6 +12,7 @@ import { controlCounts, controlViews, normalizeControlView, runBlocks, runTitle,
 import { agentResults, flowWork, RESULT_DAYS } from '../core/agent-results.mjs';
 import { spanText, statusOf } from '../core/side-model.mjs';
 import { minutesText } from '../core/time-format.mjs';
+import { reviewOrder, syncReviewBatch } from '../core/control-model.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { workStateName, workStateText } from '../core/work-state.mjs';
@@ -122,11 +123,30 @@ function needCard(need) {
     text ? el(code ? 'code' : 'p', { class: code ? 'ct-cmd' : 'ct-ask', title: text }, text) : null,
     el('div', { class: 'ct-need-acts', data: { live } }, actions, el('button', { class: 'nx-btn quiet', data: { act: 'need-later' }, title: '답할 것과 왼쪽 목록에서 10분 동안 뺍니다. 작업은 그대로 기다립니다' }, '10분 뒤에')));
 }
+let batch = null;
+const pendingIds = needs => needs.filter(need => need.kind !== 'failed' &&
+  (!batch || batch.stamps.get(need.key) === (need.at ?? 0))).map(need => need.key);
+const reviewBtn = (act, label, key = '') => el('button', { class: 'nx-btn', data: { act, request: key, stamp: batch?.stamps.get(key) ?? null } }, label);
+function reviewStrip(needs) {
+  if (batch) syncReviewBatch(batch, needs);
+  const live = pendingIds(needs);
+  if (!batch) return live.length > 1 ? reviewBtn('review-start', '대기 ' + live.length + '건 검토') : null;
+  const { next, held, remaining, gone } = reviewOrder(batch.ids, live, batch.skipped);
+  const current = needs.find(need => need.key === next);
+  const name = current?.item ? side().title(current.item) : current?.title;
+  return el('div', { class: 'ct-review', data: { key: 'review' } },
+    el('strong', { role: 'status' }, current ? [batch.ids.length - remaining + 1 + '/' + batch.ids.length, name, current.item?.cwd].filter(Boolean).join(' · ')
+      : '대기 해제 ' + gone + ' · 건너뜀 ' + held.length + (batch.replaced ? ' · 질문 교체 ' + batch.replaced : '')),
+    current ? [reviewBtn('review-show', '내용 확인', next), reviewBtn('review-skip', '건너뛰기', next)]
+      : held.length ? reviewBtn('review-held', '건너뛴 ' + held.length + '건 다시 보기') : null,
+    reviewBtn('review-close', '검토 끝내기'));
+}
 function needSection(needs, later) {
-  if (!needs.length && !later.length) return null;
+  if (!needs.length && !later.length && !batch) return null;
   return el('section', { class: 'ct-needs', data: { key: 'needs' }, 'aria-label': '답할 것' },
     el('h2', { class: 'ct-title' }, needs.length ? `답할 것 ${needs.length}` : '답할 것 없음',
       later.length ? el('button', { class: 'ct-later', data: { act: 'bring-back' }, title: '미룬 일을 지금 다시 봅니다\n' + later.map(need => (need.item ? side().title(need.item) : need.title)).join('\n') }, `미룬 것 ${later.length} · 지금 보기`) : null),
+    reviewStrip(needs),
     needs.length ? el('div', { class: 'ct-need-list', role: 'list' }, needs.map(needCard)) : null);
 }
 
@@ -213,7 +233,7 @@ function flowNodes(items) {
   const runs = shownRuns(allRuns().map(entry => entry.run)).map(run => ({ run, dag: Array.isArray(run.nodes) }));
   const groups = side().groups(items).filter(group => group.items.length);
   const needs = side().needEntries(terminalItems()), later = side().putOff();
-  if (!groups.length && !runs.length && !needs.length && !later.length) {
+  if (!groups.length && !runs.length && !needs.length && !later.length && !batch) {
     return [el('div', { class: 'ct-empty', data: { key: 'empty' } }, el('strong', {}, '열린 작업이 없습니다'), el('p', {}, '작업을 열면 누가 일하고 누가 기다리는지 한 시간의 흐름으로 보입니다.'))];
   }
   const project = new Map(groups.flatMap(group => group.items.map(item => [item.id, group.label])));
@@ -222,12 +242,13 @@ function flowNodes(items) {
     inRun: new Set(items.filter(item => stepTasks.has(item.task?.id)).map(item => item.id)), asked: new Set(needs.map(need => need.item?.id).filter(Boolean)) });
   const calm = !rows.length && !runs.length;
   const open = idleOpen ?? (calm && !needs.length);
+  const hasTimeline = rows.some(item => taskBlocks(side().runOf(item)).length) || runs.some(({ run }) => runBlocks(run).length);
   return [
     needSection(needs, later),
     ...runs.map(entry => runCard(entry, items, new Set(needs.map(need => need.flow?.id).filter(Boolean)))),
     calm ? null : el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': '최근 한 시간' },
-      el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', { class: 'ct-title' }, '최근 한 시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금')), el('span')),
-      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, runs.map(runRow), rows.map(item => itemRow(item, project.get(item.id))))),
+      hasTimeline ? el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', { class: 'ct-title' }, '최근 한 시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금')), el('span')) : null,
+      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, runs.map(runRow), rows.map(item => itemRow(item, project.get(item.id), !hasTimeline)))),
     ...todayNodes(),
     quiet.length ? el('section', { class: 'ct-quiet', data: { key: 'quiet' }, 'aria-label': '쉬는 작업' },
       el('button', { class: 'ct-idle', data: { key: 'idle', act: 'idle' }, 'aria-expanded': String(open) }, icon('chevron'), `쉬는 작업 ${quiet.length}`),
@@ -259,7 +280,40 @@ function setView(view) {
   if (tab.controlView === 'runs') orchestrationPart.render();
 }
 
+function reviewStep(button, skip) {
+  if (!batch) return;
+  const live = pendingIds(side().needEntries(terminalItems()));
+  const { next } = reviewOrder(batch.ids, live, batch.skipped);
+  if (!next || next !== button.dataset.request || String(batch.stamps.get(next)) !== button.dataset.stamp) { render(); return; }
+  if (skip) {
+    batch.skipped.push(next);
+    render();
+    parts.flow.querySelector('[data-act=review-skip], [data-act=review-held], [data-act=review-close]')?.focus();
+    return;
+  }
+  const card = [...parts.flow.querySelectorAll('.ct-need')].find(node => node.dataset.key === 'need:' + next);
+  if (card) {
+    card.tabIndex = -1;
+    card.focus();
+    card.scrollIntoView({ block: 'nearest' });
+  }
+}
 const acts = {
+  'review-start': () => {
+    const needs = side().needEntries(terminalItems());
+    batch = { ids: [], skipped: [], stamps: new Map() };
+    syncReviewBatch(batch, needs);
+    render();
+  },
+  'review-show': button => reviewStep(button, false),
+  'review-skip': button => reviewStep(button, true),
+  'review-held': () => {
+    if (!batch) return;
+    const { held } = reviewOrder(batch.ids, pendingIds(side().needEntries(terminalItems())), batch.skipped);
+    batch = { ...batch, ids: held, skipped: [] };
+    render();
+  },
+  'review-close': () => { batch = null; render(); },
   view: button => setView(button.dataset.view),
   go: (button, entry) => entry?.item && goToTerminal(entry.item),
   step: (button, entry) => { const info = window.taskSessionInfo?.(entry.step.taskId); if (info?.tab) activateWorkAreaTab(info.tab); else window.toast?.('이 단계의 터미널이 닫혀 있습니다. 실행 기록에서 결과를 볼 수 있습니다.', { kind: 'info', timeout: 3500 }); },
@@ -314,6 +368,7 @@ function close({ focus = true } = {}) {
   clearInterval(ticker);
   ticker = 0;
   parts.runs.onClose?.();
+  // 관제를 잠시 닫아도 순서와 보류만 이 창에서 유지한다. 검토 끝내기에서 지운다.
   tab.host.remove();
   tab = parts = head = body = null;
   entries = new Map();
@@ -322,6 +377,7 @@ function close({ focus = true } = {}) {
   if (focus) {
     const place = workFocus?.deref();
     if (place?.isConnected && place.getClientRects().length) place.focus({ preventScroll: true });
+    else if (workAreaFor()?.current?.focusEditor) workAreaFor().current.focusEditor();
     else currentPane()?.terminal?.focus();
   }
   document.dispatchEvent(new CustomEvent('hermit-control-change'));

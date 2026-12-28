@@ -146,3 +146,26 @@ export function sameFolderWorking(items, cwd, exceptId = null) {
   if (!key) return [];
   return items.filter(item => item.id !== exceptId && item.agent !== 'shell' && ['working', 'waiting'].includes(statusOf(item)) && folderKeyOf(item.cwd) === key);
 }
+
+// 검토 중 바뀐 질문은 새 요청으로 맨 뒤에 붙인다. 대기 해제는 응답의 증거가 아니다.
+export function syncReviewBatch(batch, needs) {
+  for (const need of needs) {
+    if (need.kind === 'failed') continue;
+    const stamp = need.at ?? 0;
+    if (batch.stamps.get(need.key) === stamp) continue;
+    if (batch.stamps.has(need.key)) {
+      batch.ids = batch.ids.filter(id => id !== need.key);
+      batch.skipped = batch.skipped.filter(id => id !== need.key);
+      batch.replaced = (batch.replaced || 0) + 1;
+    }
+    batch.stamps.set(need.key, stamp);
+    batch.ids.push(need.key);
+  }
+}
+
+export function reviewOrder(order, live, skipped) {
+  const available = new Set(live), held = new Set(skipped);
+  const stillOpen = order.filter(id => available.has(id));
+  const ready = stillOpen.filter(id => !held.has(id));
+  return { next: ready[0] ?? null, held: stillOpen.filter(id => held.has(id)), remaining: ready.length, gone: order.length - stillOpen.length };
+}

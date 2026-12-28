@@ -30,6 +30,7 @@ export function createChatInput(chat) {
   const { chatId, provider, providerLabel, external, queue } = chat;
   const askText = providerLabel + '에게 메시지 보내기 · / 프리셋 · @ 첨부';
   let queueSendFailed = false;
+  let sendingDraft = false;
 
   // ── 하단 입력(U4-A 공용 컴포저 바) ──────────────────────────────────
   const footer = document.createElement('div');
@@ -59,14 +60,14 @@ export function createChatInput(chat) {
     onSubmit: ({ text, attachments: atts }) => {
       if (chat.talk?.canSteer()) { steer(text, [...atts]); return true; }
       if (chat.streaming) { addToQueue(text, atts); return true; }
-      if (chat.link.heldByTerminal()) return false; // 글을 입력칸에 남긴다
-      chat.link.dispatchTurn(text, atts);
+      if (sendingDraft || chat.link.heldByTerminal()) return false; // 글을 입력칸에 남긴다
+      sendDraft(text, atts);
       return true;
     },
     onQueue: ({ text, attachments: atts }) => {
       if (chat.streaming) { addToQueue(text, atts); return true; }
-      if (chat.link.heldByTerminal()) return false;
-      chat.link.dispatchTurn(text, atts); // 누르는 사이 끝났으면 바로 보낸다
+      if (sendingDraft || chat.link.heldByTerminal()) return false;
+      sendDraft(text, atts); // 누르는 사이 끝났으면 바로 보낸다
       return true;
     },
     onAbort: stop,
@@ -86,6 +87,15 @@ export function createChatInput(chat) {
       window.hermitSessionPopover?.open?.({
         anchor,
         mode: 'chat',
+        display: chat.hermitTui ? 'TUI' : 'GUI',
+        connection: chat.talk ? '앱 대화 연결' : 'CLI 대화',
+        steer: chat.talk ? chat.talk.steerSupport() : external ? null : false,
+        steerReady: chat.talk?.canSteer() ?? false,
+        switchDisplay: chat.tab?.setTui ? () => {
+          if (!chat.tab.host.isConnected || chat.tab.workArea?.current !== chat.tab) return;
+          chat.tab.setTui(!chat.hermitTui);
+          composerBar.focus();
+        } : null,
         provider,
         session,
         sessionId: chat.currentSessionId || session?.sessionId || null
@@ -113,12 +123,34 @@ export function createChatInput(chat) {
     renderQueueBar();
   }
   // 하던 일에 끼워 넣는다. 들어갔는지는 대화에 보인다. 보내지 못했으면 글을 돌려놓고, 그 사이 새 글을 쓰고 있으면 다음 차례에 둔다.
+  function recoverDraft(text, attachments) {
+    if (!chat.isOpen()) return false;
+    if (!composerBar.getValue() && !composerBar.getAttachments().length) {
+      composerBar.setValue(text);
+      for (const attachment of attachments) composerBar.addAttachment(attachment);
+      composerBar.textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    queue.enqueue(chatId, { text, attachments: [...attachments] });
+    queue.setPaused(chatId, true);
+    renderQueueBar();
+    return false;
+  }
+  async function sendDraft(text, attachments) {
+    sendingDraft = true;
+    try {
+      if (await chat.link.dispatchTurn(text, attachments)) return;
+    } catch (error) { report(error); }
+    finally { sendingDraft = false; }
+    if (!chat.isOpen()) return;
+    const restored = recoverDraft(text, attachments);
+    toast(restored ? '보내지 못한 초안과 첨부를 복원했습니다.' : '보내지 못한 내용을 대기열에 보관했습니다. 전송은 일시정지됐습니다.', { kind: 'warn' });
+  }
   async function steer(text, attachments) {
     try { await chat.talk.steer(composePayload(text, attachments)); }
     catch (error) {
-      const free = !composerBar.getValue() && !attachments.length;
-      if (free) composerBar.setValue(text); else addToQueue(text, attachments);
-      toast(`끼워 넣지 못했습니다. ${free ? '글을 입력칸에 돌려놓았습니다.' : '다음 차례에 두었습니다.'} ${error.message}`, { kind: 'warn', timeout: 5000 });
+      const free = recoverDraft(text, attachments);
+      toast(`끼워 넣지 못했습니다. ${free ? '글을 입력칸에 돌려놓았습니다.' : '일시정지한 대기열에 두었습니다.'} ${error.message}`, { kind: 'warn', timeout: 5000 });
     }
   }
   /** 대화 연결로 도는 채팅의 입력칸으로 바꾼다. */
@@ -179,7 +211,7 @@ export function createChatInput(chat) {
   }
 
   async function drainChatQueue() {
-    if (chat.streaming) return;
+    if (chat.streaming || sendingDraft) return;
     const next = queue.nextReady(chatId, 'done');
     if (next.action !== 'dispatch' || !next.item) {
       renderQueueBar();

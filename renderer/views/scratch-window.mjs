@@ -112,8 +112,11 @@ new ResizeObserver(() => {
 addEventListener('resize', () => { if (!panel.hidden) apply(); });
 
 apply();
-// Prefer the normal toast corner. Only move it when it intersects the visible drawer.
+// 알림이 입력 영역이나 서랍을 덮는 동안만 자리를 옮긴다.
 const notices = document.getElementById('toasts');
+const commitBox = document.getElementById('commit-box');
+const composers = new Set();
+const composerResize = new ResizeObserver(placeNotices);
 let layoutFrame;
 function placeNotices() {
   if (layoutFrame || !notices) return;
@@ -121,9 +124,30 @@ function placeNotices() {
     layoutFrame = 0;
     notices.style.removeProperty('inset');
     notices.classList.remove('scratch-summary');
-    if (panel.hidden || !notices.childElementCount) return;
-    const p = panel.getBoundingClientRect(), n = notices.getBoundingClientRect();
-    if (p.right <= n.left || p.left >= n.right || p.top >= n.bottom || p.bottom <= n.top) return;
+    notices.classList.toggle('commit-offset', Boolean(notices.childElementCount && commitBox?.getClientRects().length));
+    const visible = new Set();
+    if (notices.childElementCount) {
+      for (const box of document.querySelectorAll('.agent-chat-tab .chat-composer')) {
+        if (box.getClientRects().length) visible.add(box);
+      }
+    }
+    for (const box of composers) {
+      if (!visible.has(box)) { composerResize.unobserve(box); composers.delete(box); }
+    }
+    for (const box of visible) {
+      if (!composers.has(box)) { composerResize.observe(box); composers.add(box); }
+    }
+    if (!notices.childElementCount) return;
+    const n = notices.getBoundingClientRect();
+    const overlaps = r => r.right > n.left && r.left < n.right && r.top < n.bottom && r.bottom > n.top;
+    const p = panel.hidden ? null : panel.getBoundingClientRect();
+    if (!p || !overlaps(p)) {
+      if ([...visible].some(box => overlaps(box.getBoundingClientRect()))) {
+        notices.style.bottom = 'auto';
+        notices.style.top = 'calc(var(--header-h) + 42px)';
+      }
+      return;
+    }
     if (p.top >= n.height + 24) notices.style.inset = 'auto 16px '+(innerHeight-p.top+12)+'px auto';
     else if (p.left > n.width + 24) notices.style.inset = '12px auto auto 12px';
     else {
@@ -133,9 +157,12 @@ function placeNotices() {
   });
 }
 if (notices) {
+  document.addEventListener('hermit-selection', () => { if (notices.childElementCount) placeNotices(); });
+  addEventListener('resize', () => { if (notices.childElementCount) placeNotices(); });
   const observer = new ResizeObserver(placeNotices);
   observer.observe(panel);
   observer.observe(notices);
+  if (commitBox) observer.observe(commitBox);
   new MutationObserver(placeNotices).observe(panel,{attributes:true,attributeFilter:['style','hidden','data-mode']});
   new MutationObserver(placeNotices).observe(notices,{childList:true});
 }

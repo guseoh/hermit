@@ -24,9 +24,15 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   await evaluate('openReview("changes"); refreshGit(true); 0');
   await waitFor(() => evaluate('!!byId("changes-list").querySelector(".change-file[data-file=\\"discard-smoke.txt\\"]")'), 'discard file listed');
   await evaluate('byId("changes-list").querySelector(".change-file[data-file=\\"discard-smoke.txt\\"]").closest(".change-row").querySelector(".change-discard").click(); 0');
-  await waitFor(() => !fs.existsSync(targetFile), 'file discarded');
-  await waitFor(() => evaluate('[...byId("toasts").querySelectorAll(".toast-action")].some(b => b.textContent === "되돌리기")'), 'undo toast');
-  await evaluate('[...byId("toasts").querySelectorAll(".toast-action")].filter(b => b.textContent === "되돌리기").at(-1).click(); 0');
+  await evaluate('[...document.querySelectorAll(".context-menu button")].find(b => b.textContent === "새 파일 삭제…").click(); 0');
+  await waitFor(() => evaluate('byId("confirm-dialog").open'), '삭제 전 확인');
+  assert.ok(fs.existsSync(targetFile));
+  assert.ok(await evaluate('document.activeElement === byId("confirm-cancel")'));
+  await shot('88-confirm-discard');
+  await evaluate('byId("confirm-accept").click(); 0');
+  await waitFor(() => !fs.existsSync(targetFile), 'file discarded', 15000);
+  await waitFor(() => evaluate('[...byId("toasts").querySelectorAll(".toast-action")].some(b => b.textContent === "이 파일 복구")'), 'undo toast');
+  await evaluate('[...byId("toasts").querySelectorAll(".toast-action")].filter(b => b.textContent === "이 파일 복구").at(-1).click(); 0');
   await waitFor(() => fs.existsSync(targetFile), 'file restored by undo toast');
   fs.rmSync(targetFile, { force: true });
 

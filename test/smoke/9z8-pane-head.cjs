@@ -19,11 +19,19 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, shot, assert, f
 
     // 1) 일반 셸 패인의 머리에는 에이전트 정보가 없다.
     const shellPaneId = await evaluate(`(async () => {
-      const p = await newShellTab(${JSON.stringify(cwd)}, workAreaFor());
+      const widest = leaves().sort((a, b) => b.clientWidth - a.clientWidth)[0];
+      const p = await newShellTab(${JSON.stringify(cwd)}, workAreaFor(widest));
       return p?.id ?? null;
     })()`);
     if (shellPaneId) createdPaneIds.push(shellPaneId);
     await sleep(150);
+    // 앞 시험에서 분할한 칸이 남아도 두 머리 모두 모델을 표시할 폭을 확보한다.
+    const panelWidth = await evaluate(`panes.get(${JSON.stringify(shellPaneId)}).tab.workArea.panel.clientWidth`);
+    assert.ok(panelWidth > 0, '시험 칸이 보인다');
+    if (panelWidth < 1700) {
+      await command('Emulation.setDeviceMetricsOverride', { width: Math.ceil(2600 * 1700 / panelWidth), height: 1000, deviceScaleFactor: 1, mobile: false });
+    }
+    await waitFor(() => evaluate(`['m','l'].includes(${headOf(shellPaneId)}.dataset.width)`), '모델을 표시하는 패널 폭');
     const shell = await readHead(shellPaneId);
     assert.deepEqual([shell.model, shell.context, shell.overflow], [null, null, 0], '셸에는 모델·컨텍스트가 없다');
 
@@ -161,7 +169,7 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, shot, assert, f
 
     // 6) 2분할 + Codex/agy 패인: 1024×738 2분할에서 잘림 없음 & agy "세션 기록 미지원"
     const splitPaneId = await evaluate(`(async () => {
-      const p = await newSplitTerminal(workAreaFor().panel, 'right', ${JSON.stringify(cwd)}, 'shell');
+      const p = await newSplitTerminal(panes.get(${JSON.stringify(shellPaneId)}).tab.workArea.panel, 'right', ${JSON.stringify(cwd)}, 'shell');
       if (p) {
         p.agentState = 'started';
         p.agentName = 'codex';

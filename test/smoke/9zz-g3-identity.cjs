@@ -51,8 +51,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await evaluate('byId("git-branch-popover").hidePopover(); 0');
 
   // 설정 카드: 지금 저장소의 기대 이메일이 보인다.
-  await evaluate('openAppSettings(); window.hermitSettingsHub.selectTab("workspace"); 0');
-  await waitFor(() => evaluate('document.querySelector("[data-settings-card=\\"git-identity\\"] input[type=email]")?.value === "someone@users.noreply.github.com"'), 'settings expected email');
+  await evaluate('openAppSettings(); window.hermitSettingsHub.selectPage("connect"); 0');
+  await waitFor(() => evaluate('document.querySelector("[data-settings-card=\\"git-identity\\"] input[type=email][aria-label=\\"이 저장소의 기대 이메일\\"]")?.value === "someone@users.noreply.github.com"'), 'settings expected email');
   await evaluate('document.querySelector("[data-settings-card=\\"git-identity\\"]").scrollIntoView(); 0');
   await shot('9zz-g3-settings');
   await evaluate('byId("app-settings").close(); 0');

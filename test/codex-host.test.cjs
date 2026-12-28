@@ -64,3 +64,24 @@ test('쓰지 않으면 유휴 시간 뒤 내린다', async () => {
     assert.ok(await until(() => !host.running, 2000), '유휴 종료');
   } finally { await host.shutdown(); }
 });
+
+test('주기 조회 사이에는 서버를 내리고, 함께 시작한 마지막 요청까지 기다린다', async () => {
+  const { host } = createHost();
+  assert.ok(host.idleShutdownMs < 5 * 60 * 1000, '다음 자동 조회 전에 종료한다');
+  host.idleShutdownMs = 40;
+  let finish, closed = false;
+  const slow = new Promise(resolve => { finish = resolve; });
+  host.session = {
+    request: method => method === 'slow' ? slow : Promise.resolve('ok'),
+    close: async () => { closed = true; }
+  };
+  try {
+    const pending = host.request('slow');
+    await host.request('fast');
+    await sleep(100);
+    assert.equal(closed, false);
+    finish('ready');
+    assert.equal(await pending, 'ready');
+    assert.ok(await until(() => closed));
+  } finally { finish(); await host.shutdown(); }
+});

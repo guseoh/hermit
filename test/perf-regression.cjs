@@ -23,12 +23,13 @@ const repo = path.resolve(process.env.HERMIT_PERF_REPO || path.join(__dirname, '
 
 function processes() {
   const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
-    'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64e6 });
+    'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,@{Name="Born";Expression={$_.CreationDate.Ticks.ToString()}} | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64e6 });
   return JSON.parse(out);
 }
 function descendants(all, rootPid) {
+  const born = new Map(all.map(p => [p.ProcessId, p.Born]));
   const tree = new Set([rootPid]);
-  for (let grew = true; grew;) { grew = false; for (const p of all) if (tree.has(p.ParentProcessId) && !tree.has(p.ProcessId)) { tree.add(p.ProcessId); grew = true; } }
+  for (let grew = true; grew;) { grew = false; for (const p of all) if (tree.has(p.ParentProcessId) && !tree.has(p.ProcessId) && p.Born >= born.get(p.ParentProcessId)) { tree.add(p.ProcessId); grew = true; } }
   return all.filter(p => tree.has(p.ProcessId) && p.ProcessId !== rootPid);
 }
 const isShell = p => /^(powershell|pwsh|conhost|OpenConsole)\.exe$/i.test(p.Name);
@@ -66,7 +67,7 @@ async function launch() {
   };
   const openShell = () => evaluate(`newShellTab(${JSON.stringify(work)}).then(() => [...panes.values()].at(-1).id)`);
   const closeAll = () => evaluate('(async () => { for (const tab of new Set([...panes.values()].map(p => p.tab))) { try { if (tab.workArea) await closeWorkAreaItem(tab); } catch {} } return true; })()');
-  const kill = () => { try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} };
+  const kill = () => { if (app.exitCode !== null || app.signalCode !== null) return; try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} };
   const cleanup = async () => { kill(); await sleep(800); for (const dir of [profile, work]) try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
   return { app, evaluate, waitFor, heapMB, openShell, closeAll, kill, cleanup, work };
 }
@@ -114,7 +115,8 @@ async function concurrency() {
     while (Date.now() - started < 60000) {
       const done = await h.evaluate(`${JSON.stringify(flooders)}.every(id => window.__seen[id].size >= ${lines})`);
       const ms = await h.evaluate(`(async () => { const pane = panes.get(${JSON.stringify(probe)}); const before = pane.outputCount ?? 0; const t = performance.now();
-        await api.input(pane.id, 'a'); while ((pane.outputCount ?? 0) === before && performance.now() - t < 5000) await new Promise(r => setTimeout(r, 5));
+        await api.input(pane.id, 'a');
+        while ((pane.outputCount ?? 0) === before && performance.now() - t < 5000) await new Promise(r => setTimeout(r, 5));
         const took = performance.now() - t; await api.input(pane.id, '\\b'); return Math.round(took); })()`);
       latencies.push(ms);
       if (done) break;
@@ -124,7 +126,8 @@ async function concurrency() {
     const counts = await h.evaluate(`${JSON.stringify(flooders)}.map(id => window.__seen[id].size)`);
     const sorted = [...latencies].sort((a, b) => a - b);
     return { shells: flooders.length, linesEach: lines, received: counts, lostLines: counts.reduce((sum, count) => sum + Math.max(0, lines - count), 0),
-      inputLatencyMs: { samples: sorted.length, p50: sorted[Math.floor(sorted.length / 2)] ?? null, max: sorted.at(-1) ?? null }, maxInputLatencyMs: sorted.at(-1) ?? 0 };
+      inputLatencyMs: { samples: sorted.length, p50: sorted[Math.floor(sorted.length / 2)] ?? null,
+        p95: sorted[Math.ceil(sorted.length * .95) - 1] ?? null, max: sorted.at(-1) ?? null, latencies }, maxInputLatencyMs: sorted.at(-1) ?? 0 };
   } finally { await h.cleanup(); }
 }
 
@@ -168,14 +171,19 @@ async function crash() {
     await sleep(5000);
     for (let i = 0; i < 2; i++) await h.openShell();
     await h.waitFor(() => h.evaluate('[...panes.values()].filter(p => p.prompt).length >= 2'), 30000);
-    const shells = descendants(processes(), h.app.pid).filter(isShell).map(p => p.ProcessId);
+    const shells = descendants(processes(), h.app.pid).filter(isShell);
+    if (shells.filter(p => /^(powershell|pwsh)\.exe$/i.test(p.Name)).length < 2) throw new Error('시험 셸 두 개를 확인할 수 없습니다.');
     // main만 끝낸다(/T 없이): 비정상 종료와 같다. 자식 셸이 따라 끝나는지 본다.
     try { execFileSync('taskkill', ['/PID', String(h.app.pid), '/F'], { stdio: 'ignore' }); } catch {}
     await sleep(5000);
-    const alive = new Set(processes().map(p => p.ProcessId));
-    const left = shells.filter(pid => alive.has(pid));
-    for (const pid of left) try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
-    return { shellsBefore: shells.length, crashLeftovers: left.length };
+    // 번호가 다시 쓰인 다른 프로세스는 집계하거나 종료하지 않는다.
+    const alive = new Map(processes().map(p => [p.ProcessId, p]));
+    const left = shells.filter(p => {
+      const current = alive.get(p.ProcessId);
+      return current?.Born === p.Born && current?.Name === p.Name;
+    });
+    for (const { ProcessId: pid } of left) try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+    return { shellsBefore: shells.length, crashLeftovers: left.length, leftoverNames: left.map(p => p.Name) };
   } finally { await h.cleanup(); }
 }
 

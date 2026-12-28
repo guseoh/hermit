@@ -1,5 +1,6 @@
 // 채팅 탭의 그리기: 머리, 빈 화면, 대화 줄, 승인 카드, 계획 카드. chat-tab.mjs가 만든 chat(탭 하나의 상태)을 읽어 그린다.
 // 턴을 보내고 받는 일은 chat-tab-link.mjs, 입력칸과 대기열은 chat-tab-input.mjs가 맡는다. 둘은 이 파일보다 나중에 만들어지므로 부를 때 chat에서 찾는다.
+import { distinctTitles } from '../core/sidebar-model.mjs';
 import { isNearBottom } from '../core/chat-markdown.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
@@ -12,6 +13,7 @@ import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } fro
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurns, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { createTalkView } from './talk-view.mjs';
+import { needsWorktree } from './chat-worktree.mjs';
 
 export const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 
@@ -47,9 +49,11 @@ export function createChatView(chat) {
   };
   syncSessionPill();
   titleGroup.append(brand, titleEl, metaEl, sessionPill);
+  let syncBriefing, placeVersion = 0;
   function syncFolder() {
     metaEl.textContent = chat.workCwd.split(/[\\/]/).filter(Boolean).at(-1) || chat.workCwd;
     metaEl.title = chat.workCwd;
+    syncBriefing?.();
   }
 
   const headerActions = document.createElement('div');
@@ -207,13 +211,20 @@ export function createChatView(chat) {
       ['변경된 코드 리뷰', changedHint, 'changes', () => fillPrompt('현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.')],
       ['실패한 테스트 분석', '원인과 재현 방법', 'results', () => fillPrompt('최근 실패의 원인과 재현 방법을 분석해 줘.\n')],
       ['프로젝트 구조 파악', '진입점과 주요 모듈', 'files', () => fillPrompt('프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.')],
-      ['다른 에이전트로 이어받기', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
+      ['다른 에이전트로 이어받기', '인계할 대화와 대상 선택', 'pipeline', event => handoffBtn.onclick?.(event)]
     ]) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'chat-starter-card';
+      card.title = symbol === 'pipeline' ? '인계 창 열기' : '전송하지 않고 입력칸에 예시 채우기';
+      card.setAttribute('aria-label', label + ' · ' + card.title);
       const icon = window.hermitGlyphs?.toolIcon(symbol);
-      if (icon) card.append(icon);
+      if (icon) {
+        const mark = document.createElement('span');
+        mark.className = 'chat-starter-icon';
+        mark.append(icon);
+        card.append(mark);
+      }
       const text = document.createElement('span');
       text.className = 'chat-starter-text';
       const title = document.createElement('strong');
@@ -226,25 +237,33 @@ export function createChatView(chat) {
       card.onclick = action;
       starters.append(card);
     }
-    changedHint.textContent = '작업 폴더의 변경';
     const mark = document.createElement('div');
     mark.className = 'chat-start-brand';
     mark.append(brand.cloneNode(true));
     emptyTitle.textContent = providerLabel + '와 새 작업 시작';
-    const folderLabel = (chat.workCwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '작업 폴더 미지정';
-    const branchLabel = chat.selectedBranch || (typeof gitHeadFor === 'function' ? gitHeadFor(chat.workCwd)?.branch : '');
-    const briefing = [folderLabel, branchLabel].filter(Boolean);
-    emptySub.textContent = briefing.join(' · ');
-    emptySub.title = chat.workCwd || '작업 폴더 미지정';
-    // 변경 파일 수는 git 상태를 한 번 읽어 채운다(실패하면 그대로 둔다).
-    if (chat.workCwd && api.gitStatus) {
-      api.gitStatus(chat.workCwd).then(snapshot => {
-        const count = new Set((snapshot?.files ?? []).map(file => file.name)).size;
-        if (!snapshot?.root) return;
-        emptySub.textContent = [...briefing, count ? `변경 ${count}파일` : '변경 없음'].join(' · ');
-        changedHint.textContent = count ? `${count}개 파일 검토` : '변경 없음';
-      }).catch(() => {});
-    }
+    syncBriefing = () => {
+      const version = ++placeVersion;
+      if (turns.length) return;
+      const cwd = chat.workCwd, planned = needsWorktree(chat);
+      const folder = (cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '작업 폴더 미지정';
+      const describe = (branch, changes) => {
+        emptySub.textContent = [folder, chat.selectedBranch || branch, planned ? '새 Worktree' : changes].filter(Boolean).join(' · ');
+      };
+      emptySub.title = cwd || '작업 폴더 미지정';
+      describe(cwd && typeof gitHeadFor === 'function' ? gitHeadFor(cwd)?.branch : '');
+      changedHint.textContent = planned ? '새 Worktree에서 검토' : '작업 폴더의 변경';
+      // 새 작업 트리에 원래 폴더의 미커밋 변경 수를 붙이지 않는다.
+      if (!cwd || !api.gitStatus || (planned && chat.selectedBranch)) return;
+      api.gitStatus(cwd).then(snapshot => {
+        if (version !== placeVersion || !snapshot?.root || turns.length) return;
+        const count = new Set((snapshot.files ?? []).map(file => file.name)).size;
+        describe(snapshot.branch, count ? `변경 ${count}파일` : '변경 없음');
+        if (!planned) changedHint.textContent = count ? `${count}개 파일 검토` : '변경 없음';
+      }).catch(() => {
+        if (version === placeVersion && !planned) changedHint.textContent = '변경 확인 실패';
+      });
+    };
+    syncBriefing();
     emptyState.prepend(mark);
     const recent = document.createElement('section');
     recent.className = 'chat-recent';
@@ -265,25 +284,38 @@ export function createChatView(chat) {
     (api.conversationList?.() ?? Promise.resolve([])).then(list => {
       const items = (Array.isArray(list) ? list : []).filter(it => it?.id && it.id !== chatId).slice(0, 3);
       if (!items.length) return;
+      const titles = distinctTitles(items, it => it.title || '새 대화');
       recentList.replaceChildren(...items.map(it => {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'chat-recent-row';
         const name = document.createElement('span');
         name.className = 'chat-recent-name';
-        name.textContent = it.title || '새 대화';
+        name.textContent = titles.get(it.id);
         const meta = document.createElement('span');
         meta.className = 'chat-recent-meta';
         const folder = (it.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '';
-        meta.textContent = [chatProviderName(it.provider), folder].filter(Boolean).join(' · ');
-        row.title = it.cwd || '';
+        const age = it.updatedAt && typeof timeAgo === 'function' ? timeAgo(it.updatedAt) : '';
+        meta.textContent = [chatProviderName(it.provider), folder, age].filter(Boolean).join(' · ');
+        row.ariaLabel = name.textContent + ' · ' + meta.textContent;
+        row.title = [name.textContent, it.cwd, age].filter(Boolean).join('\n');
         row.append(name, meta);
         row.onclick = () => chat.openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title, tui: it.tui });
         return row;
       }));
       recent.hidden = false;
     }).catch(() => {});
-    emptyState.append(starters, recent);
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'chat-more ghost';
+    more.textContent = '예시 더 보기';
+    more.setAttribute('aria-expanded', 'false');
+    more.onclick = () => {
+      const open = starters.toggleAttribute('data-expanded');
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? '예시 접기' : '예시 더 보기';
+    };
+    emptyState.append(starters, more, recent);
   }
   timeline.append(emptyState);
 
@@ -578,8 +610,11 @@ export function createChatView(chat) {
   }
 
   function close() {
+    placeVersion++;
     if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
     pendingRenderTurns.clear();
+    turnView.historyObserver?.disconnect();
+    turnView.historyRows?.clear();
     tuiView?.destroy();
   }
 

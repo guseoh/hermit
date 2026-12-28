@@ -20,14 +20,15 @@ function create(area) {
   const modelName = el('span', { class: 'ph-model-name' }), effort = el('span', { class: 'ph-effort' }), pending = el('span', { class: 'ph-pending', hidden: true });
   const model = el('button', { class: 'ph-model', hidden: true, 'aria-haspopup': 'dialog' }, modelName, effort, pending, icon('chevron-down'));
   const context = el('button', { class: 'ph-context', hidden: true }, el('i'), el('span'));
+  const display = el('button', { class: 'nx-btn quiet pane-display', data: { act: 'display' } });
   const swap = el('button', { class: 'nx-icon', data: { act: 'swap' } });
   const split = el('button', { class: 'nx-icon', data: { act: 'split' }, title: '분할', 'aria-label': '분할', 'aria-haspopup': 'menu' }, icon('split'));
   const zoom = el('button', { class: 'nx-btn', data: { act: 'zoom' }, hidden: true, title: '한 칸만 크게 보는 중입니다. 누르면 되돌립니다' }, '되돌리기');
   const menu = el('button', { class: 'nx-icon', data: { act: 'menu' }, title: '패널 메뉴', 'aria-label': '패널 메뉴', 'aria-haspopup': 'menu' }, icon('more'));
   const own = el('span', { class: 'ph-own' });
   const popover = el('div', { class: 'composer-model-popover ph-popover', role: 'dialog', 'aria-label': '모델 및 추론 수준 선택', hidden: true });
-  head.append(mark, name, branch, flow, text, own, acts, model, context, zoom, swap, split, menu);
-  const view = { area, head, mark, name, branch, flow, text, acts, model, modelName, effort, pending, context, swap, split, zoom, menu, own, popover, item: null, pane: null, run: null };
+  head.append(mark, name, branch, flow, text, own, acts, model, context, zoom, display, swap, split, menu);
+  const view = { area, head, mark, name, branch, flow, text, acts, model, modelName, effort, pending, context, display, swap, split, zoom, menu, own, popover, item: null, pane: null, run: null };
   view.models = createModelPopoverController({
     popoverEl: popover, triggerEl: model, getAnchor: () => (model.getClientRects().length ? model : menu), mode: 'terminal',
     getContext: () => strip()?.buildContext(view.pane) ?? {},
@@ -45,6 +46,11 @@ function create(area) {
   };
   zoom.onclick = () => { toggleMaximizedPanel(area.panel); sync(area); };
   menu.onclick = () => showWorkspacePanelMenu(area.panel, menu);
+  display.onclick = () => {
+    const tab = area.current, box = display.getBoundingClientRect();
+    if (!tab?.setTui) return;
+    showContextMenu(['GUI', 'TUI'].map((label, index) => [label, () => tab.setTui(Boolean(index)), { checked: tab.hermitTui === Boolean(index) }]), box.left, box.bottom, '채팅 표시');
+  };
   swap.onclick = () => window.hermitAreaView?.switchView(area);
   text.onclick = () => { if (head.dataset.kind === 'approval') window.hermitApprovals?.detailFor(view.item); };
   acts.addEventListener('click', event => act(view, event.target.closest('[data-act]')));
@@ -131,7 +137,8 @@ function sync(area) {
     area.panel.append(view.popover);
     window.scheduleFit?.();
   }
-  view.head.dataset.merged = String(merged);
+  const changed = view.head.dataset.merged !== String(merged);
+  if (changed) view.head.dataset.merged = String(merged);
   if (view.head.hidden !== !tab) { view.head.hidden = !tab; window.scheduleFit?.(); }
   if (!tab) return;
   const pane = tab.activePane && !tab.isAgentChat ? tab.activePane : null;
@@ -149,8 +156,14 @@ function sync(area) {
   setText(view.name, title);
   view.name.title = title + '\n두 번 누르면 이름을 바꿉니다';
   // 바로 위 탭이 같은 이름을 다 보여 주면 되풀이하지 않는다. 탭에서 잘렸으면 여기서 전체를 읽는다(U03).
-  const shown = area.strip.querySelector('.work-tab[data-active=true] .work-tab-label');
-  view.head.dataset.same = String(Boolean(shown && shown.textContent === title && shown.clientWidth > 0 && shown.scrollWidth <= shown.clientWidth + 1));
+  // 머리와 탭을 모두 그린 뒤 마지막으로 선택한 이름만 잰다.
+  if (!view.titleFrame) view.titleFrame = requestAnimationFrame(() => {
+    view.titleFrame = 0;
+    if (!view.head.isConnected || view.head.hidden) return;
+    const shown = area.strip.querySelector('.work-tab[data-active=true] .work-tab-label');
+    const same = String(Boolean(shown && shown.textContent === view.name.textContent && shown.clientWidth > 0 && shown.scrollWidth <= shown.clientWidth + 1));
+    if (view.head.dataset.same !== same) view.head.dataset.same = same;
+  });
   const place = [item?.branch || (item ? '' : ''), area.environment.textContent].filter(Boolean).join(' · ');
   setText(view.branch, place || (item?.agent === 'shell' ? (item.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? '') : ''));
   view.branch.title = [item?.branch ? '브랜치 ' + item.branch : '', item?.cwd ?? tab.cwd ?? ''].filter(Boolean).join('\n');
@@ -210,6 +223,13 @@ function sync(area) {
   } else if (view.models.isOpen?.()) view.models.close();
 
   const target = window.hermitAreaView?.switchTarget?.(area) ?? null;
+  view.display.hidden = !tab?.setTui || area.panel.clientWidth < 840;
+  if (!view.display.hidden) {
+    const mode = tab.hermitTui ? 'TUI' : 'GUI';
+    view.display.textContent = mode;
+    view.display.title = '채팅 표시 변경 · 같은 대화를 유지합니다';
+    view.display.setAttribute('aria-label', '채팅 표시 변경, 현재 ' + mode);
+  }
   view.swap.hidden = !target;
   if (target && view.swap.dataset.icon !== target.icon + target.title) {
     view.swap.dataset.icon = target.icon + target.title;
@@ -221,7 +241,7 @@ function sync(area) {
   // 파일·변경·노트 탭이 자기 단추를 두던 자리도 이 줄이다.
   if (area.actions.parentElement !== view.own) view.own.append(area.actions);
   view.own.hidden = Boolean(pane); // 터미널의 옛 상태 글자는 이 머리와 같은 말이라 보이지 않는다
-  setWidth(view);
+  if (changed || !widthObserver || !view.head.dataset.width) setWidth(view);
 }
 
 let queued = 0;

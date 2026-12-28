@@ -60,7 +60,14 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     const second = await evaluate('newShellTab().then(pane => pane.id)');
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(second)})?.atPrompt === true`), 'second shell', 30000);
     const mixed = await evaluate(`(() => { const area = panes.get(${JSON.stringify(second)}).tab.workArea, tabsHere = [...area.tabOrder], wrong = [];
-      for (let i = 0; i < 12; i++) { const tab = tabsHere[i % tabsHere.length]; showWorkAreaTab(tab, area); const name = area.panel.querySelector('.pane-head .ph-name')?.textContent ?? ''; if (!name.includes(tab.task?.name ?? tab.name)) wrong.push([name, tab.name]); }
+      for (let i = 0; i < 12; i++) {
+        const tab = tabsHere[i % tabsHere.length]; showWorkAreaTab(tab, area);
+        const name = area.panel.querySelector('.pane-head .ph-name')?.textContent ?? '';
+        const selected = area.strip.querySelector('.work-tab[data-active=true]');
+        const expected = tab.activePane?.launcher === 'shell' ? hermitSidePanel.title(paneItem(tab.activePane)) : tab.task?.name ?? tab.name;
+        if (area.current !== tab || selected?.workspaceTab !== tab || !name.includes(expected) ||
+            (tab.activePane?.launcher === 'shell' && tabLabel(tab) !== expected)) wrong.push([name, tab.name, expected, tabLabel(tab)]);
+      }
       return wrong; })()`);
     assert.deepEqual(mixed, []);
     await evaluate(`activateWorkAreaTab(panes.get(${JSON.stringify(second)}).tab, false); splitArea(panes.get(${JSON.stringify(second)}).tab.workArea, 'right'); 0`);
@@ -90,6 +97,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     const tight = await note(75);
     assert.deepEqual([wide.hidden, wide.more, wide.clear, wide.fits], [0, false, true, true], JSON.stringify(wide));
     assert.ok(tight.hidden > 0 && tight.more && tight.clear && tight.fits, JSON.stringify(tight));
+    const priority = await evaluate(`[...__note1b.host.querySelectorAll('.note-tool[data-tool]')].slice(0,4).map(item=>item.dataset.tool)`);
+    assert.deepEqual(priority, ['bold','bulletList','code','link'], '폭이 줄어도 자주 쓰는 서식을 앞에 둔다');
     await evaluate(`__note1b.host.querySelector('.note-tool-more').click(); 0`);
     assert.equal(await evaluate(`contextMenu.querySelectorAll('button').length`), tight.hidden);
     await shot('zz-1b-note');

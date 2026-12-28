@@ -68,6 +68,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   palette.append(input, list, footer);
   document.body.append(palette);
 
+  let targetPane = null;
   let items = [];
   let index = 0;
   let files = null;
@@ -120,8 +121,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function choose(position) {
     const item = items[position];
     if (!item?.value) return;
+    if (!targetPane || targetPane !== currentPane() || targetPane.exited) {
+      window.toast?.('터미널이 바뀌었습니다. 붙여넣을 곳에서 다시 여세요.', { kind: 'warn' });
+      return;
+    }
     palette.hidePopover();
-    await window.ptyBridge.pasteToActiveTerminal(item.value, { label: item.kind === 'file' ? item.title : '스니펫 · ' + item.title });
+    await window.ptyBridge.pasteToActiveTerminal(item.value, { pane: targetPane, label: item.kind === 'file' ? item.title : '스니펫 · ' + item.title });
   }
 
   input.oninput = () => { index = 0; render(); };
@@ -138,6 +143,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   palette.addEventListener('mousedown', event => { if (event.target !== input && !event.target.closest('button')) event.preventDefault(); });
 
   function openSnippetPalette(prefix = '') {
+    targetPane = currentPane();
+    hint.textContent = [targetPane?.tab?.name || '현재 터미널', 'Enter 붙여넣기 · 실행하지 않음', 'Esc 닫기'].join(' · ');
     files = null;
     input.value = prefix;
     index = 0;

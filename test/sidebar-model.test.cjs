@@ -173,3 +173,14 @@ test('Stage 2 collectNeedsYouItems: waiting·failed·DAG blocked만 모으고 do
   ]);
   assert.equal(collectNeedsYouItems([{ id: 'p1', state: 'done' }], []).total, 0);
 });
+
+require('node:test')('같은 작업명을 정렬 순서에 관계없이 구분한다', async () => {
+  const { distinctTitles } = await import('../renderer/core/sidebar-model.mjs');
+  const items = ['b', 'a', 'c'].map(id => ({ id, name: id === 'c' ? '다른 작업' : '같은 작업' }));
+  const names = rows => distinctTitles(rows, item => item.name);
+  const check = require('node:assert/strict');
+  check.equal(names(items).get('c'), '다른 작업');
+  check.notEqual(names(items).get('a'), names(items).get('b'));
+  check.equal(names([{id:'b',name:'셸'},{id:'a',name:'셸'}]).get('b'), '셸 (2)');
+  check.deepEqual(names(items), names([...items].reverse()));
+});

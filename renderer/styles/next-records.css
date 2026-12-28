@@ -12,7 +12,7 @@
 @container rc-side (max-width: 479.9px) { .rc-kinds { display: none; } .rc-kind-pick { display: block; } }
 .rc-chips { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
 .rc-chips:empty { display: none; }
-.rc-chip { max-width: 200px; height: 22px; min-height: 22px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line-subtle); border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; }
+.rc-chip { max-width: 200px; height: 26px; min-height: 26px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line-subtle); border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; }
 .rc-chip:hover { background: var(--surface-hover); }
 .rc-chip[aria-pressed=true] { border-color: var(--ink-muted); background: var(--surface-float); color: var(--ink-primary); font-weight: 600; }
 .rc-count { flex: none; margin: 0; padding: 16px 14px; color: var(--ink-secondary); font-size: var(--text-xs); }

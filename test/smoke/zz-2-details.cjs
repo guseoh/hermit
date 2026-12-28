@@ -60,6 +60,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
       await badge(''); const empty = await lefts();
       if (width === 360) assert.equal(await evaluate(`[...document.querySelectorAll('#results-panel .review-tab-label')].filter(node => node.getClientRects().length).length`), 6);
       await badge('12'); assert.deepEqual(await lefts(), empty, width + 'px');
+      await shot('zz-2-tabs-' + width);
     }
     await evaluate(`openReview('changes'); 0`);
     await waitFor(() => evaluate(`!!byId('git-branch').textContent`), 'changes');
