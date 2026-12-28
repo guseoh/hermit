@@ -19,6 +19,14 @@ function block(selector) {
 const stylesDir = path.join(__dirname, '..', 'renderer', 'styles');
 const allCss = [css, ...fs.readdirSync(stylesDir).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(stylesDir, f), 'utf8'))].join('\n');
 
+// xterm은 글자를 잴 때마다 textContent를 쓴 뒤 offsetWidth를 읽는다.
+// 이 세 곳에서 범용 자식 선택자를 쓰면 터미널 밖의 스타일까지 매번 다시 계산했다.
+test('TUI·미디어·커밋 도구의 :has 규칙은 대상 클래스를 좁힌다', () => {
+  const broad = allCss.split('\n').filter(line =>
+    /(?:\.hermit-tui|\.file-view-tools|\.commit-split).*:has\(.*>\s*(?:button\b|:not\()/.test(line));
+  assert.deepEqual(broad, []);
+});
+
 test('쓰는 CSS 변수는 모두 정의되어 있다', () => {
   const defined = new Set([...allCss.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
   const missing = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]))]

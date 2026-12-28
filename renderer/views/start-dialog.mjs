@@ -52,15 +52,17 @@ const current = () => allItems().find(item => item.id === state.choice) ?? null;
 const canWorktree = item => state.surface === 'task' && ((item?.kind === 'agent' && state.view === 'terminal') || (item?.kind === 'shell' && item.launcher === 'shell'));
 
 function folderOptions() {
-  const folders = [state.folder, ...projectFolders, ...tasks.map(taskProjectFolder)].filter(folder => folder && !removedProjects.has(projectKey(folder)));
+  const folders = [...projectFolders, ...tasks.map(taskProjectFolder)].filter(folder => folder && !removedProjects.has(projectKey(folder)));
   return [...new Map(folders.map(folder => [projectKey(folder), folder])).values()];
 }
 async function chooseFolder(value) {
+  if (!state || state.busy) return;
   if (value !== '__pick__') { state.folder = value; clearProblem(); renderWhere(); renderOptions(null); return; }
-  parts.folder.value = state.folder;
+  parts.folder.value = state.folder ?? '';
   const mine = session, picked = await api.folder().catch(error => { showProblem(error.message); return null; });
   if (mine !== session || !picked) return;
   state.folder = picked;
+  parts.folder.focus();
   clearProblem();
   renderWhere();
   renderOptions(null);
@@ -158,17 +160,27 @@ function renderList() {
 }
 function renderWhere() {
   const options = folderOptions();
-  parts.folder.replaceChildren(...options.map(folder => new Option(projectNameOf(folder), folder)), new Option('다른 폴더 고르기…', '__pick__'));
-  parts.folder.value = options.find(folder => projectKey(folder) === projectKey(state.folder ?? '')) ?? '';
+  const selected = options.find(folder => projectKey(folder) === projectKey(state.folder ?? ''));
+  const extra = state.folder ? new Option(projectNameOf(state.folder) + ' · 이번만', state.folder) : new Option('작업 폴더 선택', '');
+  parts.folder.replaceChildren(...(selected ? [] : [extra]), ...options.map(folder => new Option(projectNameOf(folder), folder)), new Option('다른 폴더 고르기…', '__pick__'));
+  if (selected) state.folder = selected;
+  parts.folder.value = state.folder ?? '';
   const branch = state.folder ? gitHeadFor(state.folder)?.branch : '';
   const spot = state.surface === 'tab' && leaves().length > 1 ? `칸 ${leaves().indexOf(state.area.panel) + 1}` : '';
   parts.place.textContent = [spot, branch, state.folder].filter(Boolean).join(' · ');
   parts.place.title = state.folder ?? '';
 }
+const needsFolder = item => ['agent', 'external', 'shell', 'flow'].includes(item.kind);
+const matchesFolder = () => Boolean(state.folder && parts.folder.value === state.folder && parts.folder.value !== '__pick__');
 function renderStart() {
   const item = current();
   parts.start.textContent = state.busy || primaryLabel(item, { view: state.view, worktree: state.worktree && canWorktree(item) });
-  parts.start.disabled = Boolean(state.busy) || !item;
+  const scope = [state.folder, item?.name, item?.kind === 'agent' && state.view === 'chat' ? '채팅' : '',
+    item && state.worktree && canWorktree(item) ? '새 worktree 생성' : ''].filter(Boolean).join(' · ');
+  parts.start.title = scope;
+  parts.start.setAttribute('aria-description', scope);
+  parts.folder.disabled = Boolean(state.busy);
+  parts.start.disabled = Boolean(state.busy) || !item || (needsFolder(item) && !matchesFolder());
   parts.cancel.disabled = Boolean(state.busy);
 }
 function busy(text) {
@@ -195,15 +207,17 @@ async function rescan(button) {
 // ── 시작 ──
 const area = () => (state.area && panelTree.contains(state.area.panel) ? state.area : workAreaFor());
 /** 시작 전에 폴더와 실행 파일을 확인한다. 막히면 까닭과 고칠 길을 보이고 고른 것은 그대로 둔다. */
-async function ready(item, folder) {
+async function ready(item, folder, mine) {
   if (!folder) { showProblem('작업 폴더를 고르세요.', [['폴더 고르기…', () => chooseFolder('__pick__')]]); return false; }
   const found = await api.filesList(folder, '').then(() => true, () => false);
+  if (mine !== session || state?.folder !== folder) return false;
   if (!found) { showProblem('폴더를 열 수 없습니다: ' + folder, [['다른 폴더 고르기…', () => chooseFolder('__pick__')]]); return false; }
   if (item.kind !== 'agent') return true;
   const key = 'agent-exe-' + item.provider;
   const probe = refresh => api.agentProbe(item.provider, folder, localStorage.getItem(key) || undefined, refresh).then(result => ({ result }), error => ({ error }));
   const { result, error } = await probe(state.recheck);
-  state && (state.recheck = false);
+  if (mine !== session || state?.folder !== folder) return false;
+  state.recheck = false;
   if (result) return true;
   showProblem(error?.message ?? `${item.name} 실행 파일을 찾지 못했습니다. 설치했는지 확인하거나 파일을 고르세요.`, [
     ['다시 찾기', () => { state.recheck = true; clearProblem(); run(); }],
@@ -214,6 +228,7 @@ async function run() {
   if (!state || state.busy) return;
   const item = current(), mine = session;
   if (!item) return;
+  if (item.kind === 'agent' && !fields.valid()) return;
   const { model, effort } = fields.value();
   const { folder, view, onStarted } = state, target = area(), typed = state.surface === 'task' ? state.request.trim() : '';
   const request = typed && item.kind === 'agent' ? typed + (state.refs?.text() ?? '') : typed;
@@ -221,9 +236,14 @@ async function run() {
   clearProblem();
   busy('확인하는 중…');
   try {
-    if (['agent', 'external', 'shell', 'flow'].includes(item.kind) && !await ready(item, folder)) return;
-    if (mine !== session) return;
-    if (item.kind === 'agent') savePrefs({ agent: item.provider, view });
+    if (needsFolder(item) && (!matchesFolder() || !await ready(item, folder, mine))) return;
+    if (mine !== session || state?.folder !== folder || (needsFolder(item) && !matchesFolder())) return;
+    if (current() !== item && current()?.id !== item.id) return;
+    if (item.kind === 'agent') {
+      const latest = fields.value();
+      if (!fields.valid() || latest.provider !== item.provider || latest.model !== model || latest.effort !== effort) return;
+      savePrefs({ agent: item.provider, view });
+    }
     if (item.kind === 'shell') savePrefs({ shells: [item.profile, ...prefs.shells.filter(id => id !== item.profile)] });
     // worktree는 만드는 데 실패할 수 있어 창을 열어 둔 채 만든다.
     if (worktree || (item.kind === 'agent' && view === 'terminal' && request)) {
@@ -290,7 +310,7 @@ export function open({ surface = 'task', area: target = workAreaFor(), folder = 
   dialog.showModal();
   parts.search.focus();
   const mine = session;
-  if (!state.folder) api.home().then(home => { if (mine === session) { state.folder = home; renderWhere(); renderList(); } });
+  if (!state.folder) api.home().then(home => { if (mine === session && state && !state.folder) { state.folder = home; renderWhere(); renderList(); } });
   // 등록한 공급자와 원격 호스트는 창을 열 때 다시 읽는다. 바뀐 것이 있을 때만 다시 그린다.
   const known = JSON.stringify(window.hermitProviderUi?.providerCatalog?.() ?? []);
   window.hermitProviderUi?.refreshProviderCatalog?.().then(list => { if (mine === session && JSON.stringify(list) !== known) renderList(); }).catch(() => {});

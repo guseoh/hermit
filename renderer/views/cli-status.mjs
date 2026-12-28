@@ -1,6 +1,6 @@
 import format from '../../main/status-format.cjs';
 import { STATE_NAMES, waitName } from '../core/state-names.mjs';
-import { el, card, segmented, row, select, toggle } from './settings/controls.mjs';
+import { el, card, advanced, segmented, row, select, toggle } from './settings/controls.mjs';
 
 const { labels, normalize, segments } = format;
 const agents = [['claude','Claude Code'],['codex','Codex'],['agy','Antigravity']];
@@ -248,6 +248,9 @@ function editor(host, id, cfg) {
   size.oninput = () => {cfg.size = Number(size.value);update();};
   const actions = el('div','actions');
   const save = button('상태줄 적용',async()=>{
+    if (!await confirmAction({ title: 'CLI 상태줄을 적용할까요?', target: id,
+      result: '이 공급자의 상태줄에 적용됩니다. 켜기와 끄기는 CLI를 다시 열면 반영됩니다.',
+      note: '기본값 복원 후 다시 적용하면 기본 설정으로 돌아갑니다.', confirmLabel: '상태줄 적용' })) return;
     host.inert = true;
     try {
       const next = await api.saveCliStatus(id,cfg);
@@ -257,8 +260,10 @@ function editor(host, id, cfg) {
     finally { host.inert = false; }
   });
   actions.append(button('기본값 복원',()=>editor(host,id,normalize())),save);
+  const options = advanced(rows, row('구분자','공백 포함 최대 6자',sep),
+    row('게이지 디자인','',gauge),row('게이지 길이','3–16칸',size));
+  options.querySelector('summary').textContent = '표시 항목과 순서 · 색상 · 게이지';
   host.replaceChildren(row('상태줄 사용',id==='codex' ? 'Codex 기본 상태줄에 Hermit이 서식을 적용합니다.' : 'Hermit에서 시작하는 CLI의 입력창 아래에 표시합니다.',
-    toggle(cfg.enabled,v=>{cfg.enabled=v;update();},'상태줄 사용')),preview,rows,
-    row('구분자','공백 포함 최대 6자',sep),row('게이지 디자인','',gauge),row('게이지 길이','3–16칸',size),actions,message);
+    toggle(cfg.enabled,v=>{cfg.enabled=v;update();},'상태줄 사용')),preview,options,actions,message);
   items();
 }

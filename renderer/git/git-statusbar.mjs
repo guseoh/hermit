@@ -1,6 +1,7 @@
 // 상태바 Git 칩 + 브랜치 메뉴(G1) + 동기화 메뉴(G2).
 // renderer/workspace를 키우지 않고 독립 ES 모듈로 둔다.
 import { agoText } from '../core/time-format.mjs';
+import { branchPollMs, changesPollMs, quietMs as QUIET_MS } from '../core/git-poll.mjs';
 const AUTO_FETCH_MS = 10 * 60 * 1000;
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -406,16 +407,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     placePopover(syncPopover, syncBtn);
   };
 
-  let askedAt = 0;
-  const QUIET_MS = 8000;
+  let askedAt = 0, generation = 0;
   const changesShown = () => {
     const panel = document.getElementById('results-panel');
     return panel?.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
   };
   async function refresh(force = false) {
     const cwd = activeCwd();
-    if (!cwd) { info = null; currentCwd = null; renderChip(); return; }
+    if (!cwd) { generation++; info = null; currentCwd = null; if (!chip.hidden) renderChip(); return; }
     if (!force && cwd === currentCwd && info) return;
+    const request = ++generation;
     // 다른 폴더로 옮겼으면 조회가 끝날 때까지 이전 작업의 브랜치를 지금 값처럼 보이지 않는다.
     if (cwd !== currentCwd) { info = null; renderChip(); }
     currentCwd = cwd;
@@ -423,10 +424,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!changesShown()) ensureGitWatch(cwd); // 변경 패널이 보이면 그쪽이 감시를 정한다
     try {
       const next = await api.gitBranches(cwd);
-      if (cwd !== activeCwd()) return;
+      if (request !== generation || cwd !== activeCwd()) return;
       info = next;
-      renderChip();
+      if (next?.root || !chip.hidden) renderChip();
     } catch {
+      if (request !== generation || cwd !== activeCwd()) return;
       info = null;
       renderChip();
     }
@@ -448,7 +450,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   // 같은 폴더를 감시 중이면 바뀔 때 알림이 온다. 놓친 변경만 30초마다 확인한다(그때마다 Git을 띄운다).
   const watched = () => gitWatching && gitWatchedCwd === currentCwd;
-  setInterval(() => { if (!document.hidden && Date.now() - askedAt >= (watched() ? 30000 : QUIET_MS) - 500) refresh(true); }, QUIET_MS);
+  setInterval(() => {
+    if (!document.hidden && (currentCwd || activeCwd()) && Date.now() - askedAt >= branchPollMs(info, watched(), changesShown()) - 500) refresh(true);
+  }, QUIET_MS);
   // 10분마다 자동 원격 확인(창이 보일 때, 현재 저장소 하나만)
   setInterval(() => {
     if (!document.hidden && currentCwd && info?.root && Date.now() - lastFetchAt >= AUTO_FETCH_MS) {
@@ -459,6 +463,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   setTimeout(() => refresh(true), 1200);
 
   window.hermitGitStatusbar = {
+    changesPollMs,
     refresh,
     openBranchMenu: () => branchBtn.click(),
     openSyncMenu: () => syncBtn.click(),

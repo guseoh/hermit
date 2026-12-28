@@ -43,7 +43,10 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
   // 맨 끝을 보고 있었으면 입력칸이 커지거나 창이 좁아져도 끝(답할 단추)이 가려지지 않게 따라간다.
   let atEnd = true;
   timeline.addEventListener('scroll', () => { atEnd = nearEnd(); }, { passive: true });
-  const fit = new ResizeObserver(() => { if (atEnd) timeline.scrollTop = timeline.scrollHeight; });
+  const fit = new ResizeObserver(() => {
+    if (atEnd) timeline.scrollTop = timeline.scrollHeight;
+    for (const card of cards.values()) card.resize?.();
+  });
   fit.observe(timeline);
   fit.observe(tail);
   const cards = new Map(), queued = new Set(); // 열린 요청의 카드, '다음 차례로' 옮긴 끼워 넣기
@@ -132,7 +135,8 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
 
   // ── 답할 카드
   async function reply(card, choice, after = 'next') {
-    if (card.busy) return;
+    if (card.busy || cards.get(card.id) !== card || !chat.talk.state.asks.some(a => a.id === card.id && a.status === 'open')) return;
+    card.dismiss?.();
     card.busy = true;
     for (const item of card.node.querySelectorAll('button,input,textarea')) item.disabled = true;
     const inside = card.node.contains(document.activeElement) || document.activeElement === document.body;
@@ -153,8 +157,51 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     const deny = model.buttons.find(item => item.role === 'deny'), press = item => reply(card, { optionId: item.id }, model.plan && item.role === 'deny' ? 'input' : 'next');
     const folder = (model.cwd || chat.workCwd || '').split(/[\\/]/).filter(Boolean).at(-1);
     const where = [folder && `${folder} 폴더`, model.shell && `${model.shell}에서`].filter(Boolean).join(' · ');
-    const acts = model.buttons.map(item => actButton(item.label, 'talk-act', () => press(item), item.role === 'allow' ? 'Y' : item === deny ? 'N' : ''));
-    acts[model.buttons.findIndex(item => item.role === 'allow')]?.classList.add('primary');
+    const once = model.buttons.find(item => item.role === 'allow');
+    const wider = model.buttons.filter(item => item.role === 'wide');
+    const reject = model.buttons.filter(item => item.role === 'deny');
+    const review = (options = once ? [once] : []) => {
+      if (card.busy || card.dismiss || cards.get(card.id) !== card) return;
+      const body = el('div', { class: 'talk-review-body', tabindex: '0' },
+        el('p', {}, model.cwd || chat.workCwd || '폴더 미확인'),
+        model.command ? el('pre', {}, model.command) : null,
+        model.plan ? el('pre', {}, model.plan) : null,
+        model.files.map(file => el('div', {}, el('strong', {}, file.path), diffBody(file, true, null))),
+        model.others.map(name => el('p', {}, name)),
+        [model.reason, model.danger, model.problem].filter(Boolean).map(text => el('p', {}, text)));
+      const close = () => { dialog.close(); dialog.remove(); card.dismiss = null; };
+      const dismiss = () => { close(); chat.input.composerBar.focus(); };
+      const positives = model.complete ? options.map(item =>
+        actButton(item.role === 'allow' && !model.plan ? '이번만 허락' : item.label, 'talk-act', () => press(item))) : [];
+      const broader = model.complete && wider.length && options !== wider
+        ? actButton('허용 범위…', 'talk-link', () => { close(); review(wider); }) : null;
+      const dialog = el('dialog', { class: 'talk-review', 'aria-label': model.title },
+        el('strong', {}, model.title), body,
+        el('div', { class: 'talk-ask-acts' }, actButton('닫기', 'talk-link', dismiss),
+          reject.map(item => actButton(item.label, 'talk-act', () => press(item))), positives, broader));
+      dialog.oncancel = event => { event.preventDefault(); dismiss(); };
+      dialog.onkeydown = event => {
+        event.stopPropagation();
+        if (event.repeat || event.isComposing || ['KeyY', 'KeyN'].includes(event.code)) event.preventDefault();
+      };
+      card.dismiss = close;
+      card.node.append(dialog);
+      dialog.showModal();
+      body.focus();
+    };
+    const fits = () => {
+      const outer = timeline.getBoundingClientRect(), box = node.getBoundingClientRect();
+      const clipped = [...node.querySelectorAll('.talk-ask-cmd,.talk-diff-wrap,.talk-more')].some(part =>
+        part.matches('.talk-more') || part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1);
+      return box.height > 0 && box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1 && !clipped;
+    };
+    const allow = () => {
+      if (!once || !model.complete || model.careful || !fits() || card.compact) return review();
+      press(once);
+    };
+    const acts = reject.map(item => actButton(item.label, 'talk-act', () => press(item), item === deny ? 'N' : ''));
+    if (once && model.complete) acts.push(actButton(model.careful ? '전체 내용 확인' : model.plan ? once.label : '이번만 허락', 'talk-act primary', allow, 'Y'));
+    if (wider.length && model.complete) acts.push(actButton('허용 범위…', 'talk-link', () => review(wider)));
     const files = [...model.files.map(file => {
       const body = el('div'), paint = whole => body.replaceChildren(...[diffBody(file, whole, () => paint(true))].filter(Boolean));
       paint(false);
@@ -168,7 +215,18 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
       model.danger || model.problem ? el('p', { class: 'talk-ask-warn' }, icon('shield-alert'), [model.danger, model.problem].filter(Boolean).join(' · ')) : null,
       el('div', { class: 'talk-ask-acts' }, acts, deny && !model.plan ? actButton('거절하고 다르게 시키기…', 'talk-link', () => reply(card, { optionId: deny.id }, 'input')) : null),
       model.ends ? el('p', { class: 'talk-quiet' }, '거절하면 이 요청이 끝납니다.') : null);
-    card.keys = { KeyY: () => { const allow = acts[model.buttons.findIndex(item => item.role === 'allow')]; if (!allow) return; if (model.careful && document.activeElement !== allow) { allow.focus(); toast('한 번 더 확인하세요. Enter를 누르면 허락합니다.', { kind: 'info', timeout: 2600 }); } else allow.click(); }, KeyN: () => deny && press(deny) };
+    const compact = actButton('승인 요청 · 전체 내용 확인', 'talk-act talk-compact', () => review());
+    compact.hidden = true;
+    node.prepend(compact);
+    card.review = () => review();
+    card.resize = () => {
+      const small = timeline.clientHeight < 245;
+      if (small === card.compact) return;
+      card.compact = small;
+      compact.hidden = !small;
+      node.classList.toggle('is-compact', small);
+    };
+    card.keys = { KeyY: allow, KeyN: () => deny && press(deny) };
     return node;
   }
 
@@ -188,17 +246,47 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     return el('div', { class: 'talk-field' }, el('label', { for: id }, legend), field.hint ? el('p', { class: 'talk-quiet' }, field.hint) : null, input, note);
   }
   function questionNode(card, model) {
-    const draft = {}, all = card.ask.fields, warn = el('p', { class: 'talk-ask-warn', hidden: true, role: 'alert' });
+    const draft = {}, all = card.ask.fields;
+    const warn = el('p', { class: 'talk-ask-warn', hidden: true, role: 'alert', id: 'talk-error-' + crypto.randomUUID() });
+    const required = model.fields.filter(field => field.required || field.note?.required);
+    const optional = model.fields.filter(field => !required.includes(field));
+    const boxes = new Map();
+    let invalid = null;
+    const clear = () => {
+      invalid?.removeAttribute('aria-invalid');
+      invalid?.removeAttribute('aria-describedby');
+      invalid = null;
+      warn.hidden = true;
+    };
+    const build = field => {
+      const box = fieldNode(field, draft, () => { if (box.contains(invalid)) clear(); }, required.length > 0);
+      boxes.set(field.id, box);
+      if (field.note) boxes.set(field.note.id, box);
+      return box;
+    };
+    const fields = el('div', { class: 'talk-fields' }, required.map(build),
+      optional.length && required.length ? el('details', { class: 'talk-optional' },
+        el('summary', {}, '선택 항목 ' + optional.length + '개'), optional.map(build)) : optional.map(build));
     const submit = () => {
+      clear();
       const content = questionContent(all, draft), missing = all.find(field => field.required && !(field.id in content)), empty = !Object.keys(content).length, wrong = all.find(field => Number.isNaN(content[field.id]));
-      warn.hidden = !missing && !wrong && !empty;
+      if (!missing && !wrong && !empty) return reply(card, { action: 'accept', content });
+      const error = missing || wrong || model.fields[0];
+      const box = boxes.get(error?.id) ?? fields;
+      const section = box.closest('details');
+      if (section) section.open = true;
+      box.append(warn);
+      warn.hidden = false;
       warn.textContent = missing ? `'${missing.label}'에 답해야 보낼 수 있습니다.` : wrong ? `'${wrong.label}'에는 숫자를 적으세요.` : empty ? "답을 고르거나 적으세요. 답하지 않으려면 '건너뛰기'를 누르세요." : '';
-      if (warn.hidden) reply(card, { action: 'accept', content });
+      invalid = error?.noteFor ? box.querySelector('input.talk-input:last-of-type') : box.querySelector('input,textarea');
+      invalid?.setAttribute('aria-invalid', 'true');
+      invalid?.setAttribute('aria-describedby', warn.id);
+      invalid?.focus();
     };
     const node = el('section', { class: 'talk-ask', tabindex: '-1', role: 'group', 'aria-label': model.title, data: { ask: card.id, kind: 'question' } },
       el('header', {}, icon('message-circle-question'), el('strong', {}, model.title), el('span', { class: 'talk-ask-where' }, model.blocking ? '' : '답을 기다리지 않고 일을 이어 갑니다')),
       model.message ? el('p', { class: 'talk-ask-why' }, model.message) : null,
-      ...model.fields.map(field => fieldNode(field, draft, () => { warn.hidden = true; }, all.some(one => one.required))), warn,
+      fields,
       el('div', { class: 'talk-ask-acts' }, actButton('답하기', 'talk-act primary', submit), actButton('건너뛰기', 'talk-act', () => reply(card, { action: 'decline' }))));
     node.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement && event.target.classList.contains('talk-input')) { event.preventDefault(); submit(); } });
     return node;
@@ -209,6 +297,7 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     card.node.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); chat.input.composerBar.focus(); return; }
       const typing = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+      if (event.repeat && event.key === 'Enter') { event.preventDefault(); return; }
       if (typing || event.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || !Object.hasOwn(card.keys, event.code)) return;
       event.preventDefault();
       card.keys[event.code](); // 한글 자판에서도 같은 자리의 글쇠로 듣는다
@@ -218,14 +307,14 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
   /** 열린 요청의 카드를 지금 상태에 맞춘다. */
   function drawAsks() {
     const state = chat.talk.state, open = state.asks.filter(ask => ask.status === 'open'), follow = nearEnd();
-    for (const [id, card] of cards) if (!open.some(ask => ask.id === id)) { const had = card.node.contains(document.activeElement); card.node.remove(); cards.delete(id); if (had && !card.busy) chat.input.composerBar.focus(); }
+    for (const [id, card] of cards) if (!open.some(ask => ask.id === id)) { const had = card.node.contains(document.activeElement); card.dismiss?.(); card.node.remove(); cards.delete(id); if (had && !card.busy) chat.input.composerBar.focus(); }
     let added = false;
     for (const ask of open) {
       const tool = state.items.find(item => item.type === 'tool' && item.id === ask.toolId), old = cards.get(ask.id);
       if (old && (ask.kind === 'question' || old.tool === tool || old.busy)) continue; // 쓰던 답을 지운 채 다시 그리지 않는다
       const card = Object.assign(makeCard(state, ask), { tool }), had = old?.node.contains(document.activeElement);
       cards.set(ask.id, card);
-      if (old) { old.node.replaceWith(card.node); if (had) card.node.focus(); } else { tail.append(card.node); added = true; }
+      if (old) { old.dismiss?.(); old.node.replaceWith(card.node); if (had) card.node.focus(); } else { tail.append(card.node); added = true; }
     }
     if (!chat.talk.canQueue()) stuck.hidden = true;
     if (added && follow) timeline.scrollTop = timeline.scrollHeight;
@@ -236,6 +325,10 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
   function focusAsk() {
     const card = [...cards.values()].find(item => !item.busy);
     if (!card) return false;
+    if (card.review && (card.compact || card.node.offsetHeight > timeline.clientHeight)) {
+      card.review();
+      return true;
+    }
     card.node.scrollIntoView({ block: 'nearest' });
     card.node.focus();
     return true;
@@ -245,5 +338,5 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     stuck.hidden = false;
     tail.append(stuck);
   }
-  return { tail, draw, drawAsks, focusAsk, showStuck, close: () => fit.disconnect() };
+  return { tail, draw, drawAsks, focusAsk, showStuck, close: () => { fit.disconnect(); for (const card of cards.values()) card.dismiss?.(); } };
 }

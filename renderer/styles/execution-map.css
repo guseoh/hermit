@@ -159,6 +159,9 @@
   font-size: var(--text-xs);
 }
 
+.exec-map-links { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.exec-map-links button { min-height:28px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+
 .exec-map-detail strong {
   display: block;
   font-size: var(--text-sm);

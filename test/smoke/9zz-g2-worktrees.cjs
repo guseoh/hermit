@@ -38,6 +38,14 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   assert.equal(rows['g2-junction'].changes, 0, '정션은 변경으로 세지 않음');
   assert.deepEqual(rows['g2-junction'].links, ['node_modules']);
   assert.equal(rows['g2-behind'].base, 'main');
+  assert.ok(await evaluate(`[...document.querySelectorAll('.wt-actions button')].some(b => b.title && b.title === b.getAttribute('aria-label') && b.querySelector('svg') && b.offsetHeight >= 24 && b.offsetWidth >= 24)`));
+  assert.ok(await evaluate(`(() => {
+    const box = document.querySelector('.wt-scroll').getBoundingClientRect();
+    return [...document.querySelectorAll('.wt-actions button')].every(b => {
+      const r = b.getBoundingClientRect();
+      return r.left >= box.left && r.right <= box.right;
+    });
+  })()`), '가로 스크롤 없이 워크트리 메뉴가 보인다');
   await shot('9zz-g2-table');
 
   // 기준 브랜치 가져오기: ff만

@@ -203,6 +203,22 @@ export function resolveRowName(item, agentLabelFn = a => String(a || '셸')) {
   return agentLabelFn('shell');
 }
 
+// 보기의 정렬 순서가 바뀌어도 같은 이름의 작업에 붙인 번호를 지킨다.
+export function distinctTitles(items, title) {
+  const groups = new Map(), names = new Map();
+  for (const item of items) {
+    const name = title(item), key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item.id);
+    names.set(item.id, name);
+  }
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    ids.sort().forEach((id, index) => names.set(id, names.get(id) + ' (' + (index + 1) + ')'));
+  }
+  return names;
+}
+
 export function markDuplicateRowNames(items, agentLabelFn = a => String(a || '셸')) {
   const list = Array.isArray(items) ? items : [];
   const names = list.map(item => resolveRowName(item, agentLabelFn));

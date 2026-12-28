@@ -66,3 +66,13 @@ test('화면의 검사 상태는 일곱 가지이고, 대조하기 전에는 통
   assert.equal(checkState(ok, { current: same.tree, profile: { command: 'npm run lint' } }).reason, 'profile-changed');
   assert.notEqual(profileVersion('npm test'), profileVersion('npm test', 'tests'));
 });
+
+test('삭제된 검사 프로필을 같은 폴더의 다른 명령으로 대체하지 않는다', async () => {
+  const { selectCheckProfile } = await import('../renderer/core/check-report.mjs');
+  const list = [{ name: '기본', command: 'first' }, { name: '전체', command: 'second' }];
+  assert.equal(selectCheckProfile(list, '삭제됨'), null);
+  assert.equal(selectCheckProfile([], ''), null);
+  assert.equal(selectCheckProfile(list, ''), list[0]);
+  assert.equal(selectCheckProfile(list, '전체'), list[1]);
+  assert.equal(selectCheckProfile([...list, list[1]], '전체'), null);
+});

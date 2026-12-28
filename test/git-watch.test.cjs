@@ -8,6 +8,23 @@ const { execFileSync } = require('node:child_process');
 const { createGitWatcher, relevantWorkTreeChange, relevantGitDirChange } = require('../git-watch.cjs');
 const { repositoryPaths } = require('../changes.cjs');
 
+test('변경 목록은 닫히면 쉬고 일반 폴더는 드물게, 실패와 미감시 저장소는 자주 확인한다', async () => {
+  const { changesPollMs } = await import('../renderer/core/git-poll.mjs');
+  assert.equal(changesPollMs(false, false, false), Infinity);
+  assert.equal(changesPollMs(true, true, false), 30000);
+  assert.equal(changesPollMs(true, false, true), 30000);
+  assert.equal(changesPollMs(true, false, false), 5000);
+});
+
+test('저장소가 아닌 유휴 폴더는 느리게 확인하고 조회 실패는 곧바로 재확인한다', async () => {
+  const { branchPollMs } = await import('../renderer/core/git-poll.mjs');
+  assert.equal(branchPollMs({ root: null }, false, false), 30000);
+  assert.equal(branchPollMs({ root: null }, false, true), 8000);
+  assert.equal(branchPollMs(null, false, false), 8000);
+  assert.equal(branchPollMs({ root: 'repo' }, false, false), 8000);
+  assert.equal(branchPollMs({ root: 'repo' }, true, false), 30000);
+});
+
 let base;
 let repo;
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });

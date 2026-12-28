@@ -30,8 +30,25 @@ export function selectToggles(select) {
 }
 
 if (typeof document !== 'undefined') {
-  for (const id of ['github-state', 'github-scope']) {
-    const select = document.getElementById(id);
-    if (select) selectToggles(select);
+  const filters = document.getElementById('github-pr-filters');
+  if (filters) {
+    const choices = ['github-state', 'github-scope'].map(id => document.getElementById(id));
+    const fold = document.createElement('details');
+    fold.className = 'github-options';
+    const summary = document.createElement('summary');
+    const update = () => {
+      summary.textContent = choices.map(select => select.selectedOptions[0]?.textContent).join(' · ');
+      summary.title = 'PR 상태와 범위 변경';
+    };
+    fold.append(summary);
+    for (const select of choices) {
+      select.addEventListener('change', update);
+      fold.append(select, selectToggles(select));
+    }
+    filters.append(fold);
+    update();
+    fold.onkeydown = event => {
+      if (fold.open && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); fold.open = false; summary.focus(); }
+    };
   }
 }

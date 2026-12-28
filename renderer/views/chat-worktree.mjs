@@ -4,16 +4,17 @@
 /** 자리를 고른다. 이미 만든 worktree에서는 다른 폴더를 골라야 나온다. */
 export function setPlace(chat, { cwd, branch, worktree }) {
   if (chat.makingWorktree) return; // 만드는 중이다. 끝나면 거기서 일한다
-  if (cwd !== undefined && cwd !== chat.workCwd) {
+  const moved = cwd !== undefined && cwd !== chat.workCwd;
+  if (moved) {
     chat.workCwd = chat.tab.cwd = cwd;
     chat.selectedBranch = '';
     if (chat.worktreeCreated) Object.assign(chat, { worktreeCreated: false, worktreeRoot: null, useWorktree: false });
-    chat.view.syncFolder();
   }
   if (chat.worktreeCreated) return;
   // 지금 폴더의 브랜치는 바꾸지 않는다. 다른 브랜치를 고르면 거기서 시작하는 worktree로 간다.
   if (branch !== undefined) { chat.selectedBranch = branch; if (branch) chat.useWorktree = true; }
   if (worktree !== undefined) { chat.useWorktree = Boolean(worktree); if (!worktree) chat.selectedBranch = ''; }
+  if (moved || branch !== undefined || worktree !== undefined) chat.view.syncFolder();
 }
 
 export const needsWorktree = chat => Boolean(chat.useWorktree && !chat.worktreeCreated && chat.workCwd);

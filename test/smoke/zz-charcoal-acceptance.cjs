@@ -1,19 +1,53 @@
 // Opt-in because this exercises 27 viewport combinations with live disposable shells.
 module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, shot }) => {
   if (process.env.HERMIT_CHARCOAL_ACCEPTANCE !== '1') return;
-  // The window-controls overlay belongs to the native window, outside CDP emulation.
-  const controls = await evaluate('innerWidth - byId("window-bar").getBoundingClientRect().width');
-  const metrics = async (width, height, deviceScaleFactor) => {
-    await command('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor, mobile:false});
-    await evaluate(`byId('window-bar').style.width = (innerWidth - ${controls}) + 'px'; true`);
-  };
+  // 창 단추는 실제 창에 남는다. 화면 너비를 바꾸기 전에 그 몫만 재서 고정한다.
+  const metrics = (width, height, deviceScaleFactor) =>
+    command('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor, mobile:false});
   const failures = [];
-  await metrics(1920,1080,1);
+  const compose = text => command('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+  // 배율과 분할 수가 바뀐 뒤 실제 xterm 입력칸에서 조합·취소·확정을 다시 확인한다.
+  const checkIme = async (count, width, scale) => {
+    const key = [count,width,scale].join('/');
+    const typed = () => evaluate('typedCommand(__v3.input)');
+    const active = () => evaluate("__v3.input.host.querySelector('.composition-view.active')?.textContent ?? ''");
+    await evaluate(`(() => {
+      const pane = __v3.input = __v3.shells.find(p => p.host.offsetWidth && p.tab.workArea.current === p.tab);
+      pane.terminal.focus();
+      return true;
+    })()`);
+    await waitFor(() => evaluate('document.activeElement === __v3.input.terminal.textarea'), '한글 입력 초점 '+key);
+    assert.equal(await typed(), '', key);
+    await compose('ㅎ');
+    await compose('하');
+    await waitFor(async () => await active() === '하', '조합 중 '+key);
+    await compose('');
+    await waitFor(async () => await active() === '', '취소 '+key);
+    assert.equal(await typed(), '', '취소한 글자가 남음 '+key);
+    await compose('한');
+    await waitFor(async () => await active() === '한', '확정 전 '+key);
+    if (count === 4 && width === 1024) await shot('ime-'+Math.round(scale*100));
+    await command('Input.insertText',{text:'한'});
+    await waitFor(async () => (await typed()).includes('한'), '확정 '+key);
+    await sleep(100);
+    assert.equal(await typed(), '한', '한 번만 입력 '+key);
+    await evaluate('api.input(__v3.input.id,String.fromCharCode(27)).then(()=>true)');
+    await waitFor(async () => await typed() === '', '다음 시험 준비 '+key);
+    console.log('IME-OK', key);
+  };
   await evaluate(`(() => {
     window.__v3 = {saved:captureLayout(), shells:[], cwd:${JSON.stringify(fixtures[0].cwd)}};
+    const style = document.documentElement.style;
+    __v3.caption = style.getPropertyValue('--caption-w');
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;width:var(--caption-w)';
+    document.body.append(probe);
+    style.setProperty('--caption-w', getComputedStyle(probe).width);
+    probe.remove();
     return true;
   })()`);
   try {
+    await metrics(1920,1080,1);
     // Use the normal empty-workspace renderer without replacing a live tab.
     await evaluate(`(() => {
       const empty = __v3.empty = document.createElement('div');
@@ -27,7 +61,12 @@ module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, s
     await waitFor(()=>evaluate("!!__v3.empty.querySelector('.welcome-ascii')"),'welcome');
     await shot('v3-welcome');
     await evaluate("__v3.empty.style.width='350px';true");
-    await waitFor(()=>evaluate("__v3.empty.querySelector('.welcome-ascii').textContent === '>_ hermit'"),'compact welcome');
+    await waitFor(()=>evaluate(`(() => {
+      const pre = __v3.empty.querySelector('.welcome-ascii');
+      return pre.textContent.startsWith('>_ hermit') && pre.scrollWidth <= pre.clientWidth + 1;
+    })()`),'compact welcome');
+    await evaluate("__v3.empty.style.width='240px';true");
+    await waitFor(()=>evaluate("__v3.empty.querySelector('.welcome-ascii').textContent === '>_ hermit'"),'좁은 한 줄 배너');
     assert.equal(await evaluate("hermitWelcomeTui.resolveBanner('custom','한글 test')"),'한글 test');
     await evaluate('__v3.empty.remove();true');
     const layout = async count => {
@@ -70,10 +109,12 @@ module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, s
               const boundary = Math.min(rect.bottom,bottom,p.host.getBoundingClientRect().bottom);
               if (!screen.height || screen.bottom > boundary+2)
                 issues.push({lastRow:screen.bottom,boundary,rows:p.terminal.rows,fit:p.fit.proposeDimensions()?.rows});
-              const menu = panel.querySelector('.pane-bar-actions [aria-haspopup=menu]');
-              const r = menu.getBoundingClientRect();
-              if (r.right > rect.right+1 || !menu.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))
-                issues.push('menu');
+              for (const [name, selector] of [['menu', '.pane-head [data-act=menu][aria-haspopup=menu]'], ['add', '.pane-add']]) {
+                const button = panel.querySelector(selector);
+                const r = button?.getBoundingClientRect();
+                if (!r?.width || !r.height || r.left < rect.left-1 || r.right > rect.right+1 ||
+                    !button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))) issues.push(name);
+              }
               const strip = panel.querySelector('.pane-tabs');
               if (strip.clientWidth < 1) issues.push('tabs');
             }
@@ -82,6 +123,7 @@ module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, s
           })()`);
           if (result.issues.length || result.viewport.join() !== [width,height,scale,count].join())
             failures.push({count,width,height,scale,result});
+          await checkIme(count,width,scale);
         }
       }
       console.log('S9 layout',count, 'cumulative failures',failures.length);
@@ -113,7 +155,6 @@ module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, s
       return null;
     })()`);
     assert.equal(selected,'AB한글1234');
-    const compose = text => command('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
     await evaluate(`__v3.p.terminal.focus();true`);
     await compose('ㅎ');
     await compose('하');
@@ -136,7 +177,7 @@ module.exports = async ({ command, evaluate, waitFor, assert, sleep, fixtures, s
     await command('Emulation.setEmulatedMedia',{features:[]});
     await command('Emulation.clearDeviceMetricsOverride',{});
     await evaluate(`(async () => {
-      byId('window-bar').style.width = '';
+      document.documentElement.style.setProperty('--caption-w', __v3.caption);
       __v3.empty?.remove();
       for (const p of __v3.shells) await closePane(p,{confirm:false});
       restoreLayoutSnapshot(__v3.saved);

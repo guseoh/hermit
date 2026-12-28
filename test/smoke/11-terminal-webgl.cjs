@@ -35,5 +35,13 @@ module.exports = async ({ command, evaluate, waitFor, assert }) => {
     assert.deepEqual(await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); return [p.terminal.element.classList.contains('focus'), !!p.host.querySelector('.xterm-rows.xterm-focus')];})()`), [true, true], 'cursor stays active after the DOM fallback');
     await command('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
+  // DOM 렌더러로 돌아와도 폭 측정용 글자에는 앱 전체 스타일을 적용하지 않는다.
+  const measurement = await evaluate(`(() => {
+    const host = panes.get(${JSON.stringify(id)}).host;
+    const root = host.querySelector('.xterm-width-cache-measure-container')?.shadowRoot;
+    const spans = [...(root?.querySelectorAll('.xterm-char-measure-element') ?? [])];
+    return [spans.length, spans.every(s => getComputedStyle(s).visibility === 'hidden'), spans.some(s => s.offsetWidth > 0)];
+  })()`);
+  assert.deepEqual(measurement, [4, true, true]);
   await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); if (p) closeTab(p.tab); hermitTerminalConfig.update({ webgl: ${wasWebgl} }); return 0;})()`);
 };

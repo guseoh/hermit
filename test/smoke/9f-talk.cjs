@@ -1,6 +1,6 @@
 // 대화 연결로 도는 Codex 채팅(명세 6절 B-4): 묻는 것에 대화 안에서 답하고, 일하는 중에 끼워 넣고, 다음 차례에 둔다. 가짜 ACP 서버(fixtures/fake-acp.cjs)로 본다.
 module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtures }) => {
-  const q = JSON.stringify, prior = await evaluate(`({ on: localStorage.getItem('hermit-talk-v1'), chats: [...hermitAgentChat.activeChats.keys()] })`);
+  const q = JSON.stringify, prior = await evaluate(`({ panel: byId('results-panel').dataset.collapsed === 'false', on: localStorage.getItem('hermit-talk-v1'), chats: [...hermitAgentChat.activeChats.keys()] })`);
   const open = extra => evaluate(`openAgentChatTab({ provider: 'codex', cwd: ${q(fixtures[0].cwd)}, ...${q(extra ?? {})} }).chatId`);
   const chat = id => `hermitAgentChat.activeChats.get(${q(id)})`, host = id => `${chat(id)}.tab.host`;
   const all = (id, selector) => evaluate(`[...${host(id)}.querySelectorAll(${q(selector)})].filter(n => n.checkVisibility()).map(n => n.innerText.trim())`);
@@ -15,6 +15,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
   const idle = id => waitFor(async () => (await last(id)) === 'done', 'turn done');
   const inCard = () => evaluate(`document.activeElement?.closest('.talk-ask')?.dataset.ask ?? null`);
   try {
+    // 앞 시험이 연 결과 패널이 좁은 분할의 입력과 답변을 덮지 않게 한다.
+    if (prior.panel) await evaluate('toggleSidebar("results-panel",true);0');
     // 꺼 두면 지금 방식 그대로다.
     await evaluate(`localStorage.removeItem('hermit-talk-v1'); 0`);
     const old = await open();
@@ -82,6 +84,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     assert.equal(await evaluate(`getComputedStyle(${host(id)}.querySelector('.composer-queue-bar')).position`), 'relative', '입력칸의 바탕(:before)이 다음 차례 줄을 덮지 않는다');
     await write(id, '이쪽으로');
     await shot('talk-steer');
+    assert.equal(await evaluate(`document.activeElement === ${host(id)}.querySelector('.composer-textarea')`), true, '끼워 넣기 전 입력 포커스');
     await enter();
     await waitFor(has(id, '.talk-steer', '이쪽으로'), 'steer shown');
     await waitFor(has(id, '.chat-turn', '받음: 이쪽으로'), 'steer answered');
@@ -113,9 +116,20 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     assert.match((await all(ask, '.talk-ask'))[0], /답을 기다리지 않고/);
     await click(ask, '.talk-act', '답하기');
     assert.ok(await has(ask, '.talk-ask-warn', '답해야')(), '꼭 답할 칸이 비면 보내지 않는다');
-    assert.ok((await all(ask, '.talk-field:not(fieldset) > label')).every(text => text.endsWith('(선택)')));
+    assert.deepEqual(await evaluate(`(() => {
+      const question = ${host(ask)}.querySelector('.talk-ask[data-kind=question]');
+      const input = question.querySelector('.talk-option input'), error = document.getElementById(input.getAttribute('aria-describedby'));
+      return [document.activeElement === input, input.getAttribute('aria-invalid'), input.closest('.talk-field').contains(error), question.querySelector('.talk-optional')?.open];
+    })()`), [true, 'true', true, false]);
+    await shot('talk-question-error');
     await evaluate(`${host(ask)}.querySelectorAll('.talk-option input')[1].click(); 0`);
+    assert.equal(await evaluate(`${host(ask)}.querySelector('.talk-field [aria-invalid=true]') === null`), true);
+    await evaluate(`${host(ask)}.querySelector('.talk-optional summary').click(); 0`);
+    const labels = await all(ask, '.talk-field:not(fieldset) > label');
+    assert.equal(labels.length, 2);
+    assert.ok(labels.every(text => text.endsWith('(선택)')));
     assert.equal(await evaluate(`${host(ask)}.querySelector('.talk-field input[type=password]') !== null`), true, '비밀 값은 가린다');
+    assert.equal(await evaluate(`${host(ask)}.querySelector('.talk-field input[type=password]').getClientRects().length > 0`), true);
     await shot('talk-question');
     await click(ask, '.talk-act', '답하기');
     await waitFor(has(ask, '.talk-asked', '나'), 'answer recorded');
@@ -137,6 +151,32 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     await shot('talk-tui');
     await click(tui, '.talk-act', '허락');
     await idle(tui);
+    await say(tui, '질문');
+    await waitFor(has(tui, '.talk-optional summary'), 'TUI 선택 항목');
+    await click(tui, '.talk-act', '답하기');
+    assert.ok(await has(tui, '.talk-field .talk-ask-warn', '답해야')());
+    const expand = await evaluate(`(() => {
+      const panel = ${chat(tui)}.tab.workArea.panel;
+      if (leaves().length < 2 || panel.dataset.maximized) return false;
+      toggleMaximizedPanel(panel); return true;
+    })()`);
+    await evaluate("toast('입력 중 새 알림', { timeout: 4000 }); 0");
+    await sleep(250);
+    await shot('talk-tui-question');
+    const unobscured = await evaluate(`(() => {
+      const box = ${host(tui)}.querySelector('.chat-composer').getBoundingClientRect();
+      const showing = [...document.querySelectorAll('#toasts .toast:not([data-leaving])')].filter(n => n.checkVisibility());
+      return box.width > 0 && showing.some(n => n.innerText.includes('입력 중 새 알림')) && showing.every(node => {
+        const r = node.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+          (r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom);
+      });
+    })()`);
+    if (expand) await evaluate(`toggleMaximizedPanel(${chat(tui)}.tab.workArea.panel); 0`);
+    assert.equal(unobscured, true, '알림은 채팅 입력과 도구를 가리지 않는다');
+    await evaluate(`${host(tui)}.querySelector('.talk-option input').click(); 0`);
+    await click(tui, '.talk-act', '답하기');
+    await waitFor(has(tui, '.talk-asked', '가'), 'TUI 질문 응답');
 
     // ── 설정: 켜고 끄는 자리
     await evaluate(`openAppSettings(); hermitSettingsHub.selectPage?.('models'); 0`);
@@ -163,6 +203,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
   } finally {
     await evaluate(`(() => {
       for (const c of [...hermitAgentChat.activeChats.values()]) if (!${q(prior.chats)}.includes(c.chatId)) { removeWorkAreaTab(c.tab); hermitAgentChat.activeChats.delete(c.chatId); }
+      if (${prior.panel} && byId('results-panel').dataset.collapsed === 'true') toggleSidebar('results-panel',false);
       ${prior.on === null ? `localStorage.removeItem('hermit-talk-v1')` : `localStorage.setItem('hermit-talk-v1', ${q(prior.on)})`};
       return 0;
     })()`).catch(() => {});

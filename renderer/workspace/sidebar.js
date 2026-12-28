@@ -9,16 +9,17 @@ function countProjects(items = terminalItems()) {
 
 function tasksSidebar() {
   scheduleTrayState();
-  refreshTabGlyphs();
   window.hermitControl?.schedule();
   const model = window.hermitTerminalModel;
-  if (!model || !window.hermitSidePanel) return;
+  if (!model || !window.hermitSidePanel) return refreshTabGlyphs();
   window.__hermitFixedOrder ??= model.createFixedOrder();
   const all = window.__hermitFixedOrder(terminalItems());
   window.hermitInbox?.syncFromItems?.(all, { complete: true });
   captureSplitSnapshot();
   renderSpaceRunBar();
   window.hermitSidePanel.render(all);
+  // 목록에서 이번에 정한 중복 번호를 같은 갱신에서 탭에도 쓴다.
+  refreshTabGlyphs();
   publishTerminalStates(all, model);
 }
 

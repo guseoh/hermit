@@ -775,11 +775,26 @@ app.whenReady().then(() => {
   }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  // iframe의 load는 연결 실패 때도 온다. Chromium이 확인한 바로 아래 프레임의 결과만 전달한다.
+  const contents = window.webContents;
+  const previewResult = (processId, routingId, error) => {
+    if (contents.isDestroyed()) return;
+    const frame = require('electron').webFrameMain.fromId(processId, routingId);
+    if (!frame || frame.parent !== contents.mainFrame || !/^hermit-preview-[a-f0-9-]+$/.test(frame.name)) return;
+    contents.send('preview-result', frame.name, error);
+  };
+  contents.on('did-fail-load', (_, code, description, url, mainFrame, processId, routingId) => {
+    if (!mainFrame) previewResult(processId, routingId, description || String(code));
+  });
+  contents.on('did-frame-finish-load', (_, mainFrame, processId, routingId) => {
+    if (!mainFrame) previewResult(processId, routingId, '');
+  });
   // 렌더러를 다시 불러오면(F5) ack가 끊기므로 멈춘 PTY를 모두 다시 흐르게 한다.
   window.webContents.on('did-start-loading', () => ptyPump?.reset());
   // 화면을 다시 불러오면 예전 화면의 터미널은 주인이 없다. 셸을 끝내지 않고 떼어 두었다가 새 화면이 다시 붙는다.
   window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) detachTerminals(); });
   watchRenderer(window);
+  require('./main/window-position.cjs').watchWindowPosition(window, require('electron').screen);
   // Electron's hidden default menu turns Ctrl+R into "reload", which steals PowerShell's history search.
   // No app menu at all; the development run (npm start) reloads with F5 / Ctrl+Shift+R and opens DevTools
   // with Ctrl+Shift+I, keys the terminal does not use. The installed app has neither.

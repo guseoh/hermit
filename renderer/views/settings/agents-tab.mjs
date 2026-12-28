@@ -81,12 +81,17 @@ function buildInstructionsPane() {
   }
 
   function updateSaveState() {
-    saveBtn.disabled = !instructionsState.selectedPath || instructionsState.loading || textarea.value === instructionsState.original;
+    saveBtn.disabled = saving || !instructionsState.selectedPath || instructionsState.loading || textarea.value === instructionsState.original;
   }
 
   const dirty = () => !!instructionsState.selectedPath && !textarea.disabled && textarea.value !== instructionsState.original;
 
+  let fileRequest = 0;
+  let listRequest = 0;
+  let saving = false;
   async function selectFile(item) {
+    if (saving || (dirty() && item.path === instructionsState.selectedPath)) return;
+    const request = ++fileRequest;
     if (item.path !== instructionsState.selectedPath && dirty() && !await confirmAction({
       title: '저장하지 않은 변경이 있습니다', target: instructionsState.selectedPath,
       result: '다른 파일을 열면 이 파일에서 고친 내용이 사라집니다.', confirmLabel: '버리고 열기', danger: true
@@ -94,6 +99,7 @@ function buildInstructionsPane() {
       for (const btn of fileList.querySelectorAll('button[data-file-path]')) btn.setAttribute('aria-selected', String(btn.dataset.filePath === instructionsState.selectedPath));
       return;
     }
+    if (request !== fileRequest || saving) return;
     instructionsState.selectedPath = item.path;
     for (const btn of fileList.querySelectorAll('button[data-file-path]')) {
       btn.setAttribute('aria-selected', String(btn.dataset.filePath === item.path));
@@ -105,12 +111,14 @@ function buildInstructionsPane() {
     setFeedback('불러오는 중…');
     try {
       const result = await api.agentHubRead(instructionsState.cwd, item.path);
+      if (request !== fileRequest) return;
       instructionsState.original = result.content ?? '';
       textarea.value = instructionsState.original;
       textarea.disabled = !result.writable;
       setFeedback(result.exists ? `${result.size}바이트` : '아직 파일이 없습니다. 내용을 입력하고 저장하면 생성됩니다.');
       updateSaveState();
     } catch (error) {
+      if (request !== fileRequest) return;
       textarea.value = '';
       setFeedback(error.message || String(error), true);
     }
@@ -147,10 +155,12 @@ function buildInstructionsPane() {
   async function saveCurrent() {
     if (!instructionsState.selectedPath || saveBtn.disabled) return;
     saveBtn.disabled = true;
+    saving = true;
+    const savedText = textarea.value;
     setFeedback('저장하는 중…');
     try {
-      const result = await api.agentHubWrite(instructionsState.cwd, instructionsState.selectedPath, textarea.value);
-      instructionsState.original = textarea.value;
+      const result = await api.agentHubWrite(instructionsState.cwd, instructionsState.selectedPath, savedText);
+      instructionsState.original = savedText;
       const target = instructionsState.items.find(item => item.path === instructionsState.selectedPath);
       if (target) { target.exists = true; target.size = result.size; }
       renderFileList();
@@ -159,7 +169,7 @@ function buildInstructionsPane() {
     } catch (error) {
       setFeedback(error.message || String(error), true);
       updateSaveState();
-    }
+    } finally { saving = false; updateSaveState(); }
   }
 
   textarea.addEventListener('input', updateSaveState);
@@ -172,12 +182,19 @@ function buildInstructionsPane() {
   saveBtn.onclick = saveCurrent;
 
   async function refresh() {
+    if (saving || dirty()) {
+      setFeedback('열려 있는 지침을 저장한 뒤 대상 폴더를 새로고침하세요.');
+      return;
+    }
+    const request = ++listRequest;
+    ++fileRequest;
     instructionsState.loading = true;
     refreshBtn.disabled = true;
     const cwd = activeWorkspaceCwd();
-    instructionsState.cwd = cwd;
     try {
       const result = await api.agentHubInstructions(cwd);
+      if (request !== listRequest || dirty() || saving) return;
+      instructionsState.cwd = cwd;
       instructionsState.items = result?.items ?? [];
       renderFileList();
       const current = instructionsState.items.find(item => item.path === instructionsState.selectedPath)
@@ -193,11 +210,13 @@ function buildInstructionsPane() {
         setFeedback('');
       }
     } catch (error) {
-      setFeedback(error.message || String(error), true);
+      if (request === listRequest) setFeedback(error.message || String(error), true);
     } finally {
-      instructionsState.loading = false;
-      refreshBtn.disabled = false;
-      updateSaveState();
+      if (request === listRequest) {
+        instructionsState.loading = false;
+        refreshBtn.disabled = false;
+        updateSaveState();
+      }
     }
   }
 
@@ -252,9 +271,12 @@ function buildMcpPane() {
           badges.append(sourceBadge, statusBadge);
           top.append(badges);
           const target = el('div', 'settings-hub-mono', server.target || '(명령/URL 없음)');
-          itemCard.append(top, target);
+          const details = el('details', 'settings-hub-mcp-detail');
+          const count = server.envKeys?.length ?? 0;
+          details.append(el('summary', '', count ? '연결 정보 · 환경 변수 ' + count + '개' : '연결 정보'), target);
+          itemCard.append(top, details);
           if (server.envKeys?.length) {
-            itemCard.append(el('div', 'settings-hub-muted', '환경 변수: ' + server.envKeys.join(', ')));
+            details.append(el('div', 'settings-hub-muted', '환경 변수: ' + server.envKeys.join(', ')));
           }
           list.append(itemCard);
         }
@@ -289,6 +311,8 @@ function buildAgentModelsCard() {
   const list = el('div', 'settings-hub-list');
   const box = card('에이전트 모델 목록', el('p', 'settings-hub-muted', '컴포저와 모델 피커에 보이는 항목을 숨기거나 새 모델 ID를 추가합니다. 기본 목록은 언제든 다시 켤 수 있습니다.'), list);
   box.id = 'settings-agent-models';
+  const expanded = new Set(['claude']);
+  const drafts = new Map();
 
   function refresh() {
     const agentsApi = window.hermitAgents;
@@ -299,8 +323,15 @@ function buildAgentModelsCard() {
       const defaults = agentsApi.models?.(provider) ?? [];
       const entry = prefs[provider] ?? { hidden: [], added: [] };
       const hiddenSet = new Set(entry.hidden);
-      const group = el('div', 'settings-hub-list');
-      group.append(el('strong', '', agentsApi.name(provider)));
+      const group = el('details', 'settings-model-provider settings-hub-advanced');
+      group.open = expanded.has(provider);
+      const total = defaults.filter(model => !hiddenSet.has(model.id)).length + entry.added.length;
+      group.append(el('summary', '', agentsApi.name(provider) + ' · 표시 ' + total + '개'));
+      group.ontoggle = () => {
+        if (!group.isConnected || group.dataset.searchOpened) return;
+        if (group.open) expanded.add(provider);
+        else expanded.delete(provider);
+      };
       for (const m of defaults) {
         const visible = !hiddenSet.has(m.id);
         group.append(row(
@@ -320,6 +351,8 @@ function buildAgentModelsCard() {
       const input = document.createElement('input');
       input.type = 'text';
       input.maxLength = 64;
+      input.value = drafts.get(provider) ?? '';
+      input.oninput = () => drafts.set(provider, input.value);
       input.placeholder = provider === 'claude' ? '추가할 모델 ID (예: claude-opus-5-5)' : '추가할 모델 ID (예: gpt-5.4-pro)';
       input.setAttribute('aria-label', `${agentsApi.name(provider)} 모델 ID 추가`);
       const addBtn = el('button', 'ghost', '추가');
@@ -328,6 +361,7 @@ function buildAgentModelsCard() {
         const val = input.value.trim();
         if (!val) return;
         agentsApi.addCustomModel(provider, val);
+        drafts.delete(provider);
         input.value = '';
         refresh();
       };
@@ -478,17 +512,51 @@ function buildHandoffPrefsCard() {
 }
 
 export function buildGitIdentityCard() {
-  const emails = el('textarea', 'settings-hub-text');
-  emails.rows = 2;
-  emails.spellcheck = false;
-  emails.placeholder = 'me@example.com, 12345+me@users.noreply.github.com';
-  emails.setAttribute('aria-label', '내 이메일 목록');
-  emails.onchange = () => {
-    const prefs = loadIdentityPrefs();
-    prefs.emails = normalizeEmails(emails.value);
-    saveIdentityPrefs(prefs);
-    emails.value = prefs.emails.join(', ');
+  const emails = el('div', 'settings-hub-inline');
+  const account = el('select');
+  account.ariaLabel = '수정할 내 이메일';
+  const address = el('input', 'settings-hub-text');
+  address.type = 'email';
+  address.placeholder = 'me@example.com';
+  address.ariaLabel = '선택한 이메일';
+  const saveEmail = el('button', 'ghost', '저장');
+  const removeEmail = el('button', 'ghost', '삭제…');
+  removeEmail.type = saveEmail.type = 'button';
+  const showAddress = () => {
+    address.value = account.value;
+    removeEmail.disabled = !account.value;
+    saveEmail.textContent = account.value ? '변경' : '추가';
   };
+  const renderAccounts = preferred => {
+    const values = loadIdentityPrefs().emails;
+    account.replaceChildren(...values.map(value => new Option(value, value)), new Option('새 이메일', ''));
+    account.value = values.includes(preferred) ? preferred : values[0] || '';
+    showAddress();
+  };
+  account.onchange = showAddress;
+  saveEmail.onclick = () => {
+    const prefs = loadIdentityPrefs();
+    const candidate = address.value.trim();
+    if (normalizeEmails([candidate]).length !== 1) return toast('유효한 이메일 한 개를 입력하세요.', { kind: 'warn' });
+    const index = prefs.emails.indexOf(account.value);
+    if (account.value && index === -1) return renderAccounts();
+    if (index === -1 && prefs.emails.length >= 20) return toast('이메일은 최대 20개까지 저장할 수 있습니다.', { kind: 'warn' });
+    if (prefs.emails.some((email, i) => i !== index && email.toLowerCase() === candidate.toLowerCase())) return toast('이미 등록한 이메일입니다.', { kind: 'warn' });
+    prefs.emails[index === -1 ? prefs.emails.length : index] = candidate;
+    saveIdentityPrefs(prefs);
+    renderAccounts(candidate);
+  };
+  removeEmail.onclick = async () => {
+    const selected = account.value;
+    if (!selected || !await confirmAction({ title: '내 이메일 목록에서 1개를 뺄까요?', target: selected,
+      result: '활동 집계에서 제외됩니다. 다시 추가할 수 있으며 저장소의 Git 신원은 유지됩니다.', confirmLabel: '목록에서 제거' })) return;
+    if (account.value !== selected) return;
+    const prefs = loadIdentityPrefs();
+    prefs.emails = prefs.emails.filter(value => value !== selected);
+    saveIdentityPrefs(prefs);
+    renderAccounts();
+  };
+  emails.append(account, address, saveEmail, removeEmail);
   const expected = el('input', 'settings-hub-text');
   expected.type = 'email';
   expected.spellcheck = false;
@@ -497,30 +565,39 @@ export function buildGitIdentityCard() {
   const repoLabel = el('small', 'settings-hub-muted');
   let root = '';
   expected.onchange = () => {
-    if (!root) return;
+    if (!root || expected.dataset.cwd !== activeWorkspaceCwd()) {
+      expected.disabled = true;
+      repoLabel.textContent = '작업 폴더가 바뀌었습니다. 연결 설정을 다시 여세요.';
+      return;
+    }
     try { setExpectedEmail(root, expected.value); }
     catch (error) { toast(error.message, { kind: 'warn' }); expected.value = expectedEmailFor(root); }
   };
   const box = card('Git 계정과 신원',
+    repoLabel,
     row('내 이메일 목록', '잔디(활동)에서 내 커밋으로 셀 이메일입니다. noreply 주소도 넣으세요. 저장소의 user.email은 따로 넣지 않아도 셉니다.', emails),
-    row('이 저장소의 기대 이메일', '커밋 상자에서 user.email이 이 값과 다르면 경고만 합니다(막지 않음).', expected),
-    repoLabel);
+    row('이 저장소의 기대 이메일', '커밋 상자에서 user.email이 이 값과 다르면 경고만 합니다(막지 않음).', expected));
   box.dataset.settingsCard = 'git-identity';
+  let identityRequest = 0;
   async function refresh() {
-    emails.value = loadIdentityPrefs().emails.join(', ');
+    const request = ++identityRequest;
+    if (!account.options.length || address.value === account.value) renderAccounts(account.value);
     const cwd = activeWorkspaceCwd();
     root = '';
+    expected.value = '';
     expected.disabled = true;
     repoLabel.textContent = cwd ? '저장소 확인 중…' : '열린 저장소가 없습니다.';
     if (!cwd || !api.gitIdentity) return;
     try {
       const found = await api.gitIdentity(cwd, {});
+      if (request !== identityRequest || activeWorkspaceCwd() !== cwd) return;
       if (!found?.repository) { repoLabel.textContent = 'Git 저장소가 아닙니다: ' + cwd; return; }
       root = found.root;
+      expected.dataset.cwd = cwd;
       expected.disabled = false;
       expected.value = expectedEmailFor(root);
-      repoLabel.textContent = '저장소: ' + root + ' · 지금 user.email: ' + (found.commit?.email ?? '없음') + (found.commit?.emailScope ? ' (' + found.commit.emailScope + ')' : '');
-    } catch { repoLabel.textContent = '신원을 확인하지 못했습니다.'; }
+      repoLabel.textContent = '확인 ' + new Date().toLocaleTimeString('ko-KR') + ' · 저장소 ' + root + ' · 지금 user.email: ' + (found.commit?.email ?? '없음') + (found.commit?.emailScope ? ' (' + found.commit.emailScope + ')' : '');
+    } catch { if (request === identityRequest) repoLabel.textContent = '신원을 확인하지 못했습니다.'; }
   }
   return { element: box, refresh };
 }

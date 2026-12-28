@@ -23,6 +23,8 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fixtures, 
         apart: side.left >= tile.right, height: Math.round(row.getBoundingClientRect().height), svgs: row.querySelectorAll('.sn-when svg').length }; })()`.replace('__ID__', id));
     const claude = await read(claudeId), codex = await read(codexId), shell = await read(shellId);
     assert.deepEqual([claude.state, claude.shown, claude.name, claude.time], ['waiting', 'approval', 'fix-tax', '4분'], JSON.stringify(claude));
+    assert.equal(await evaluate(`${ui.row(claudeId)}.querySelector('.sn-now').textContent.includes('Do you want to proceed')`), false, '상단에 보인 요청은 목록에서 상태만 표시한다');
+    assert.ok(await evaluate("[...document.querySelectorAll('#side-next button.sn-tag')].every(b => b.offsetHeight >= 24)"), '동작이 있는 태그는 24px 이상');
     assert.match(claude.svg, /status-svg-approval/);
     assert.match(claude.reason, /^승인 대기/, '상태 이름은 말풍선에');
     assert.deepEqual([codex.state, codex.shown, codex.svgs], ['working', 'working', 1], JSON.stringify(codex));

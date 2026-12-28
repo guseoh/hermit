@@ -6,7 +6,7 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
   // 돌아갈 탭이 있어야 하므로, 작업 영역이 비어 있으면 셸 탭을 하나 연다.
   const opened = await evaluate('(async () => { if (workAreaFor().current) return null; const pane = await newShellTab(); return pane?.tab?.id ?? null; })()');
   await waitFor(() => evaluate('!!workAreaFor().current'), 'work tab');
-  const before = await evaluate('workAreaFor().current.id');
+  await evaluate('window.__scratchBefore = workAreaFor().current; true');
   try {
     await evaluate('toggleTerminalPanel().then(() => true)');
     await waitFor(() => evaluate('scratchShellTabs().length === 1 && scratchShellTabs()[0] === active'), 'scratch tab opened');
@@ -17,7 +17,7 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     const id = await evaluate(pane + '.id');
 
     await evaluate('toggleTerminalPanel().then(() => true)');
-    await waitFor(() => evaluate('workAreaFor().current?.id === ' + JSON.stringify(before)), 'back to previous tab');
+    await waitFor(() => evaluate('workAreaFor().current === __scratchBefore'), 'back to previous tab');
     assert.equal(await evaluate(pane + '.running'), true, '돌아가도 셸은 돈다');
 
     await evaluate('toggleTerminalPanel().then(() => true)');
@@ -25,6 +25,7 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     assert.equal(await evaluate('scratchShellTabs().length'), 1);
     assert.equal(await evaluate(pane + '.id'), id, '같은 셸로 돌아온다');
   } finally {
+    await evaluate('delete window.__scratchBefore; true');
     await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
     await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
     if (opened) await evaluate('closeWorkAreaItems([tabs.get(' + JSON.stringify(opened) + ')]).then(() => true)');

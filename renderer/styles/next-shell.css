@@ -152,6 +152,10 @@ body[data-left=hidden] .workspace-panel[data-corner-top-left="true"] > .pane-tab
   font-weight: 500;
   white-space: nowrap;
 }
+.nx-btn:focus-visible, .nx-icon:focus-visible, .welcome-tui button:focus-visible, .welcome-tui summary:focus-visible {
+  outline: 2px solid var(--accent-line); outline-offset: -2px;
+}
+:is(.sd-foot, .cp-foot, dialog > form > .actions) > :is(.nx-btn, button.primary) { min-height: 32px; }
 .nx-btn:hover:not(:disabled) { background: var(--surface-active); }
 .nx-btn:active:not(:disabled) { background: var(--line-strong); }
 .nx-btn:disabled { color: var(--ink-muted); opacity: 1; }
@@ -255,3 +259,11 @@ body[data-left=hidden] .workspace-panel[data-corner-top-left="true"] > .pane-tab
 .toast .toast-action { background: var(--surface-float); border: 0; color: var(--ink-primary); }
 .toast .toast-action-secondary { background: transparent; color: var(--ink-secondary); }
 .toast .toast-action:hover:not(:disabled) { background: var(--surface-active); }
+
+/* 밀집 도구와 확인창의 조작 면적. 사용량 위젯 크기는 유지한다. */
+:root[data-border-style=box] :is(.nx-btn,.nx-icon,.icon-button,dialog button,.welcome-key-btn) { border-radius: 0; }
+:is(.workspace-panel,dialog,.settings-hub,#side-next,#changes-view) button.icon-button { min-width: 24px; min-height: 24px; }
+:is(dialog,.workspace-panel,#side-next,#changes-view) button:focus-visible { outline: 2px solid var(--accent-indicator); outline-offset: -2px; }
+dialog :is(.actions,.sd-foot,.cp-foot) > button { min-height: 32px; }
+:is(.rp-empty,.files-note.empty,#changes-list .empty) > button { display: block; min-height: 32px; margin-top: 8px; }
+.welcome-more .welcome-key-list { margin-block: 8px; }

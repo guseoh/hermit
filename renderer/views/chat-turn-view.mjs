@@ -138,7 +138,7 @@ export function renderMarkdownInto(container, text, cache) {
   return state;
 }
 
-function syncTurnTools(view, turn) {
+function syncTurnTools(view, turn, restored = false) {
   if (!turn.tools.length) {
     if (turn.toolsDetails) {
       turn.toolsDetails.remove();
@@ -173,6 +173,7 @@ function syncTurnTools(view, turn) {
     det.addEventListener('toggle', () => {
       toggleHint.textContent = det.open ? '접기' : '펼치기';
       turn._userToggledWork = true;
+      if (det.open && turn.toolsDetails === det && !turn.toolNodes.size) syncTurnTools(view, turn);
     });
     turn.toolsHost.replaceChildren(det);
     turn.toolsDetails = det;
@@ -206,6 +207,8 @@ function syncTurnTools(view, turn) {
   const elapsed = isRunning ? Math.max(0, Date.now() - (turn.startedAt ?? Date.now())) : (turn.durationMs ?? 0);
   turn.toolsTextSlot.textContent = formatWorkBlockSummary(turn.tools, { running: isRunning, durationMs: elapsed });
   turn.toolsToggleHint.textContent = turn.toolsDetails.open ? '접기' : '펼치기';
+  // 과거 기록을 훑을 때 닫힌 도구의 출력·미리보기·버튼은 열어 볼 때 만든다.
+  if (restored && !turn.toolsDetails.open && workState === 'done') return;
 
   const seen = new Set();
   const hierarchy = resolveToolHierarchy(turn.tools);
@@ -385,6 +388,32 @@ function syncTurnTools(view, turn) {
   }
 }
 
+const dayLabel = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', year: 'numeric' });
+const timeLabel = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' });
+
+// 이전 답은 원문과 위치를 먼저 남긴다. 읽을 곳에 가까워지면 같은 자리에 도구와 서식을 채운다.
+function deferAnswer(view, turn, wrap) {
+  if (!view.historyObserver) {
+    view.historyRows = new Map();
+    view.historyObserver = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        const item = view.historyRows.get(target);
+        if (isIntersecting && item?.el === target) drawTurn(view, item);
+      }
+    }, { root: view.timeline, rootMargin: '1600px 0px' });
+  }
+  const user = document.createElement('div');
+  user.className = 'chat-user-text';
+  user.textContent = turn.userText;
+  const body = document.createElement('div');
+  body.className = 'chat-md-host';
+  body.textContent = turn.assistantText;
+  wrap.dataset.pending = 'true';
+  wrap.append(user, body);
+  view.historyRows.set(wrap, turn);
+  view.historyObserver.observe(wrap);
+}
+
 /**
  * 턴 여럿을 그린다. 끝을 보고 있었는지는 한 번만 읽고 스크롤도 한 번만 맞춘다.
  * 줄마다 읽으면 그때마다 대화 전체를 다시 배치해, 500턴을 여는 데 몇 분이 걸린다.
@@ -396,7 +425,11 @@ export function renderTurns(view, list, { forceScroll = false, fromStream = fals
     return Boolean(sel && !sel.isCollapsed && view.timeline.contains(sel.anchorNode));
   })();
   const stickToBottom = forceScroll || (!hasSelection && isNearBottom(view.timeline, 40));
-  for (const turn of list) drawTurn(view, turn);
+  const history = list === view.turns && list.length > 40 && typeof IntersectionObserver === 'function';
+  for (const [i, turn] of list.entries()) {
+    const defer = history && i < list.length - 12 && turn.status === 'done' && !turn.talk && !view.leadState;
+    drawTurn(view, turn, defer);
+  }
   if (stickToBottom) {
     view.timeline.scrollTop = view.timeline.scrollHeight;
     view.jumpBtn.hidden = true;
@@ -405,7 +438,7 @@ export function renderTurns(view, list, { forceScroll = false, fromStream = fals
   }
 }
 
-function drawTurn(view, turn) {
+function drawTurn(view, turn, defer = false) {
   if (turn.role === 'system') {
     view.emptyState.hidden = true;
     const row = renderSystemTurn(turn, { onShow: () => view.showReceiptNode(turn), onContract: () => view.showReceiptReport(turn) });
@@ -414,23 +447,35 @@ function drawTurn(view, turn) {
     turn.el = row;
     return;
   }
-  if (!turn.el) {
+  const pending = view.historyRows?.delete(turn.el);
+  if (pending) {
+    view.historyObserver.unobserve(turn.el);
+    delete turn.el.dataset.pending;
+    turn.el.replaceChildren();
+  }
+  if (!turn.el || pending) {
     view.emptyState.hidden = true;
     view.draft.hidden = true;
     // 대화 연결이 읽어 준 지난 글은 언제 것인지 모른다(0). 지금 시각을 지어내지 않는다.
     const undated = turn.startedAt === 0;
     const date = new Date(turn.startedAt || turn.at || Date.now());
-    const day = date.toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric'});
-    if (!undated && view.timeline.dataset.day !== day) {
+    const day = dayLabel.format(date);
+    if (!pending && !undated && view.timeline.dataset.day !== day) {
       const separator = document.createElement('div');
       separator.className = 'chat-day';
       separator.textContent = day;
       view.timeline.insertBefore(separator, view.tail);
       view.timeline.dataset.day = day;
     }
-    const wrap = document.createElement('article');
+    const wrap = turn.el ?? document.createElement('article');
     wrap.className = 'chat-turn';
     wrap.dataset.turnId = turn.id;
+    if (defer && !pending) {
+      view.timeline.insertBefore(wrap, view.tail);
+      turn.el = wrap;
+      deferAnswer(view, turn, wrap);
+      return;
+    }
 
     // U4-C: 아바타·말풍선 없는 폭 전체 사용자 입력 띠(#2a2a2a, radius 8, 왼쪽 ›, 오른쪽 시각 · 전달 상태)
     const userBand = document.createElement('div');
@@ -464,7 +509,7 @@ function drawTurn(view, turn) {
     const logo = window.hermitGlyphs?.agentTile(view.provider,{size:21,tile:false});
     if (logo) author.append(logo);
     const stamp = document.createElement('time');
-    stamp.textContent = date.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+    stamp.textContent = timeLabel.format(date);
     author.append(view.providerLabel, ...(undated ? [] : [stamp]));
     const toolsHost = document.createElement('div');
     toolsHost.className = 'chat-tools-host';
@@ -477,7 +522,7 @@ function drawTurn(view, turn) {
     asstMsg.append(author, toolsHost, mdHost, planHost, foot);
 
     wrap.append(userBand, asstMsg);
-    view.timeline.insertBefore(wrap, view.tail);
+    if (!pending) view.timeline.insertBefore(wrap, view.tail);
     turn.el = wrap;
     turn.userMeta = userMeta;
     turn.toolsHost = toolsHost;
@@ -490,22 +535,22 @@ function drawTurn(view, turn) {
   turn.el.dataset.status = turn.status;
   if (turn.userMeta) {
     const at = turn.startedAt ?? turn.at ?? Date.now();
-    const timeStr = new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = timeLabel.format(new Date(at));
     const deliv = turn.delivery || deliveryStatusLabel(turn);
     const metaText = at ? `${timeStr} · ${deliv}` : '';
     if (turn.userMeta.textContent !== metaText) turn.userMeta.textContent = metaText;
   }
 
   const talk = turn.talk ? view.drawTalk(turn) : null; // 대화 연결로 도는 턴은 talk-view.mjs가 그린다
-  if (!talk) drawAnswer(view, turn);
+  if (!talk) drawAnswer(view, turn, pending);
 
   if (view.leadState) view.syncPlanCard(turn);
   drawFoot(view, turn, talk);
 }
 
-function drawAnswer(view, turn) {
+function drawAnswer(view, turn, restored) {
   // 도구 호출 작업 블록 (펼침 상태 보존)
-  syncTurnTools(view, turn);
+  syncTurnTools(view, turn, restored);
 
   if (turn.assistantText) {
     turn.mdCache = renderMarkdownInto(turn.mdHost, turn.assistantText, turn.mdCache);

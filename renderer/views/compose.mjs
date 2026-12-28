@@ -1,3 +1,4 @@
+import { selectCheckProfile } from '../core/check-report.mjs';
 // 여러 단계로 시키기(설계 H-15): 어디서 열어도 같은 창 하나.
 // 무엇을 할지 먼저 적고, 방식 셋 가운데 고르고, 시작한다. 단계는 카드로 보이고 눌러야 편집기가 열린다.
 // 초안·프리셋·단계 편집·검사·시작은 orchestration.mjs의 composePart를 쓴다.
@@ -47,8 +48,8 @@ function notes() {
 }
 
 function stepCard(step, index) {
-  const profile = composePart.profilesFor(draft.cwd).find(item => item.name === step.profileName) ?? composePart.profilesFor(draft.cwd)[0];
-  const sub = step.kind === 'verify' ? profile?.command ?? '실행 프로필이 없어 건너뜀'
+  const profile = selectCheckProfile(composePart.profilesFor(draft.cwd), step.profileName);
+  const sub = step.kind === 'verify' ? profile?.command ?? '실행 프로필 선택 필요'
     : step.kind === 'parallel' ? (step.providers ?? []).map(composePart.agentLabel).join('와 ') + ', 각자 worktree'
       : [composePart.agentLabel(step.provider), composePart.modelName(step)].filter((text, at, all) => text && all.indexOf(text) === at).join(', ');
   const marks = step.kind === 'verify' ? [icon('list-checks')] : (step.kind === 'parallel' ? step.providers ?? [] : [step.provider]).map(id => window.hermitSidePanel.mark(id, { size: 16 }));
@@ -71,7 +72,26 @@ function editor() {
   const index = draft.steps.indexOf(selected);
   if (index < 0) return null;
   composePart.expandedSteps.add(selected);
-  return el('ol', { class: 'cp-editor' }, composePart.stepEditor(selected, index, () => render()));
+  const step = selected;
+  const editorRow = composePart.stepEditor(step, index, () => render());
+  const scope = el('input', { type: 'text', maxlength: '300', placeholder: '예시 · renderer/views 안에서만 수정', 'aria-label': '쓰기 범위 지침' });
+  scope.value = step.writeHint || '';
+  scope.oninput = () => { step.writeHint = scope.value; };
+  const blocked = step.kind === 'verify' && !selectCheckProfile(composePart.profilesFor(draft.cwd), step.profileName);
+  if (blocked) {
+    editorRow.append(el('p', { id: 'cp-no-profile', role: 'status' }, '실행 프로필을 선택하거나 이 검증 단계를 빼세요.', el('button', { class: 'nx-btn', onclick: () => showRunProfiles(draft.cwd) }, '프로필 설정…')));
+    editorRow.querySelector('select')?.setAttribute('aria-describedby', 'cp-no-profile');
+  }
+  editorRow.append(el('details', { class: 'cp-step-options' },
+    el('summary', {}, '진행 조건과 ' + (step.kind === 'verify' ? '재시도' : '쓰기 범위')),
+    el('p', {}, index ? '선행 단계 · ' + draft.steps[index - 1].title + ' / 승인 체크를 끄면 자동 진행' : '첫 단계 · 시작하면 바로 실행'),
+    step.kind === 'verify'
+      ? choice('검사 실패 시 재시도 상한', [['', '전체 설정 따름'], ['0', '재시도 안 함'], ['1', '최대 1번'], ['2', '최대 2번'], ['3', '최대 3번']], String(step.retryLimit ?? ''), value => {
+        if (value === '') delete step.retryLimit;
+        else step.retryLimit = Number(value);
+      })
+      : el('label', { class: 'cp-field' }, '쓰기 범위 지침 · 에이전트에 전달하며 권한을 제한하지 않습니다.', scope)));
+  return el('ol', { class: 'cp-editor' }, editorRow);
 }
 function choice(name, options, value, onchange) {
   const node = el('select', { 'aria-label': name });
@@ -89,7 +109,7 @@ function check(name, key) {
 function detailBox() {
   return el('div', { class: 'cp-details' },
     choice('저장된 순서', presets().map(preset => [preset.id, preset.name + (preset.builtin ? '' : ' (내 프리셋)')]), draft.presetId, id => { composePart.loadPreset(id); selected = null; render(); }),
-    choice('검증이 실패하면', [['0', '멈춤'], ['1', '1번 되돌려 다시'], ['2', '2번까지'], ['3', '3번까지']], String(draft.maxRetries), value => { draft.maxRetries = Number(value); }),
+    choice('전체 재시도 상한', [['0', '멈춤'], ['1', '1번 되돌려 다시'], ['2', '2번까지'], ['3', '3번까지']], String(draft.maxRetries), value => { draft.maxRetries = Number(value); }),
     check('승인 없는 단계는 5초 뒤 저절로 시작', 'autoAdvance'), check('한도가 떨어지거나 실패하면 다른 에이전트로', 'allowFallback'),
     el('div', { class: 'cp-share' }, el('button', { class: 'nx-btn', onclick: () => window.hermitPresetShare?.importBundle().then(() => render()).catch(report) }, '순서 가져오기…'),
       el('button', { class: 'nx-btn', onclick: () => window.hermitPresetShare?.exportBundle().catch(report) }, '순서 내보내기…')));
@@ -115,11 +135,47 @@ function render(focus = null) {
   goal.value = draft.goal;
   goal.oninput = () => { draft.goal = goal.value; };
   const mode = modeOf();
-  const feedback = el('p', { class: 'cp-feedback', role: 'alert' });
+  const feedback = el('p', { class: 'cp-feedback', role: 'alert', id: 'cp-error' });
+  const invalid = (input, text) => {
+    feedback.textContent = text;
+    input?.setAttribute('aria-invalid', 'true');
+    input?.setAttribute('aria-describedby', 'cp-error');
+    input?.focus();
+    input?.addEventListener('input', () => {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+      feedback.textContent = '';
+    }, { once: true });
+  };
   const start = el('button', { class: 'nx-btn primary cp-start' }, lead ? '리드 열기' : '시작');
+  const scope = [draft.cwd, lead ? '리드' : draft.steps.map(step => step.title || step.kind).join(' → '),
+    !lead && draft.autoAdvance ? '승인 없는 단계 자동 진행' : ''].filter(Boolean).join(' · ');
+  start.title = scope;
+  start.setAttribute('aria-description', scope);
   start.onclick = async () => {
-    if (!draft.goal.trim()) { feedback.textContent = '무엇을 할지 적으세요.'; goal.focus(); return; }
-    if (!draft.cwd) { feedback.textContent = '작업 폴더를 고르세요.'; return; }
+    if (!draft.goal.trim()) return invalid(goal, '무엇을 할지 적으세요.');
+    if (!draft.cwd) return invalid(root.querySelector('.cp-path') || root.querySelector('.cp-folder'), '작업 폴더를 고르세요.');
+    if (!lead && !draft.steps.length) {
+      feedback.textContent = '실행할 단계를 한 개 이상 추가하세요.';
+      root.querySelector('.cp-add')?.focus();
+      return;
+    }
+    const blocked = !lead && draft.steps.find(step => step.kind === 'verify' && !selectCheckProfile(composePart.profilesFor(draft.cwd), step.profileName));
+    if (blocked) {
+      selected = blocked;
+      render();
+      (root.querySelector('.orch-step-who select') || root.querySelector('#cp-no-profile button'))?.focus();
+      return;
+    }
+    const missing = !lead && draft.steps.find(step => !step.title?.trim());
+    if (missing) {
+      selected = missing;
+      render();
+      const field = root.querySelector('.orch-step-title');
+      if (field) { field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', 'cp-error'); field.focus(); }
+      root.querySelector('#cp-error').textContent = '단계 이름을 입력하세요.';
+      return;
+    }
     start.disabled = true;
     try {
       if (lead) window.hermitAgentChat.openLead({ cwd: draft.cwd, area, initialPrompt: draft.goal });

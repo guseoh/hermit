@@ -125,6 +125,7 @@
 }
 /* 화면 밖의 줄은 배치도 그리기도 건너뛴다(긴 대화). 끝의 몇 줄은 늘 그려, 맨 끝으로 갈 때 어림한 높이 때문에 자리가 어긋나지 않게 한다. */
 .chat-turn { flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 420px; }
+.chat-turn[data-pending] { height: 420px; overflow: clip; }
 .chat-turn:nth-last-child(-n+12) { content-visibility: visible; }
 .chat-turn:has(.chat-code-block) { max-width: none; }
 .chat-turn:has(.chat-code-block) :is(.chat-user-band,.chat-md-para,.chat-md-list,.chat-md-quote,.chat-md-heading) { max-width: 840px; }
@@ -134,11 +135,11 @@
 @container chat-input (min-width: 600px) {
   .chat-plan-steps { display: inline; margin-left: 16px; white-space: pre; color: var(--foreground); }
 }
-.chat-permission-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
+.chat-permission-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 0 2px 8px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
 .chat-permission-note[hidden] { display: none; }
-.chat-permission-acts { display: inline-flex; gap: 4px; white-space: nowrap; }
-.chat-permission-note button { min-height: 22px; padding: 0 8px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font-size: var(--text-2xs); }
-.chat-permission-note .chat-permission-keep { border-color: transparent; color: var(--ink-secondary); }
+.chat-permission-acts { display: inline-flex; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
+.chat-permission-note button { min-height: 26px; padding: 0 8px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font-size: var(--text-2xs); }
+.chat-permission-note .chat-permission-keep { background: var(--surface-card); }
 .chat-permission-note button:hover { background: var(--surface-hover); }
 .chat-permission-note button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
 .chat-plan-checklist {
@@ -430,7 +431,9 @@
 /* ── U4-C: 공통 세션 팝오버 (폭 290px) ──────────────────────────────── */
 .session-popover {
   position: fixed;
-  width: 290px;
+  width: min(290px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   z-index: 60;
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
@@ -707,18 +710,19 @@
 
 /* v2 C1: 2×2 시작 카드 글자와 최근 대화 목록(빈 화면). */
 .chat-starters .chat-starter-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
-.chat-starters .chat-starter-text strong { font-size:var(--text-sm); font-weight:550; color:var(--foreground); margin:0; }
+.chat-starters .chat-starter-text strong { font-size:var(--text-sm); font-weight:600; color:var(--foreground); margin:0; }
 .chat-starters .chat-starter-sub { font-size:var(--text-2xs); color:var(--muted-foreground); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.chat-starters button > svg { flex:none; width:16px; height:16px; color:var(--muted-foreground); }
+.chat-starters .chat-starter-icon { display:grid; place-items:center; flex:0 0 28px; height:28px; border-radius:var(--radius-sm); background:var(--surface-canvas); color:var(--ink-secondary); }
+.chat-starters button:is(:hover,:focus-visible) .chat-starter-icon { color:var(--ink-primary); }
 .chat-empty .chat-recent { width:100%; margin-top:20px; text-align:left; }
 .chat-empty .chat-recent[hidden] { display:none; }
 .chat-recent-head { display:flex; align-items:center; justify-content:space-between; padding:0 4px 6px; font-size:var(--text-2xs); font-weight:600; letter-spacing:.05em; color:var(--muted-foreground); }
-.chat-recent-head .chat-recent-all { min-height:22px; height:22px; padding:0 8px; font-size:var(--text-2xs); }
+.chat-recent-head .chat-recent-all { min-height:26px; height:26px; padding:0 8px; font-size:var(--text-2xs); }
 .chat-recent-list { display:flex; flex-direction:column; border-top:1px solid var(--border); }
 .chat-recent-row { display:flex; align-items:center; gap:12px; min-height:32px; width:100%; padding:0 6px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; box-shadow:none; justify-content:flex-start; text-align:left; }
 .chat-recent-row:hover { background:var(--accent); }
 .chat-recent-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-sm); color:var(--foreground); }
-.chat-recent-meta { flex:none; font-size:var(--text-2xs); color:var(--muted-foreground); }
+.chat-recent-meta { flex:0 1 auto; min-width:0; max-width:48%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--text-2xs); color:var(--muted-foreground); }
 
 /* ── 채팅 화면의 모양 ── 위쪽 규칙을 덮는다. */
 .composer-bar .cmp-model-level { color:var(--agent-working); font-size:var(--text-xs); }
@@ -733,9 +737,15 @@
 .chat-empty .chat-start-brand + strong { font-size:var(--text-xl); font-weight:600; letter-spacing:-.6px; margin-bottom:4px; }
 .chat-empty p { margin:0; font-size:var(--text-xs); }
 .chat-empty .chat-starters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; margin:24px auto 0; gap:8px; }
-.chat-empty .chat-starters button { display:flex; align-items:center; gap:12px; min-height:56px; width:100%; padding:10px 14px; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-md); font-size:var(--text-sm); font-weight:450; text-align:left; justify-content:flex-start; }
+.chat-empty .chat-starters button { display:flex; align-items:center; gap:10px; min-height:56px; width:100%; padding:10px 12px; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-md); font-size:var(--text-sm); font-weight:450; text-align:left; justify-content:flex-start; }
 .chat-empty .chat-starters button:hover { background:var(--secondary); border-color:var(--border-strong); }
-@container chat-empty (max-width: 380px) { .chat-empty .chat-starters { grid-template-columns:minmax(0,1fr); } }
+.chat-empty .chat-more, .chat-composer .composer-compact { display:none; }
+.agent-chat-tab:has(.composer-textarea:not(:placeholder-shown)) .chat-empty :is(.chat-starters,.chat-more,.chat-recent) { display:none; }
+@container chat-empty (max-width: 460px) {
+  .chat-empty .chat-starters { grid-template-columns:minmax(0,1fr); }
+  .chat-empty .chat-starters:not([data-expanded]) .chat-starter-card:nth-child(n+3) { display:none; }
+  .chat-empty .chat-more { display:inline-flex; min-height:28px; margin-top:4px; }
+}
 .chat-turn .chat-user-band { align-self:flex-end; width:fit-content; max-width:78%; padding:12px 16px; font-size:var(--text-base); line-height:1.7; overflow-wrap:anywhere; background:color-mix(in srgb,var(--foreground) 8%,var(--canvas)); }
 .chat-turn .chat-md-para { font-size:var(--text-base); line-height:1.8; }
 .agent-chat-tab .chat-composer { background:var(--canvas); border:none; padding:8px clamp(12px,4%,36px) 10px; }
@@ -756,6 +766,13 @@
 .chat-composer .composer-sel-chip { border:0; background:transparent; font-size:var(--text-xs); max-width:100%; }
 .chat-composer .composer-sel-chip:hover { background:var(--accent); }
 .chat-composer .composer-send-btn { width:32px; height:32px; border-radius:50%; }
+@container chat-input (max-width:399px) {
+  .chat-composer .composer-compact {
+    display:block; grid-column:1/-1; order:4; position:relative;
+    min-width:0; min-height:28px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .chat-composer .composer-compact[aria-expanded=false] + .composer-run-group { display:none; }
+}
 @container chat-input (max-width:490px) {
   .chat-composer .composer-run-group { order:5; grid-column:1/-1; padding:0 8px; }
   .chat-composer .composer-loc-group { order:6; }

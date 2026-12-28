@@ -43,7 +43,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     );
   }
 
+  let missionTimer;
   function syncButtons() {
+    clearInterval(missionTimer);
+    if (current === 'mission') missionTimer = setInterval(() => { if (!document.hidden) renderMissionBar(); }, 2000);
     document.documentElement.dataset.layoutMode = current;
     renderMissionBar();
   }
@@ -60,7 +63,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.hermitControl?.open({ view: 'flow' });
     } else if (current === 'mission') {
       if (typeof allWorkAreaTabs === 'function' && allWorkAreaTabs().length >= 2 && leaves().length < 2) {
-        applyLayoutPreset?.('grid');
+        if (applyLayoutPreset?.('grid')) window.toast?.('미션에 맞춰 칸을 나눴습니다. 분할과 배치 메뉴에서 이전 배치로 돌아갈 수 있습니다.', { kind: 'info', timeout: 5500 });
       }
       renderMissionBar();
     } else if (current === 'review') {
@@ -107,7 +110,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return mode;
   }
 
-  setInterval(() => { if (!document.hidden && current === 'mission') renderMissionBar(); }, 2000);
   syncButtons();
 
   window.hermitLayoutModes = { storageKey, modes, modeLabels, get: () => current, set: setMode, cycle, stepDeck, renderMissionBar };

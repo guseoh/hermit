@@ -14,7 +14,7 @@
   text-align: center;
 }
 .hermit-tui:not([data-welcome="banner"]) .tui-banner,
-.hermit-tui:not([data-welcome="cards"]) .chat-empty :is(.chat-start-brand,.chat-starters,.chat-recent),
+.hermit-tui:not([data-welcome="cards"]) .chat-empty :is(.chat-start-brand,.chat-starters,.chat-more,.chat-recent),
 .hermit-tui .composer-active-wave,
 .hermit-tui .chat-progress-label::before,
 .hermit-tui[data-provider="agy"] .run-model { display: none; }
@@ -28,7 +28,11 @@
   color:var(--muted-foreground);
   flex-wrap:wrap;
 }
-.hermit-tui .tui-toolbar button { margin-left:auto; font-size:inherit; min-height:24px; }
+.hermit-tui:has(.talk-ask-cmd) .tui-provider,
+.hermit-tui:has(.chat-empty:not([hidden])) .tui-toolbar:has(.tui-loader[hidden]) { display:none; }
+.menu-choice-mark { display: inline-flex; width: 14px; margin-right: 4px; }
+.menu-choice-mark svg { width: 14px; height: 14px; }
+.pane-display.nx-btn { flex: none; min-height: 26px; height: 26px; }
 .hermit-tui .chat-timeline .chat-turn { gap:14px; }
 .hermit-tui .chat-turn .chat-author { color:var(--tui-ink); margin:0 0 6px; }
 .hermit-tui .chat-turn .chat-assistant-body { padding: 0; }

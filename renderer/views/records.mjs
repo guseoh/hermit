@@ -103,7 +103,10 @@ function createView(area) {
     if (item.kind === 'task') return chooseTask(item.ref);
     if (item.kind === 'request' && livePane(item.ref)) return selectTab(livePane(item.ref).tab, true);
     if (item.chat) return window.hermitAgentChat.open({ conversationId: item.ref.id, provider: item.ref.provider, cwd: item.ref.cwd, name: item.ref.title, tui: item.ref.tui });
-    if (item.kind === 'notice' && item.ref.target) return window.hermitNotices.openTarget(item.ref.target);
+    if (item.kind === 'notice' && item.ref.target) {
+      if (closedTasks.has(item.ref.target.taskId)) return show(item);
+      return window.hermitNotices.openTarget(item.ref.target);
+    }
     return undefined;
   }
   function show(item) {
@@ -117,6 +120,7 @@ function createView(area) {
     if (item.kind === 'notice' && !item.ref.read) { item.ref.read = true; item.note = ''; }
     return undefined;
   }
+  const original = (title, text) => el('details', { class: 'rc-part' }, el('summary', {}, title + ' 원문'), el('p', { class: 'rc-say' }, text));
   const part = (title, ...nodes) => el('section', { class: 'rc-part' }, el('h3', {}, title), ...nodes);
   const task = item => tasks.find(entry => entry.id === item.taskId) ?? null;
   function detailNodes(item) {
@@ -125,7 +129,7 @@ function createView(area) {
       acts.push(lineBtn('다시 열기', () => chooseTask(ref), true), lineBtn('이어받기…', () => openHandoff(ref)));
       const more = iconBtn('more', '더 보기', () => { const rect = more.getBoundingClientRect(); showContextMenu(taskMenu(ref), rect.right - 200, rect.bottom + 2, ref.name); });
       acts.push(more);
-      if (ref.prompt) body.push(part('첫 요청', el('p', { class: 'rc-say' }, ref.prompt)));
+      if (ref.prompt) body.push(original('첫 요청', ref.prompt));
       if (ref.worktree?.branch) body.push(part('브랜치', el('p', {}, ref.worktree.branch)));
       const related = state.rows.filter(row => row.taskId === ref.id && ['request', 'change'].includes(row.kind)).slice(0, 12);
       if (related.length) body.push(part('이 작업에서 한 일', ...related.map(row => { const node = button(row.title, () => show(row)); node.className = 'rc-link'; node.append(el('time', {}, clock(row.at))); return node; })));
@@ -134,9 +138,9 @@ function createView(area) {
       if (pane) acts.push(lineBtn('터미널로 가기', () => primary(item), true));
       else if (task(item)) acts.push(lineBtn('작업 열기', () => chooseTask(task(item)), true));
       if (item.talk) acts.push(lineBtn('대화 전체 보기', () => show({ key: 'talk:' + item.talk.provider + item.talk.id, kind: 'talk', ref: item.talk })));
-      if (ref.prompt?.text) body.push(part('요청', el('p', { class: 'rc-say' }, ref.prompt.text)));
+      if (ref.prompt?.text) body.push(original('요청', ref.prompt.text));
       else body.push(el('p', { class: 'rc-muted' }, '이 요청의 글은 기록에 없습니다. 터미널이나 대화에서 볼 수 있습니다.'));
-      if (ref.reply?.text) body.push(part('마지막 답', el('p', { class: 'rc-say' }, ref.reply.text)));
+      if (ref.reply?.text) body.push(original('마지막 답', ref.reply.text));
       if (ref.files?.length) body.push(part(`바뀐 파일 ${ref.files.length}개`, el('ul', { class: 'rc-files' }, ref.files.map(file => el('li', {}, typeof file === 'string' ? file : file.path ?? file.name ?? '')))));
       if (ref.turns?.length) body.push(part('오간 횟수', el('p', {}, `요청 ${ref.turnCount ?? ref.turns.length}번, 시작 ${clock(ref.startedAt)}` + (ref.endedAt ? `, 끝 ${clock(ref.endedAt)}` : ''))));
     } else if (item.chat) {
@@ -161,10 +165,18 @@ function createView(area) {
       if (ref.files?.length) body.push(part(`바뀐 파일 ${ref.files.length}개`, el('ul', { class: 'rc-files' }, ref.files.map(file => el('li', {}, file)))));
       if (ref.diff) body.push(part('변경 내용', el('pre', { class: 'rc-diff' }, ref.diff.split('\n').slice(0, 2000).map(line => el('span', { data: { sign: /^\+(?!\+\+)/.test(line) ? 'add' : /^-(?!--)/.test(line) ? 'del' : '' } }, line + '\n')))));
     } else if (item.kind === 'notice') {
-      const run = action => () => Promise.resolve().then(action.run).catch(window.report);
-      const list2 = [ref.action, ...(ref.actions ?? []).filter(action => action.run !== ref.action?.run)].filter(Boolean);
-      if (ref.target && !list2.some(action => action.id === 'open' || ['이동', '작업 열기'].includes(action.label))) acts.push(lineBtn('이동', () => primary(item), true));
-      for (const action of list2) acts.push(lineBtn(action.label, run(action)));
+      if (ref.count > 1) body.push(el('p', { class: 'rc-muted' },
+        `${ref.count}회 · 처음 ${clock(ref.firstAt)} · 최근 ${clock(ref.at)}`));
+      if (ref.target?.taskId && closedTasks.has(ref.target.taskId)) {
+        const record = state.rows.find(row => row.kind === 'task' && row.ref.id === ref.target.taskId);
+        body.push(el('p', { class: 'rc-muted' }, record ? '닫힌 작업의 알림입니다.' : '닫힌 작업의 기록이 없습니다.'));
+        if (record) acts.push(lineBtn('작업 기록 보기', () => show(record)));
+      } else {
+        const run = action => () => Promise.resolve().then(action.run).catch(window.report);
+        const list2 = [ref.action, ...(ref.actions ?? []).filter(action => action.run !== ref.action?.run)].filter(Boolean);
+        if (ref.target && !list2.some(action => action.id === 'open' || ['이동', '작업 열기'].includes(action.label))) acts.push(lineBtn('이동', () => primary(item), true));
+        for (const action of list2) acts.push(lineBtn(action.label, run(action)));
+      }
       if (!ref.resolved) acts.push(lineBtn('해결', () => { ref.resolved = true; rebuild({ keep: true }); show(state.rows.find(row => row.key === item.key) ?? item); }));
     }
     return [el('div', { class: 'rc-head' }, el('h2', {}, item.title), el('p', {}, [recordWhere(item), clock(item.at), ref.resolved ? '해결됨' : ''].filter(Boolean).join(' · ')), acts.length ? el('div', { class: 'rc-acts' }, ...acts) : null), ...body];

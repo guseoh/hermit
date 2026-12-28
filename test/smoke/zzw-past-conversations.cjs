@@ -71,6 +71,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, sleep, fixtures, fs, pa
     await waitFor(() => evaluate(inView(`document.querySelector('.transcript-item[data-index="1200"]')`)), 'find reveals');
     assert.equal(await evaluate(`document.querySelector('.transcripts-find small').textContent`), '1/1');
     assert.equal(await evaluate(`CSS.highlights.get('transcript-find-current').size`), 1);
+    assert.ok(await evaluate("document.querySelector('.transcript-head .icon-button').offsetHeight >= 24"));
     if (shot) await shot('past-conversation-find');
     // 접힌 도구 안의 글도 찾고 펼친다.
     await type('.transcripts-find input', '출력 77');

@@ -19,8 +19,8 @@ export function permissionNote({ provider, get, onPick }) {
   const text = el('span');
   const node = el('div', { class: 'chat-permission-note', role: 'note', hidden: true }, text,
     el('span', { class: 'chat-permission-acts' },
-      el('button', { class: 'chat-permission-edit', onclick: () => { onPick('acceptEdits'); rememberPermission(provider, 'acceptEdits'); } }, '편집 허용으로 바꾸기'),
-      el('button', { class: 'chat-permission-keep', onclick: () => rememberPermission(provider, get()) }, '이대로 두기')));
+      el('button', { class: 'chat-permission-edit', onclick: () => { onPick('acceptEdits'); rememberPermission(provider, 'acceptEdits'); } }, '편집 허용'),
+      el('button', { class: 'chat-permission-keep', onclick: () => rememberPermission(provider, get()) }, '현재 권한 유지')));
   let closed = false;
   function sync() {
     if (closed) return;

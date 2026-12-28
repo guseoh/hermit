@@ -156,7 +156,7 @@ export function toggleChatHeader(tab) {
 export function switchTarget(area) {
   const tab = area?.current;
   if (!tab || !['codex', 'claude'].includes(tabEffectiveLauncher(tab))) return null;
-  if (tab.isAgentChat) return { icon: 'square-terminal', title: '터미널로 보기' };
+  if (tab.isAgentChat) return { icon: 'square-terminal', title: 'CLI 터미널에서 이어가기…' };
   return tab.activePane ? { icon: 'message-square', title: chatChoice(tab).title } : null;
 }
 export function switchView(area) {

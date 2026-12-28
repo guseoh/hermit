@@ -35,11 +35,15 @@ export function modelFields({ onChange = () => {} } = {}) {
   // 고른 값을 목록에 맞춘다. 바꾼 것이 있으면 까닭을 적는다.
   function fit() {
     const checked = checkTarget({ provider, model: value.model, effort: value.effort, catalog });
-    changed = checked.note;
-    value = { ...value, model: checked.model, effort: checked.effort };
+    const invalidModel = value.model && checked.model !== value.model;
+    const invalidEffort = value.effort && checked.effort !== value.effort;
+    changed = invalidModel ? '선택한 모델이 목록에 없습니다. 모델이나 CLI 기본값을 직접 선택하세요.'
+      : invalidEffort ? '이 모델이 지원하는 추론 수준을 직접 선택하세요.' : '';
+    model.setCustomValidity(invalidModel ? changed : '');
+    effort.setCustomValidity(invalidEffort ? changed : '');
   }
   model.onchange = () => { value = { ...value, model: model.value || null, from: 'user' }; fit(); renderEfforts(); renderNote(); onChange(); };
-  effort.onchange = () => { value = { ...value, effort: effort.value || null, from: 'user' }; changed = ''; renderNote(); onChange(); };
+  effort.onchange = () => { value = { ...value, effort: effort.value || null, from: 'user' }; fit(); renderNote(); onChange(); };
   model.onfocus = () => load();
 
   async function load() {
@@ -66,12 +70,18 @@ export function modelFields({ onChange = () => {} } = {}) {
     get provider() { return provider; },
     value: () => ({ provider, ...value }),
     focus: () => model.focus(),
+    valid: () => {
+      if (status && !catalog) { model.focus(); return false; }
+      return model.reportValidity() && effort.reportValidity();
+    },
     // from: 'last'면 지난번 값이다. 사용자가 바꾸면 'user'가 된다.
     set(nextProvider, next = {}, { from = 'user', hint: text = '' } = {}) {
       ticket++;
       provider = nextProvider ?? null;
       catalog = null;
       status = changed = '';
+      model.setCustomValidity('');
+      effort.setCustomValidity('');
       hint = text;
       value = { model: next.model ?? null, effort: next.effort ?? null, from };
       renderModels();

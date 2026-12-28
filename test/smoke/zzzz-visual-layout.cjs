@@ -84,6 +84,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, shot, assert, fixtu
       await evaluate('(()=>{const t=noteTabs.get("fixture-note");if(t?.workArea&&workAreaTabList().length===1){const area=t.workArea;removeWorkAreaTab(t);noteTabs.delete(t.id);renderWorkArea(area);}})()');
       return evaluate('workAreaTabList().length === 0');
     }, 'all tabs closed');
+    await waitFor(() => evaluate('!!document.querySelector(".welcome-environment")'), '시스템 요약');
+    await evaluate('document.querySelector(".welcome-environment").open = true; 0');
     await waitFor(() => evaluate('!!document.querySelector(".welcome-tui") && !/확인 중/.test(document.querySelector(".welcome-cli-line").textContent)'), 'welcome screen', 60000);
     // 프로젝트 수는 왼쪽 목록에 있는 프로젝트를 센다(예전에는 늘 0이었다).
     const counted = await evaluate(`(() => {

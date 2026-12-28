@@ -45,6 +45,13 @@ function setPanelIconSvg(element, name) {
 window.setPanelIconSvg = setPanelIconSvg;
 function setPanelIcon(element, name) {
   if (!element || !name) return;
+  if (element.tagName === 'BUTTON') {
+    const label = element.getAttribute('aria-label') || element.title || element.textContent.trim();
+    if (label) {
+      if (!element.title) element.title = label;
+      if (!element.hasAttribute('aria-label')) element.setAttribute('aria-label', label);
+    }
+  }
   if (window.hermitIconPack) window.hermitIconPack.applyPackToElement(element, name, setPanelIconSvg);
   else setPanelIconSvg(element, name);
 }
@@ -110,6 +117,7 @@ function setWorkspaceRatio(split, ratio) {
 }
 
 function syncCornerPanelFlags() {
+  window.hermitBroadcast?.validate();
   const all = leaves();
   for (const leaf of all) {
     delete leaf.dataset.cornerTopLeft;
@@ -390,11 +398,11 @@ function syncTabOverflow(strip) {
   if (max <= 1 && strip.scrollLeft > 0) strip.scrollLeft = 0;
   const start = max > 1 && strip.scrollLeft > 1;
   const end = max > 1 && strip.scrollLeft < max - 1;
+  const count = strip.workArea?.hidden;
+  const more = count && max > 1 ? hiddenWorkTabs(strip).length : 0;
   if ((strip.dataset.overflowStart === 'true') !== start) strip.dataset.overflowStart = String(start);
   if ((strip.dataset.overflowEnd === 'true') !== end) strip.dataset.overflowEnd = String(end);
-  const count = strip.workArea?.hidden;
   if (!count) return;
-  const more = max > 1 ? hiddenWorkTabs(strip).length : 0;
   if (count.hidden !== !more) count.hidden = !more;
   const text = '+' + more;
   if (more && count.textContent !== text) { count.textContent = text; count.title = `가려진 탭 ${more}개`; count.setAttribute('aria-label', count.title); }
@@ -432,9 +440,17 @@ function tabLabel(tab) {
   if (tab.customName) return tab.customName;
   if (tab.task?.name) return !tab.task.named && tab.activePane && isAgentLauncher(tab.task.provider) && typeof paneItem === 'function'
     ? window.hermitSidePanel?.title(paneItem(tab.activePane)) || tab.task.name : tab.task.name;
-  if (!tab.activePane || tab.profileId) return tab.name;
+  if (!tab.activePane) return tab.name;
   const launcher = tabEffectiveLauncher(tab);
   if (!launcher || launcher === 'custom') return tab.name;
+  // 셸의 중복 번호는 현재 탭 순서와 무관하게 왼쪽 목록에서 한 번만 정한다.
+  if (launcher === 'shell') {
+    const shared = window.hermitSidePanel?.paneTitle?.(tab.activePane.id);
+    if (shared) return shared;
+    const item = typeof paneItem === 'function' && paneItem(tab.activePane);
+    if (item) return window.hermitSidePanel?.title(item) ?? tab.name;
+  }
+  if (tab.profileId) return tab.name;
   // 직접 정한 이름이 없는 에이전트 탭은 왼쪽 목록과 같은 이름(요청 첫 줄)으로 부른다(U03).
   if (isAgentLauncher(launcher) && typeof paneItem === 'function') {
     const item = paneItem(tab.activePane);
@@ -547,6 +563,7 @@ function refreshTabGlyphs() {
     const displayState = element.workspaceTab && state ? tabDisplayState(element.workspaceTab, state) : state;
     if (glyph && state && (glyph.dataset.state !== state || glyph.dataset.displayState !== displayState)) {
       glyph.replaceWith(stateGlyph(state, displayState));
+      element.toggleAttribute('data-waiting', state === 'waiting');
     }
     const select = element.querySelector('.work-tab-select');
     if (select && element.workspaceTab) {
@@ -655,6 +672,7 @@ function tabElement(item, area) {
     select.append(mode);
   }
   select.append(label, stateGlyph(st, tabDisplayState(item, st)));
+  tab.toggleAttribute('data-waiting', st === 'waiting');
   if (item.task) {
     tab.dataset.taskId = item.task.id;
     if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
@@ -981,9 +999,24 @@ function contextMenuNodes(entries) {
     const item = button(text, () => { contextMenu.hidePopover(); return action(); });
     const keys = disabled?.hint ?? (disabled?.key ? window.hermitKeybindings?.keysFor(disabled.key) : '');
     if (keys) { const hint = document.createElement('kbd'); hint.textContent = keys; item.append(hint); }
-    item.setAttribute('role', 'menuitem');
+    if (typeof disabled?.checked === 'boolean') {
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(disabled.checked));
+      const mark = document.createElement('span');
+      mark.className = 'menu-choice-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      if (disabled.checked) setPanelIcon(mark, 'check');
+      item.prepend(mark);
+    } else item.setAttribute('role', 'menuitem');
     // 세 번째 칸은 참/거짓 또는 { disabled }(에이전트 동작 표 메뉴). 객체를 그대로 참으로 읽으면 모든 항목이 꺼진다.
     item.disabled = disabled && typeof disabled === 'object' ? !!disabled.disabled : !!disabled;
+    if (item.disabled && disabled?.reason) {
+      item.title = disabled.reason;
+      item.setAttribute('aria-description', disabled.reason);
+      const reason = document.createElement('small');
+      reason.textContent = disabled.reason;
+      item.append(reason);
+    }
     nodes.push(item);
   }
   while (nodes.at(-1)?.tagName === 'HR') nodes.pop();
@@ -1123,6 +1156,30 @@ function restoreLayoutSnapshot(snapshot = lastLayoutSnapshot) {
   onWorkspaceLayoutChanged?.();
   return true;
 }
+// 탭을 새로 열지 않고 배치한다. 매칭되지 않은 탭은 활성 칸에 모은다.
+window.arrangeOpenTabs = tree => {
+  const before = captureLayout(), slots = leaves();
+  let index = 0, focus = null;
+  const build = node => {
+    if (!node) return null;
+    if (node.tab) {
+      const panel = slots[index++] ?? document.createElement('section');
+      workArea(panel);
+      if (!focus || node.focused) focus = panel;
+      return { panel, tabs: [node.tab], current: node.tab };
+    }
+    const first = build(node.first), last = build(node.last);
+    if (!first || !last) return first ?? last;
+    return { first, last, axis: node.axis, ratio: node.ratio, resized: node.resized ? 'true' : null };
+  };
+  const root = build(tree);
+  if (!root || !before || !restoreLayoutSnapshot({ root, focused: focus })) return false;
+  before.undoId = Symbol();
+  lastLayoutSnapshot = before;
+  return true;
+};
+window.layoutUndoId = () => lastLayoutSnapshot?.undoId;
+window.canUndoLayout = () => Boolean(lastLayoutSnapshot);
 window.undoLayout = () => {
   if (!lastLayoutSnapshot) { toast('되돌릴 배치가 없습니다.', { kind: 'info', timeout: 2500 }); return false; }
   return restoreLayoutSnapshot(lastLayoutSnapshot);

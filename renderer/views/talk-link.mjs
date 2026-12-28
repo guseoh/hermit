@@ -217,6 +217,7 @@ export function createTalk(chat, hooks) {
     get state() { return sync.state; }, now, start, send, steer, canSteer, answer, abort, disconnect, release, close,
     /** 이 대화를 복사해 갈라 나눌 수 있는가. 아직 붙지 않아 모르면 아니다. */
     canFork: () => capabilities?.fork === true,
+    steerSupport: () => place?.cwd === chat.workCwd && typeof capabilities?.steer === 'boolean' ? capabilities.steer : null,
     canQueue: () => sending || isRunning(sync.state),
     /** 붙는 중이라 아직 CLI가 요청을 받지 않았다. */
     starting: () => sending,

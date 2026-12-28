@@ -338,3 +338,11 @@ test('F-19: CLI가 끝나거나 터미널이 닫히면 대체 에이전트로 �
   assert.match(agentGoneMessage({ reason: 'exited', exitCode: 3 }), /오류로 끝났습니다\(종료 코드 3\)/);
   assert.match(agentGoneMessage({ reason: 'missing' }), /강제로/);
 });
+
+test('선택한 단계의 쓰기 지침과 검증 재시도 상한을 보존한다', async () => {
+  const { normalizeStep, buildPipelineStepPrompt } = await load('orchestrator.mjs');
+  const step = normalizeStep({ title: '구현', writeHint: 'src/ui만' });
+  assert.match(buildPipelineStepPrompt({ steps: [step], goal: '수정' }, 0), /src\/ui만/);
+  assert.equal(normalizeStep({ kind: 'verify', retryLimit: 0 }).retryLimit, 0);
+  assert.equal(normalizeStep({ kind: 'verify', retryLimit: -1 }).retryLimit, undefined);
+});

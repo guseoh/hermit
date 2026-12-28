@@ -6,6 +6,13 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   try {
     await size(1440, 900);
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
+    // 앞 시험의 분할 수에 따라 목록이 레일로 바뀌므로 프로젝트 보기를 직접 연다.
+    await evaluate(`(() => {
+      for (const leaf of leaves().slice(1)) for (const tab of [...leaf.workArea.tabs]) moveWorkAreaTab(tab, leaves()[0]);
+      hermitSidePanel.setView('project');
+      toggleSidebar('workspaces-panel', false);
+      return true;
+    })()`);
     await waitFor(() => seen('#side-next .sn-card'), 'side cards');
 
     // 관제: 보기 둘이 모두 그려진다. 탭을 쓰지 않고 겹쳐 연다(v3 6.3).
@@ -22,6 +29,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate('hermitRecords.open({ kind: "notice" }); 0');
     await waitFor(() => evaluate('Boolean(hermitRecords.view)'), 'records view');
     assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false);
+    await waitFor(() => seen('.rc-chip'), '기록 필터');
+    assert.ok(await evaluate("document.querySelector('.rc-chip').getBoundingClientRect().height >= 24"));
     await shot('zz-ade-records');
 
     // 설정: 화면마다 카드가 한 번씩 나오고 한 화면은 1,500px을 넘지 않는다.

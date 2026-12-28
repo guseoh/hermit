@@ -181,8 +181,9 @@
   cursor: pointer;
   flex: 0 0 auto;
 }
-body.broadcast-input .workspace-panel {
-  border-color: color-mix(in srgb, var(--agent-question) 65%, var(--border));
+body.broadcast-input .workspace-panel[data-broadcast] {
+  outline: 2px solid var(--agent-question);
+  outline-offset: -2px;
 }
 /* 상태줄 스킨 4종: 예전에는 ^B 배지 하나만 바꿔 평소에는 차이가 보이지 않았다. 이제 상태줄 항목 전체의 모양을 바꾼다.
  * 항목: 사용량(에이전트별), git 칩, 명령 칩, 컴포저·글자 크기·절전·리소스 단추. 리더 키 배지는 강조색을 받는다. */
@@ -731,9 +732,13 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   font-family: var(--mono);
   font-size: var(--text-xs);
 }
-.welcome-tui[data-layout="compact"] .welcome-ff-box {
-  display: none;
-}
+.welcome-more { min-width: 0; width: 100%; }
+.welcome-more > summary { padding: 7px 8px; min-height: 32px; cursor: pointer; color: var(--ink-secondary); font: 500 var(--text-xs)/1.4 var(--font); }
+.welcome-more > summary:hover { background: var(--surface-hover); color: var(--ink-primary); }
+.welcome-more .welcome-cli-line { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.welcome-more .welcome-ff-box { overflow-wrap: anywhere; }
+.welcome-tui[data-layout="fastfetch"]:not(:has(.welcome-environment[open])) { grid-template-columns: 1fr; max-width: 650px; gap: 4px; }
+.welcome-tui[data-layout="compact"] .welcome-ff-box { display: block; }
 .welcome-ff-title {
   margin-bottom: 8px;
   padding-bottom: 6px;

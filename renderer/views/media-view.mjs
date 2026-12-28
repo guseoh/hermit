@@ -107,13 +107,15 @@ async function readFile(tab, options) {
 async function loadFileView(tab) {
   const serial = ++tab.loadSerial;
   releaseView(tab);
+  delete tab.host.dataset.loaded;
   const body = tab.host.querySelector('.file-view-body');
   body.replaceChildren(element('p', 'file-view-loading', '여는 중…'));
   let file;
   try { file = await readFile(tab, readOptionsByKind.get(tab.fileView.kind)); }
   catch (error) {
     if (serial !== tab.loadSerial) return;
-    body.replaceChildren(element('p', 'file-view-error', ipcMessage(error)));
+    body.replaceChildren(element('p', 'file-view-error', ipcMessage(error)),
+      button('다시 읽기', () => { if (serial === tab.loadSerial) return loadFileView(tab); }));
     tab.host.dataset.state = 'error';
     return;
   }
@@ -210,7 +212,7 @@ const minScale = 0.05;
 const maxScale = 32;
 
 function segmented(label, items, current, onPick) {
-  const group = element('div', 'segmented');
+  const group = element('div', 'segmented file-view-presets');
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', label);
   const buttons = items.map(([value, text]) => {
@@ -219,7 +221,20 @@ function segmented(label, items, current, onPick) {
     return node;
   });
   group.append(...buttons);
-  group.select = value => { for (const node of buttons) node.setAttribute('aria-pressed', String(node.dataset.value === value)); };
+  const picker = element('select', 'file-view-picker');
+  picker.setAttribute('aria-label', label);
+  for (const [value, text] of items) picker.append(new Option(text, value));
+  if (label === '보기 배율') {
+    const custom = new Option('직접 조절', '');
+    custom.disabled = true;
+    picker.append(custom);
+  }
+  picker.onchange = () => onPick(picker.value);
+  group.append(picker);
+  group.select = value => {
+    picker.value = value;
+    for (const node of buttons) node.setAttribute('aria-pressed', String(node.dataset.value === value));
+  };
   group.select(current);
   return group;
 }
@@ -424,6 +439,7 @@ registerFileRenderer('svg', context => {
 // ── F6 오디오·비디오: <audio|video controls>. 재생하지 못하는 형식(코덱)은 메타 정보와 [외부 앱으로 열기]만 ──
 function mediaView({ tab, body, file, url }, tag) {
   const fk = kinds();
+  const serial = tab.loadSerial;
   const stage = element('div', 'media-stage');
   const player = element(tag, 'media-player');
   player.controls = true;
@@ -437,18 +453,30 @@ function mediaView({ tab, body, file, url }, tag) {
   body.replaceChildren(stage, status);
   body.classList.add('media-body');
   tab.disposers.push(() => body.classList.remove('media-body'));
+  const listeners = new AbortController();
   player.addEventListener('loadedmetadata', () => {
+    if (serial !== tab.loadSerial) return;
     duration.textContent = fk.formatDuration(player.duration);
     if (tag === 'video' && player.videoWidth) dims.textContent = player.videoWidth + '×' + player.videoHeight;
     tab.host.dataset.loaded = 'true';
-  }, { once: true });
+  }, { once: true, signal: listeners.signal });
   player.addEventListener('error', () => {
+    if (serial !== tab.loadSerial) return;
+    listeners.abort();
     tab.host.dataset.loaded = 'error';
-    body.replaceChildren(metaCard(tab, file, '이 형식은 앱 안에서 재생할 수 없습니다. 외부 앱으로 여세요.'));
-  }, { once: true });
+    const reason = player.error?.code === 3 ? '파일을 해독하지 못해 재생할 수 없습니다.' :
+      player.error?.code === 2 ? '파일을 읽지 못해 재생할 수 없습니다.' : '손상되었거나 지원하지 않는 형식이라 재생할 수 없습니다.';
+    const card = metaCard(tab, file, reason);
+    const retry = button('다시 읽기', () => { if (serial === tab.loadSerial) loadFileView(tab).catch(report); });
+    retry.dataset.retryMedia = 'true';
+    const actions = card.querySelector('.file-meta-actions') ?? element('div', 'file-meta-actions');
+    actions.prepend(retry);
+    card.append(actions);
+    body.replaceChildren(card);
+  }, { once: true, signal: listeners.signal });
   player.src = url();
   // 닫거나 다시 읽을 때 재생을 멈추고 디코더를 놓는다.
-  tab.disposers.push(() => { player.pause(); player.removeAttribute('src'); player.load(); });
+  tab.disposers.push(() => { listeners.abort(); player.pause(); player.removeAttribute('src'); player.load(); tab.mediaPlayer = null; });
   tab.mediaPlayer = player;
 }
 

@@ -160,10 +160,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // data-prefix-seq가 있는 요소의 title을 지금 접두 키 설정으로 다시 쓴다(data-title-base + data-shortcut).
   function refreshHints(root = document) {
     for (const el of root.querySelectorAll('[data-prefix-seq]')) {
+      if (el.id === 'window-palette-trigger' && window.hermitKeybindings) {
+        const keys = window.hermitKeybindings.keysFor('palette.open');
+        el.dataset.shortcut = keys;
+        const hint = el.querySelector('kbd');
+        if (hint) { hint.textContent = keys; hint.hidden = !keys; }
+      }
       el.title = prefixHintTitle(el.dataset.titleBase ?? '', el.dataset.prefixSeq, config, el.dataset.shortcut ?? '');
     }
   }
 
+  document.addEventListener('hermit-keybindings-change', () => refreshHints());
   function syncBadge() {
     refreshHints();
     const badge = document.getElementById('status-mode-badge');

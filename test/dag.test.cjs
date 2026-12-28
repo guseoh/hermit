@@ -7,6 +7,24 @@ const { pathToFileURL } = require('node:url');
 const load = file => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', file)).href);
 const node = (id, extra = {}) => ({ id, title: id, instruction: id + ' 하기', scope: { write: [id + '/**'] }, dependsOn: [], ...extra });
 
+test('진행을 막은 선행 단계는 중복 없이 찾고 완료·건너뜀 뒤의 이전 실패는 제외한다', async () => {
+  const { blockingSteps } = await load('dag.mjs');
+  const nodes = [
+    node('x', { status: 'failed' }), node('y', { status: 'blocked', blockedReason: 'gate' }),
+    node('a', { status: 'pending', dependsOn: ['x', 'y'] }), node('b', { status: 'pending', dependsOn: ['x'] }),
+    node('end', { status: 'pending', dependsOn: ['a', 'b'] })
+  ];
+  const blockers = () => blockingSteps(nodes, 'end').map(n => n.id);
+  assert.deepEqual(blockers(), ['x', 'y']);
+  nodes[2].status = 'skipped';
+  assert.deepEqual(blockers(), ['x']);
+  nodes[3].status = 'done';
+  assert.deepEqual(blockers(), []);
+  nodes[3].status = 'pending';
+  nodes[3].dependsOn = ['end', 'missing'];
+  assert.deepEqual(blockers(), []);
+});
+
 test('scope-glob: 상대 glob만 받고 **·*·?·{}·폴더 이름을 판정한다(대소문자·역슬래시 무시)', async () => {
   const { validGlob, compileScope, outOfScope } = await load('scope-glob.mjs');
   for (const bad of ['', '/etc/x', 'C:/x', 'c:\\x', '../x', 'a/../b', 'a\nb', 'x'.repeat(201)]) assert.equal(validGlob(bad), false, bad);

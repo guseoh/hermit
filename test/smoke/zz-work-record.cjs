@@ -5,9 +5,14 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures, path, fs, 
   const cwd = fixtures[1].cwd;
   const runId = '7c6b5a4d-3e2f-4a1b-9c8d-0e1f2a3b4c5d';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''");
-  await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
+  await evaluate(`(async () => {
+    const existing = sessionTabs.get(${id});
+    if (existing && !existing.activePane?.atPrompt) await closeTab(existing, { confirm: false });
+    await openTaskSession(tasks.find(t => t.id === ${id}));
+    return true;
+  })()`);
   const pane = 'sessionTabs.get(' + id + ').activePane';
-  await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'claude sample at prompt');
+  await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'claude sample at prompt', 60000);
   const saved = await evaluate(`(() => { const p = ${pane}; return { agentState: p.agentState ?? null, agentName: p.agentName ?? null }; })()`);
   const mark = text => evaluate(`new Promise(resolve => ${pane}.terminal.write("\\x1b]777;workbench-agent;${text}\\x07", resolve)).then(() => true)`);
   const runHook = event => evaluate(`api.input(${pane}.id, "$env:HERMIT_RUN_ID='${runId}'; & '${hook.replace(/\\/g, '\\\\')}' ${event}\\r").then(() => true)`);

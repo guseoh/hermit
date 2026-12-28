@@ -35,12 +35,14 @@ module.exports = async ({ ui, evaluate, waitFor, assert, fixtures }) => {
     })()`);
     assert.deepEqual(grouped, { count: 1, text: '2개 터미널 · 시작 실패 · 가, 나', action: '모아 보기' });
 
-    // C4: 왼쪽 목록의 에이전트 마크는 타일이고(26px), 상태 배지는 타일 위에 겹친다.
+    // 결과 패널이 앞에 있으면 왼쪽 목록을 펼쳐 실제 마크의 크기를 잰다.
+    await ui.showLeft();
     const rowId = await evaluate('__r3ui.id');
     const tile = await evaluate(`(() => { const row = ${ui.row(rowId)}; const t = row.querySelector('.agent-tile').getBoundingClientRect();
       return { w: Math.round(t.width), h: Math.round(t.height) }; })()`);
     // 타일 없이 16px 마크만 두고 상태는 오른쪽 칸에 둔다.
     assert.deepEqual(tile, { w: 16, h: 16 });
+    await ui.hideLeft();
 
     // A1·A2·B4: 가려진 터미널이 출력하는 동안 '새 출력' 단추·도크 레일·상태 칩·작업 탭 설명을 같은 값으로 다시 쓰지 않는다.
     await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__r3bg = p; return true; })`);

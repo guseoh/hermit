@@ -3,6 +3,8 @@
 module.exports = async ({ ui, evaluate, waitFor, sleep, assert, fixtures, path, shot }) => {
   const runId = '7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''");
+  // 접힌 레일에서는 목록의 포커스를 확인할 수 없다.
+  await evaluate(`toggleSidebar('workspaces-panel', false); 0`);
   await evaluate('newDockTerminal(' + JSON.stringify(fixtures[0].cwd) + ').then(() => true)');
   const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
@@ -34,6 +36,7 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, assert, fixtures, path, 
     assert.deepEqual(await order(), before, '입력 대기가 되어도 목록 순서가 그대로다');
     assert.ok(await evaluate('hermitInbox.store.sortedItems().approval.some(item => item.sessionId === ' + pane + '.id && !item.resolved)'), '급한 일은 위쪽 상자에 있다');
     assert.match(await evaluate(counts), /\? 1/);
+    await waitFor(() => evaluate(`!!${row}.querySelector('${ui.main}').getClientRects().length`), '목록 줄 표시');
     await shot('9a-sidebar-runs');
 
     // 목록을 다시 그려도 보던 줄의 포커스가 남는다.

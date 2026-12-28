@@ -157,6 +157,11 @@ async function loadEditor(provider, host) {
       try {
         const preset = parseCliPreset(draft(), provider, keys);
         const { colors } = compileColors(preset.tokens, preset.mapping, preset.fields);
+        if (!await confirmAction({
+          title: 'CLI 테마 파일을 변경할까요?', target: data.file,
+          result: '이 CLI의 테마에 적용합니다. 기존 색으로 되돌리려면 변경 전에 원본 파일을 복사해 두세요.',
+          confirmLabel: '테마 적용'
+        })) return;
         saved = await api.saveCliTheme(provider, colors, saved);
         activateColors(provider, preset);
         status.textContent = '저장했습니다. 매핑은 새 출력부터 적용됩니다. ' + instruction;

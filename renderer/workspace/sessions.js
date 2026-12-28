@@ -416,6 +416,7 @@ api.onRunUpdate((run, change) => {
   pane.executionStartedAt = run.startedAt;
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
+  if (window.hermitBroadcast?.isActive()) window.hermitBroadcast.validate();
   if (run.session) pane.lastSessionId = run.session;
   pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;

@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 294개
+### IPC 채널 298개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -105,7 +105,7 @@
 |`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|renderer/workspace/layout.js|
 |`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab-link.mjs, renderer/views/compare.mjs|
 |`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs 외 1|
-|`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab-view.mjs|
+|`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/chat-tab-view.mjs|
 |`claude-help`|invoke|claudeHelp|main.cjs|—|renderer.js|
 |`claude-usage-scan`|invoke|claudeUsageScan|main/ipc/claude-usage.cjs|—|renderer/views/agent-usage.mjs|
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
@@ -138,6 +138,7 @@
 |`dag-run-start`|invoke|dagRunStart|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`diagnostics-save`|invoke|diagnosticsSave|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`diagnostics-text`|invoke|diagnosticsText|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
+|`discard-applying`|event|—|—|—|—|
 |`editor-open`|invoke|editorOpen|main.cjs|—|renderer/views/files.mjs|
 |`editors-list`|invoke|editorsList|main.cjs|—|renderer/views/files.mjs|
 |`external-action`|event|onExternalAction|—|main.cjs|renderer/workspace/sidebar-status.js|
@@ -160,8 +161,10 @@
 |`git-commit`|invoke|gitCommit|main.cjs|—|renderer/git/commit-box.mjs|
 |`git-commit-details`|invoke|gitCommitDetails|main.cjs|—|workbench-tools.js|
 |`git-create-worktree`|invoke|gitCreateWorktree|main.cjs|—|workbench-tools.js|
-|`git-diff`|invoke|gitDiff|main.cjs|—|renderer/views/composer-suggest.mjs, renderer/views/diff-tabs.mjs, renderer/workspace/review.js|
+|`git-diff`|invoke|gitDiff|main.cjs|—|renderer/git/discard.mjs, renderer/git/hunk-stage.mjs, renderer/views/composer-suggest.mjs, renderer/views/diff-tabs.mjs 외 1|
 |`git-discard`|invoke|gitDiscard|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
+|`git-discard-preview`|invoke|previewDiscard|main/ipc/git-extra.cjs|—|renderer/git/discard.mjs|
+|`git-discard-undo`|invoke|undoDiscard|main/ipc/git-extra.cjs|—|renderer/git/discard.mjs|
 |`git-fetch`|invoke|gitFetch|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
 |`git-file-history`|invoke|gitFileHistory|main.cjs|—|renderer/workspace/review.js|
 |`git-graph-apply`|invoke|gitGraphApply|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
@@ -229,7 +232,7 @@
 |`notification-open`|event|onNotificationOpen|—|main.cjs|renderer/agents/return-flow.mjs, renderer/workspace/sessions.js|
 |`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings/agents-tab.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
-|`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs, renderer/views/settings-hub.mjs 외 3|
+|`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs, renderer/views/settings-hub.mjs 외 4|
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/chat-turn-view.mjs 외 1|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
@@ -242,6 +245,7 @@
 |`preset-export`|invoke|presetExport|main/ipc/presets.cjs|—|renderer/views/preset-share.mjs|
 |`preset-import`|invoke|presetImport|main/ipc/presets.cjs|—|renderer/views/preset-share.mjs|
 |`preview-capture`|invoke|previewCapture|main/ipc/preview-capture.cjs|—|workbench-tools.js|
+|`preview-result`|event|—|—|main.cjs|—|
 |`project-scripts-list`|invoke|projectScriptsList|main/ipc/project-scripts.cjs|—|—|
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`provider-catalog`|invoke|providerCatalog|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|

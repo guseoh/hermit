@@ -3,7 +3,8 @@
 // 필요할 때 서버를 띄우고, 쓰지 않으면 유휴 시간 뒤 내린다.
 const { CodexSession } = require('./agent.cjs');
 
-const idleShutdownMs = 10 * 60 * 1000;
+// 자동 조회 주기(5분) 사이에 조회 전용 서버를 놓는다. 연속 수동 조회는 같은 연결을 쓴다.
+const idleShutdownMs = 10_000;
 
 class CodexHost {
   // start(): Promise<[command, args, env]> — 서버 실행 명령, clientInfo: initialize에 보낼 정보,
@@ -17,6 +18,7 @@ class CodexHost {
     this.session = null;
     this.starting = null;
     this.idleTimer = null;
+    this.inFlight = 0;
   }
 
   get running() { return !!this.session && !this.session.closed; }
@@ -42,9 +44,14 @@ class CodexHost {
 
   async request(method, params) {
     clearTimeout(this.idleTimer);
-    const session = await this.ensure();
-    try { return await session.request(method, params); }
-    finally { this.scheduleIdle(); }
+    this.inFlight++;
+    try {
+      const session = await this.ensure();
+      return await session.request(method, params);
+    } finally {
+      this.inFlight--;
+      if (!this.inFlight && this.running) this.scheduleIdle();
+    }
   }
 
   scheduleIdle() {
@@ -54,7 +61,7 @@ class CodexHost {
 
   dispatch(session, event) {
     if (session !== this.session) return;
-    if (event.method === 'disconnected') { this.session = null; return; }
+    if (event.method === 'disconnected') { clearTimeout(this.idleTimer); this.session = null; return; }
     if (event.method === 'account/rateLimits/updated') this.broadcast(event);
   }
 

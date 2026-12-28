@@ -186,8 +186,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 20px;
-  height: 20px;
+  min-height: 24px;
+  height: 24px;
   padding: 0 8px;
   font-size: var(--text-2xs);
 }
@@ -247,12 +247,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 50%;
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted-foreground);
   font-size: var(--text-2xs);
@@ -275,9 +275,12 @@
 .composer-switch-status[data-kind="ok"] { color: var(--state-done); }
 .composer-switch-status[data-kind="warn"] { color: var(--agent-question); }
 
-/* 400px 미만 컨테이너에서는 왼쪽 위치 칩을 아이콘만 남긴다. */
+/* 채팅에서는 전송 대상인 폴더와 브랜치 이름을 남긴다. */
 @container (max-width: 399px) {
-  .composer-loc-group .composer-chip-text,
+  .composer-bar[data-mode=chat] .composer-loc-group :is(.loc-folder,.loc-branch) {
+    max-width: calc(50% - 4px);
+  }
+  .composer-bar[data-mode=terminal] .composer-loc-group .composer-chip-text,
   .composer-loc-group .composer-chip-caret {
     display: none;
   }
@@ -497,3 +500,9 @@
   .cmp-effort-btn[aria-checked=true],
   .cmp-effort-btn[aria-pressed=true] { outline: 2px solid Highlight; }
 }
+
+.composer-chip-rm { flex: none; display: inline-grid; place-items: center; }
+.composer-chip button.composer-chip-rm { width: 24px; height: 24px; padding: 0; min-width: 24px; min-height: 24px; }
+.composer-chip > span:nth-child(2) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-chip svg, .composer-chip-caret svg { width: 12px; height: 12px; }
+.composer-icon-btn svg, .composer-action-btn svg, .composer-help-btn svg { width: 16px; height: 16px; }

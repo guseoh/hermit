@@ -271,13 +271,18 @@ window.hermitHandoff = {
 };
 document.addEventListener('hermit-deliveries-change', () => scheduleSidebarRuns());
 
-// 창을 열지 않고 넘길 때의 모델과 추론 수준: 지난번 이 에이전트로 이어받을 때 고른 값. 목록에서 사라졌으면 CLI 기본값으로 돌리고 알린다.
+// 지난번 인계 대상이 사라졌으면 원래 작업을 유지하고 다시 고르게 한다.
 async function lastHandoffTarget(provider) {
   const last = window.hermitQuotaWatch?.getPrefs?.().targets?.[provider];
   if (!last) return null;
   const catalog = last.model ? await Promise.resolve(api.modelCatalog(provider, false)).catch(() => null) : null;
   const checked = window.hermitHandoffTarget.checkTarget({ provider, ...last, catalog });
-  if (checked.note) toast(agentShortName(provider) + ' · ' + checked.note, { kind: 'warn', timeout: 8000 });
+  if (checked.note || (last.model && !catalog)) {
+    toast(agentShortName(provider) + ' · 선택한 모델이나 추론 수준의 지원을 확인할 수 없어 인계를 멈췄습니다.', {
+      kind: 'warn', timeout: 10000, action: { label: 'CLI 확인', run: () => { openAppSettings(); window.hermitSettingsHub.selectPage('tools'); } }
+    });
+    return false;
+  }
   return { model: checked.model, effort: checked.effort, from: 'last' };
 }
 
@@ -288,6 +293,7 @@ async function handoffToProvider(source, provider, { reason = 'quota', resetText
   try {
     toast(`${agentShortName(provider)}로 이어받기 맥락을 준비하는 중…`, { kind: 'info', timeout: 2500 });
     const [prompt, chosen] = await Promise.all([buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider }), target ?? lastHandoffTarget(provider)]);
+    if (chosen === false) return null;
     return await executeHandoff(resolved, provider, prompt, { migrateQueue, target: chosen });
   } catch (error) {
     report(error);
@@ -323,6 +329,8 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   const readOnlyChat = () => window.hermitChatPermission?.first(provider) === 'plan';
   const placeOf = () => (resolved.chat ? place ?? (readOnlyChat() ? 'terminal' : 'chat') : 'terminal');
   const syncPlace = () => {
+    const destination = agentShortName(provider) + (placeOf() === 'chat' ? ' 채팅' : ' 터미널');
+    byId('handoff-context').textContent = `${resolved.name} · ${agentName({ provider: resolved.provider })} → ${destination} · ${resolved.cwd}`;
     placeBox.hidden = !resolved.chat;
     for (const button of placeBox.querySelectorAll('[data-place]')) button.setAttribute('aria-pressed', String(button.dataset.place === placeOf()));
     byId('handoff-hint').textContent = placeOf() === 'chat'
@@ -340,7 +348,6 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   });
   const syncProvider = () => {
     provider = picker.value().provider;
-    byId('handoff-context').textContent = `${resolved.name} · ${agentName({ provider: resolved.provider })}에서 · ${resolved.cwd}`;
     prepare.textContent = `${agentShortName(provider)}로 이어받기`;
     syncPlace();
     onProvider();
@@ -401,6 +408,7 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
     if (prepare.disabled || dialog.dataset.request !== ticket || !input.value.trim()) return;
+    if (!picker.valid()) return;
     const target = picker.value();
     const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();

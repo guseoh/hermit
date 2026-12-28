@@ -16,11 +16,11 @@ function settle(value) {
   resolve?.(value);
 }
 
-function confirmAction({ title: heading, target, result, details = [], note: detail, confirmLabel = '계속', secondaryLabel, danger = false }) {
+function confirmAction({ title: heading, target, result, details = [], detailsFirst = false, note: detail, confirmLabel = '계속', secondaryLabel, danger = false }) {
   if (pending) settle(false);
   title.textContent = heading;
   rows.replaceChildren();
-  for (const [label, value] of [['대상', target], ['결과', result], ...details]) {
+  for (const [label, value] of [['대상', target], ...(detailsFirst ? [...details, ['결과', result]] : [['결과', result], ...details])]) {
     if (!value) continue;
     const term = document.createElement('dt');
     term.textContent = label;

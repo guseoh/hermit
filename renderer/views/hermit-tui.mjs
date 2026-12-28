@@ -38,18 +38,11 @@ export function mountHermitTui({ host, emptyState, footer, textarea, provider, p
   const banner = el('pre','tui-banner');
   emptyState.prepend(banner);
   const bar = el('div','tui-toolbar');
-  const label = el('span','', providerLabel);
+  const label = el('span','tui-provider', providerLabel);
   const busy = el('span','tui-loader','실행 중');
   busy.setAttribute('role','status');
   busy.hidden = true;
-  const edit = el('button','ghost','TUI 꾸미기');
-  edit.type = 'button';
-  edit.onclick = () => {
-    openAppSettings();
-    window.hermitSettingsHub.selectPage('cli-tui');
-    document.dispatchEvent(new CustomEvent('hermit-tui-edit', { detail:provider }));
-  };
-  bar.append(label, busy, edit);
+  bar.append(label, busy);
   footer.prepend(bar);
   function sync() {
     const cfg = read(provider);
@@ -94,7 +87,7 @@ export function buildTuiCard() {
   const reset = el('button','ghost','기본값 복원');
   reset.type = 'button';
   const group = segmented('Hermit TUI 에이전트', agents, 'claude', render);
-  const box = card('Hermit 자체 TUI', el('p','settings-hub-muted','새 탭 → Hermit TUI에서 열 수 있습니다. 변경 사항은 열려 있는 같은 에이전트의 TUI에도 적용됩니다.'), preview, fields);
+  const box = card('Hermit 자체 TUI', el('p','settings-hub-muted','대화 패널 메뉴 → 채팅 표시 → TUI에서 바꿉니다. 변경 사항은 열려 있는 같은 에이전트의 TUI에도 적용됩니다.'), preview, fields);
   box.firstChild.append(group, reset);
   function render(provider) {
     group.sync(provider);

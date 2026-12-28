@@ -188,7 +188,16 @@ async function afterCreate(planned) {
     const setup = entry.setup;
     if (!setup || !entry.worktree) continue;
     const summary = resultSummary(setup);
-    if (summary) toast(entry.name + ' · ' + summary, { kind: setup.error ? 'warn' : 'info' });
+    const recovery = (stage, reason) => {
+      const path = entry.worktree.path;
+      const content = toolDialog('worktree 준비 · ' + stage);
+      content.append(toolElement('p', path), toolElement('p', String(reason), 'tool-error'),
+        button('만든 폴더 열기', () => api.openInExplorer(path)),
+        button('준비 설정 보기', () => showWorktreeSetup(entry.worktree.root)));
+    };
+    if (summary) toast(entry.name + ' · ' + summary, setup.error
+      ? { kind: 'warn', timeout: 12000, action: { label: '실패한 준비 단계', run: () => recovery('파일 준비', summary) } }
+      : { kind: 'info' });
     // 준비 단계 점검(Phase 3): 정션 lockfile 불일치, 원본에만 있는 .env 같은 문제를 바로 알린다.
     api.worktreeReadiness(entry.worktree.path).then(ready => {
       const warnings = (ready?.stages ?? []).filter(stage => stage.state === 'warn');
@@ -203,7 +212,8 @@ async function afterCreate(planned) {
       await api.input(pane.id, setup.postCreate + '\r');
       toast('새 worktree에서 실행 중: ' + setup.postCreate, { action: { label: '터미널 보기', run: () => activateWorkAreaTab(pane.tab) } });
     } catch (error) {
-      toast('postCreate 명령을 실행하지 못했습니다: ' + ipcMessage(error), { kind: 'warn' });
+      toast('postCreate 명령을 실행하지 못했습니다: ' + ipcMessage(error), { kind: 'warn', timeout: 12000,
+        action: { label: '실패한 설치 단계', run: () => recovery('설치 명령', setup.postCreate + '\n' + ipcMessage(error)) } });
     }
   }
 }

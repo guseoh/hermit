@@ -37,7 +37,9 @@ function mapCells(width, height) {
   const { panels, rects } = snapshot();
   if (panels.length < MAP_MIN_PANELS) return null;
   const items = itemsById();
-  const layout = minimapCells(rects, { width, height, focusIndex: panels.findIndex(panel => panel.dataset.focused === 'true'), states: panels.map(panel => panelState(panel, items)) });
+  const options = { width, height, focusIndex: panels.findIndex(panel => panel.dataset.focused === 'true'), states: panels.map(panel => panelState(panel, items)) };
+  // 한쪽 칸이 최소 폭보다 작아질 때만 지도의 높이를 늘려 비율과 누를 자리를 지킨다.
+  const layout = minimapCells(rects, options) ?? minimapCells(rects, { ...options, height: 104 });
   return layout && { ...layout, cells: layout.cells.map(cell => ({ ...cell, name: panelName(panels[cell.index]), go: () => goToPanel(panels[cell.index], items) })) };
 }
 

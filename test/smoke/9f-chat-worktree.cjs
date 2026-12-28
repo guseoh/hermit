@@ -53,8 +53,12 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, shot, profile, path,
     await shot('chat-worktree-branches');
     await choose('feature');
     assert.deepEqual([await branchText(two), (await state(two)).worktree], ['feature', true], '지금 폴더의 브랜치를 바꾸지 않으므로 worktree로 간다');
+    const briefing = () => evaluate(`${host(two)}.querySelector('.chat-empty p').textContent`);
+    assert.match(await briefing(), /feature · 새 Worktree/, '시작 안내에도 선택한 브랜치와 실행 위치를 표시한다');
+    await shot('chat-place-branch');
     await pick(two, 'local');
     await waitFor(async () => (await branchText(two)) === 'main', 'local shows real branch', 5000);
+    assert.doesNotMatch(await briefing(), /feature|새 Worktree/);
     await menu(two); await choose('feature');
     assert.equal((await say(two, '답')).status, 'done');
     const from = await state(two);

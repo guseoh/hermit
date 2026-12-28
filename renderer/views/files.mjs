@@ -3,6 +3,11 @@
 // 파일을 누르면 메인 작업 영역에 읽기 전용 소스 탭으로 열고, 선택한 줄을 대화에 첨부할 수 있다.
 const tree = byId('files-tree');
 const rootLabel = byId('files-root');
+function selectFolder() {
+  const choose = document.querySelector('.review-target-pick');
+  if (choose && !choose.disabled) choose.click();
+  else addProjectFolder();
+}
 const expanded = new Map(); // root → Set(펼친 폴더 경로)
 const listings = new Map(); // root|path → 항목 목록(새로 고칠 때까지 캐시)
 let currentRoot = null;
@@ -98,6 +103,7 @@ async function renderTree() {
     note.className = 'files-note empty';
     note.dataset.emptyKind = 'disconnected';
     note.textContent = '연결된 작업 폴더가 없습니다.';
+    note.append(button('폴더 선택', selectFolder));
     tree.replaceChildren(note);
     return;
   }
@@ -152,6 +158,7 @@ async function renderTree() {
     note.className = 'files-note empty';
     note.dataset.emptyKind = 'empty';
     note.textContent = '이 폴더에 표시할 파일이 없습니다.';
+    note.append(button('폴더 선택', selectFolder));
     tree.replaceChildren(note);
     return;
   }
@@ -188,7 +195,16 @@ byId('refresh-files').onclick = () => refreshFilesView(true);
 window.refreshFilesView = refreshFilesView;
 
 // 작업·패널을 바꾸면(검토 대상 폴더가 바뀌면) 그 폴더의 트리를 보여 준다.
+let searchRoot;
 function filesRootMaybeChanged() {
+  if (byId('results-panel').dataset.review === 'search' && filesRoot() !== searchRoot) {
+    clearTimeout(searchTimer);
+    ++searchSerial;
+    searchResults.replaceChildren();
+    searchSummary.textContent = '';
+    searchRoot = filesRoot();
+    if (!searchComposing) runSearch();
+  }
   if (byId('results-panel').dataset.review === 'files' && filesRoot() !== currentRoot) refreshFilesView();
 }
 
@@ -198,6 +214,7 @@ const searchSummary = byId('search-summary');
 const searchResults = byId('search-results');
 let searchTimer = 0;
 let searchSerial = 0;
+let shownSearch = '';
 
 function highlightMatch(text, query, options) {
   const fragment = document.createDocumentFragment();
@@ -221,13 +238,20 @@ function highlightMatch(text, query, options) {
 let searchComposing = false;
 async function runSearch() {
   const root = filesRoot();
+  searchRoot = root;
   const query = searchInput.value;
   const wordOpt = byId('search-word')?.checked === true;
   const options = { caseSensitive: byId('search-case').checked, regex: byId('search-regex').checked, wholeWord: wordOpt };
   const serial = ++searchSerial;
+  const searchKey = JSON.stringify([root, query, options]);
+  if (searchKey !== shownSearch) {
+    searchResults.replaceChildren();
+    searchSummary.title = '';
+  }
   if (!root || !query.trim()) {
     searchSummary.dataset.state = 'idle';
-    searchSummary.textContent = root ? '' : '작업을 열면 그 폴더에서 찾습니다.';
+    searchSummary.textContent = root ? '검색어를 입력하세요.' : '작업을 열면 그 폴더에서 찾습니다.';
+    searchSummary.append(root ? button('검색어 입력', () => searchInput.focus()) : button('폴더 선택', selectFolder));
     searchResults.replaceChildren();
     return;
   }
@@ -237,6 +261,7 @@ async function runSearch() {
     catch (err) {
       searchSummary.dataset.state = 'error';
       searchSummary.textContent = '정규식 오류: ' + (err?.message || '구문이 올바르지 않습니다.');
+      searchSummary.append(button('검색어 수정', () => searchInput.select()));
       searchResults.replaceChildren();
       return;
     }
@@ -255,6 +280,7 @@ async function runSearch() {
     if (serial !== searchSerial || filesRoot() !== root || searchInput.value !== query) return;
     searchSummary.dataset.state = 'error';
     searchSummary.textContent = ipcMessage(error);
+    searchSummary.append(button('다시 검색', runSearch));
     searchResults.replaceChildren();
     return;
   }
@@ -269,13 +295,19 @@ async function runSearch() {
   searchSummary.textContent = result.matches.length
     ? '파일 ' + groups.size + '개 · ' + result.matches.length + '곳' + (result.truncated ? ' (처음 ' + result.matches.length + '곳만)' : '') + (result.engine === 'git' ? ' · git grep' : '')
     : '일치하는 내용이 없습니다.';
+  if (!result.matches.length) searchSummary.append(button('검색어 바꾸기', () => searchInput.select()));
   if (result.warning) {
     searchSummary.textContent += ' · 일부 파일은 읽지 못했습니다';
     searchSummary.title = result.warning;
   } else searchSummary.title = '';
+  const same = shownSearch === searchKey;
+  const previousScroll = same ? searchResults.scrollTop : 0;
+  const folded = new Set(same ? [...searchResults.querySelectorAll('details:not([open])')].map(group => group.dataset.path) : []);
+  shownSearch = searchKey;
   searchResults.replaceChildren(...[...groups].map(([path, matches]) => {
     const group = document.createElement('details');
-    group.open = true;
+    group.dataset.path = path;
+    group.open = !folded.has(path);
     group.className = 'search-group';
     const summary = document.createElement('summary');
     const name = document.createElement('span');
@@ -288,7 +320,10 @@ async function runSearch() {
     summary.append(name, folder, count);
     summary.title = path;
     group.append(summary, ...matches.map(match => {
-      const row = button('', () => openFileTab(root, path, { line: match.line }).catch(report));
+      const row = button('', () => {
+        if (filesRoot() !== root || searchInput.value !== query) return runSearch();
+        return openFileTab(root, path, { line: match.line }).catch(report);
+      });
       row.className = 'search-match';
       const line = document.createElement('span');
       line.className = 'search-line';
@@ -302,10 +337,11 @@ async function runSearch() {
     }));
     return group;
   }));
+  searchResults.scrollTop = previousScroll;
 }
 
 // R06.1: IME 조합 중에는 검색을 시작하지 않고, 확정 후 200ms 입력 정지 시 요청한다.
-searchInput.addEventListener('compositionstart', () => { searchComposing = true; clearTimeout(searchTimer); });
+searchInput.addEventListener('compositionstart', () => { ++searchSerial; searchComposing = true; clearTimeout(searchTimer); });
 searchInput.addEventListener('compositionend', () => { searchComposing = false; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
 byId('search-form').onsubmit = event => { event.preventDefault(); if (searchComposing) return; clearTimeout(searchTimer); runSearch(); };
 searchInput.addEventListener('input', () => { if (searchComposing) return; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
@@ -369,7 +405,8 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   title.title = root + '\\' + file.path.replace(/\//g, '\\');
   const lines = file.text.split('\n');
   const info = document.createElement('small');
-  info.textContent = lines.length + '줄';
+  info.textContent = '읽기 전용 · ' + lines.length + '줄';
+  header.setAttribute('aria-label', '읽기 전용 · ' + file.path);
   // 고른 줄을 "path:L10-L20" 참조와 코드 블록으로 활성 터미널에 붙여 넣는다(선택이 없으면 참조만 복사).
   const selectedRange = () => {
     const selection = getSelection();
@@ -380,14 +417,16 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
     const last = Math.max(first, lineOf(code, range.endContainer, range.endOffset) - (range.toString().endsWith('\n') ? 1 : 0));
     return { first, last, reference: file.path + ':L' + first + (last > first ? '-L' + last : '') };
   };
-  const attach = button('터미널에 붙여넣기', () => {
+  const attach = button('터미널로…', () => {
     const picked = selectedRange();
     if (!picked) return status('붙여 넣을 줄을 먼저 선택하세요.');
     const fence = '```' + (languageOf(file.path) === 'text' ? '' : languageOf(file.path));
-    return window.ptyBridge.pasteToActiveTerminal(picked.reference + '\n' + fence + '\n' + lines.slice(picked.first - 1, picked.last).join('\n') + '\n```',
-      { label: picked.reference });
+    const snippet = picked.reference + '\n' + fence + '\n' + lines.slice(picked.first - 1, picked.last).join('\n') + '\n```';
+    window.ptyBridge.openTargetMenu(attach, snippet, { label: picked.reference });
   });
-  attach.title = '선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다';
+  attach.title = '선택한 줄을 경로와 함께 붙여 넣을 터미널 선택';
+  attach.setAttribute('aria-haspopup', 'menu');
+  attach.onmousedown = event => event.preventDefault();
   const copyReference = button('', async () => {
     const picked = selectedRange();
     const reference = picked?.reference ?? file.path + ':L' + (tab.sourceLine ?? topLine());
@@ -475,6 +514,17 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
       const article = document.createElement('article');
       article.className = 'source-preview-body chat-message';
       markdown.renderMarkdown(article, file.text, { local: true });
+      let cursor = 0;
+      for (const block of article.children) {
+        const sample = block.textContent.trim().split('\n')[0].slice(0, 28);
+        if (!sample) continue;
+        for (let i = cursor; i < Math.min(lines.length, cursor + 100); i++) {
+          if (!lines[i].includes(sample)) continue;
+          block.dataset.sourceLine = String(i + 1);
+          cursor = i + 1;
+          break;
+        }
+      }
       preview.append(article);
       preview.addEventListener('click', event => {
         const link = event.target.closest?.('a.md-local-link');
@@ -494,6 +544,11 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
     modes.append(previewButton, rawButton);
     title.after(modes);
     const setSourceMode = mode => {
+      const old = tab.sourceMode === 'raw' ? scroll : preview;
+      const fraction = old ? old.scrollTop / Math.max(1, old.scrollHeight - old.clientHeight) : 0;
+      const blocks = () => [...(preview?.querySelector('.source-preview-body')?.children || [])];
+      const block = old === preview && preview ? blocks().find(node => node.getBoundingClientRect().bottom > preview.getBoundingClientRect().top) : null;
+      const readingLine = old === scroll ? topLine() : Number(block?.dataset.sourceLine);
       tab.sourceMode = mode === 'raw' ? 'raw' : 'preview';
       if (tab.sourceMode === 'preview' && !preview) buildPreview();
       scroll.hidden = tab.sourceMode === 'preview';
@@ -503,6 +558,15 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
       // 원본에서만 쓰는 단추(선택한 줄 붙여넣기)는 미리보기에서 숨긴다.
       attach.hidden = tab.sourceMode === 'preview';
       host.dataset.sourceMode = tab.sourceMode;
+      const next = tab.sourceMode === 'raw' ? scroll : preview;
+      if (old && next && next !== old) {
+        next.scrollTop = fraction * Math.max(0, next.scrollHeight - next.clientHeight);
+        if (readingLine && next === scroll) scroll.scrollTop = 18 * (readingLine - 1);
+        else if (readingLine) {
+          const anchor = blocks().filter(node => Number(node.dataset.sourceLine) <= readingLine).at(-1);
+          if (anchor) preview.scrollTop += anchor.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+        }
+      }
     };
     tab.setSourceMode = setSourceMode;
     setSourceMode(saved?.mode === 'raw' || saved?.mode === 'preview' ? saved.mode : line ? 'raw' : 'preview');
@@ -549,6 +613,11 @@ function editorButton(target) {
   const open = button('편집기에서 열기', async () => {
     const { root, path, line, gitRoot } = target();
     try {
+      if (picker.dataset.empty) {
+        await api.copy(root.replace(/[\\/]+$/, '') + '/' + path);
+        toast('파일 경로를 복사했습니다.');
+        return;
+      }
       const result = await api.editorOpen(picker.value || null, root, path, line, gitRoot === true);
       status(result.editor ? result.editor + '에서 ' + path + (line ? ':' + line : '') + '을 열었습니다.' : '기본 앱으로 ' + path + '을 열었습니다.');
     } catch (error) { report(error); }
@@ -564,8 +633,9 @@ function editorButton(target) {
     try { saved = localStorage.getItem(editorKey); } catch {}
     if (list.some(editor => editor.id === saved)) picker.value = saved;
     picker.hidden = list.length < 2;
-    open.textContent = list.length ? '편집기에서 열기' : '기본 앱으로 열기';
-    open.title = list.length ? '선택한 편집기에서 이 줄로 엽니다' : '설치된 VS Code·Cursor·Antigravity가 없어 기본 앱으로 엽니다';
+    if (!list.length) picker.dataset.empty = 'true';
+    open.textContent = list.length ? '편집기에서 열기' : '경로 복사';
+    open.title = list.length ? '선택한 편집기에서 이 줄로 엽니다' : '편집기를 찾지 못해 파일 경로를 복사합니다';
   });
   wrap.append(picker, open);
   return wrap;

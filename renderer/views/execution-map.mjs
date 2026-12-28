@@ -179,6 +179,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
     viewMode = viewMode === 'graph' ? 'list' : 'graph';
     canvas.hidden = viewMode !== 'graph';
     kbdList.hidden = viewMode !== 'list';
+    for (const control of [zoomLabel, zIn, zOut, zFit, zReset]) control.hidden = viewMode === 'list';
     modeBtn.textContent = viewMode === 'graph' ? '키보드 목록' : '그래프 보기';
   };
 
@@ -190,13 +191,31 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
   const positions = new Map();
   const edgeEls = [];
 
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  function relations(label, ids) {
+    const row = add(detail, 'div', label + ' · ' + (ids.length ? '' : '없음'), 'exec-map-links');
+    for (const id of ids) {
+      const target = byId.get(id);
+      if (!target) { add(row, 'span', id + ' · 대상 없음'); continue; }
+      const link = add(row, 'button', target.title + ' · ' + (labels[target.status] || target.status || '미확인'), 'ghost');
+      link.dataset.id = id;
+      link.onclick = () => {
+        select(target);
+        const view = viewMode === 'graph' ? canvas : kbdList;
+        const button = view.querySelector('button[aria-pressed="true"]');
+        button?.focus();
+        button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      };
+    }
+  }
+
   function select(n) {
     if (!n) return;
     detail.replaceChildren();
     add(detail, 'strong', n.title + ' · ' + summary(n));
     add(detail, 'div', '노드 ID · ' + n.id + ' · 시도 ' + (n.attempt || 0) + '회');
-    add(detail, 'div', '선행 작업 · ' + (n.dependsOn?.join(', ') || '없음'));
-    add(detail, 'div', '후속 작업 · ' + (nodes.filter(v => v.dependsOn?.includes(n.id)).map(v => v.title).join(', ') || '없음'));
+    relations('선행 작업', n.dependsOn ?? []);
+    relations('후속 작업', nodes.filter(v => v.dependsOn?.includes(n.id)).map(v => v.id));
     add(detail, 'div', '담당 · ' + [n.assignment?.provider || n.provider, n.assignment?.model || n.model].filter(Boolean).join(' / ') + ' · 변경 파일 ' + (n.changed?.length ?? 0) + '개');
     if (n.scope?.write?.length) add(detail, 'div', '쓰기 범위 · ' + n.scope.write.join(', '));
     if (n.verify) add(detail, 'div', (n.verify.required ? '필수' : '선택') + ' 검사 · ' + n.verify.profile + ' · ' + (n.verifyResult?.verdict || '기록 없음'));
@@ -254,6 +273,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
     edgeEls.push({ from: parent, to: n.id, line, isCritical });
   }
 
+  if (window.innerWidth <= 820) modeBtn.click();
   select(nodes.find(n => ['failed', 'blocked'].includes(n.status)) || nodes[0]);
 
   const timelineWrap = add(dialog, 'section', '', 'exec-map-timeline');

@@ -110,6 +110,9 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         return pre.textContent.split('\\n').length;
       };
+      const closed100x24 = await measureAt(100, 24);
+      box.querySelector('.welcome-environment').open = true;
+      const opened100x24 = await measureAt(100, 24);
       const lines120x24 = await measureAt(120, 24);
       const lines120x23 = await measureAt(120, 23);
       const lines100x24 = await measureAt(100, 24);
@@ -122,7 +125,7 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
       box.style.height = '180px';
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const customText = box.querySelector('.welcome-ascii')?.textContent;
-      return { keyHint, lines120x24, lines120x23, lines100x24, lines64x16, lines63x16, lines64x15, customText };
+      return { keyHint, closed100x24, opened100x24, lines120x24, lines120x23, lines100x24, lines64x16, lines63x16, lines64x15, customText };
     } finally {
       box.remove();
       hermitRicing.update(prevRicing);
@@ -131,6 +134,8 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
     }
   })()`);
   assert.equal(welcomeCheck.keyHint, 'Ctrl+Alt+T', 'S7 D06: 사용자 지정 단축키 우선 표시');
+  assert.equal(welcomeCheck.closed100x24, 5, '한 열이면 넓은 그림 유지');
+  assert.equal(welcomeCheck.opened100x24, 1, '크기를 바꾸지 않고 시스템 요약을 열면 그림 폭 재계산');
   // 두 열(92칸 이상)에서는 그림 자리가 왼쪽 열뿐이라, 창이 넓어도 그 열에 안 들어가면 작은 그림을 쓴다.
   assert.equal(welcomeCheck.lines120x24, 5, '120x24 -> crab(5줄)');
   assert.equal(welcomeCheck.lines120x23, 2, '120x23 -> hermit-block(2줄)');

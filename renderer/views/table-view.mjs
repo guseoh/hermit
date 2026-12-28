@@ -32,7 +32,18 @@ function buildTable(tab, parsed) {
   rest.forEach((row, rowIndex) => {
     const tr = element('tr');
     tr.append(element('td', 'csv-index', String(rowIndex + 1)));
-    for (let index = 0; index < columns; index++) tr.append(element('td', '', row[index] ?? ''));
+    for (let index = 0; index < columns; index++) {
+      const value = row[index] ?? '';
+      const cell = element('td', '', value);
+      if (value.length > 32 || value.includes('\n')) {
+        const detail = element('details', 'csv-cell-detail');
+        const label = element('summary', '', value.split('\n', 1)[0].slice(0, 32) + '…');
+        label.title = (rowIndex + 1) + '행 ' + (index + 1) + '열 전체 내용';
+        detail.append(label, element('pre', '', value));
+        cell.replaceChildren(detail);
+      }
+      tr.append(cell);
+    }
     fragment.append(tr);
   });
   tbody.append(fragment);

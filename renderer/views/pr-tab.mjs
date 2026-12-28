@@ -183,22 +183,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const epoch = ++tab.epoch;
     tab.refreshButton.disabled = true;
     tab.metaNode.textContent = 'PR 상세 정보를 불러오는 중…';
-    tab.diffPromise = null;
-    tab.diffSections = null;
-    tab.diffBody.hidden = true;
-    tab.diffBody.replaceChildren();
-    tab.diffButton.textContent = '전체 diff 보기';
+    tab.contentNode.querySelector('.pr-refresh-error')?.remove();
     try {
       const detail = await fetchDetail(tab.cwd, tab.repository, tab.number, false);
       if (epoch !== tab.epoch) return;
+      tab.diffPromise = null;
+      tab.diffSections = null;
+      tab.diffBody.hidden = true;
+      tab.diffBody.replaceChildren();
+      tab.diffButton.textContent = '전체 diff 보기';
       renderDetail(tab, detail);
+      tab.lastSuccess = Date.now();
     } catch (error) {
       if (epoch !== tab.epoch) return;
       const errInfo = classifyPrError(error);
-      tab.metaNode.textContent = '조회 실패 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      tab.metaNode.textContent = tab.repository + ' #' + tab.number + ' · 조회 실패 · ' +
+        (tab.lastSuccess ? '마지막 성공 ' + new Date(tab.lastSuccess).toLocaleString('ko-KR') + ' 기준' : '성공 기록 없음');
       const errEl = el('p', 'pr-tab-error', errInfo.text);
       errEl.dataset.errorKind = errInfo.kind;
-      tab.contentNode.replaceChildren(errEl);
+      errEl.classList.add('pr-refresh-error');
+      errEl.append(button('다시 확인', () => loadTab(tab)));
+      if (!tab.lastSuccess) tab.contentNode.replaceChildren();
+      tab.contentNode.prepend(errEl);
     } finally {
       if (epoch === tab.epoch) tab.refreshButton.disabled = false;
     }

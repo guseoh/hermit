@@ -1,4 +1,6 @@
 // Phase 2 + Ricing v2: TUI 스타일 ASCII 아트 시작 화면(프리셋 3종 + 커스텀 배너 + 단일 키 런처 + fastfetch 2열 요약).
+import { rowTitle } from '../core/side-model.mjs';
+import { distinctTitles, markDuplicateRowNames } from '../core/sidebar-model.mjs';
 import { resolveScheme } from '../core/terminal-schemes.mjs';
 
 export const WIDE_WELCOME_COLS = 92;
@@ -178,22 +180,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const sub = document.createElement('p');
     sub.className = 'welcome-tui-sub';
-    sub.textContent = '빈 화면에서 아래 키를 누르거나 클릭해 바로 시작하세요.';
+    sub.textContent = '바로 시작 · 단축키 또는 클릭';
 
     const keys = document.createElement('div');
     keys.className = 'welcome-key-list';
+    const secondary = document.createElement('div');
+    secondary.className = 'welcome-key-list';
     const launchAgent = async provider => {
       const cwd = workFolder() ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     };
-    const newTabKey = window.hermitKeybindings?.keysFor?.('tab.newTerminal') || 'Ctrl+T';
+    const newTabKey = window.hermitKeybindings?.keysFor?.('tab.newTerminal') ?? 'Ctrl+T';
     const items = [
       ['s', 'PowerShell 열기', newTabKey, () => newShellTab(undefined, area)],
-      ['c', 'Claude Code', 'agent', () => launchAgent('claude')],
-      ['x', 'Codex CLI', 'agent', () => launchAgent('codex')],
-      ['a', 'Antigravity', 'agent', () => launchAgent('agy')],
+      ['c', 'Claude Code', '', () => launchAgent('claude')],
+      ['x', 'Codex CLI', '', () => launchAgent('codex')],
+      ['a', 'Antigravity', '', () => launchAgent('agy')],
       ['t', '터미널 상세 열기…', 'worktree', () => openLaunchDialog(area)],
-      ['o', '프로젝트 폴더 추가', 'space', () => window.addProjectFolder?.()]
+      ['o', '프로젝트 폴더 추가', '폴더', () => window.addProjectFolder?.()]
     ];
     for (const [key, label, hint, run] of items) {
       const btn = button('', run);
@@ -207,8 +211,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const h = document.createElement('span');
       h.className = 'welcome-key-hint';
       h.textContent = hint;
-      btn.append(cap, txt, h);
-      keys.append(btn);
+      const provider = { s: 'shell', c: 'claude', x: 'codex', a: 'agy' }[key];
+      const tile = provider && window.hermitGlyphs?.agentTile?.(provider, { size: 16, tile: false });
+      if (tile) btn.append(tile);
+      btn.append(txt);
+      if (hint || key === 's') btn.append(h);
+      btn.append(cap);
+      btn.setAttribute('aria-keyshortcuts', key);
+      (key === 't' || key === 'o' ? secondary : keys).append(btn);
     }
 
     const cliLine = document.createElement('div');
@@ -224,21 +234,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       quick.append(item);
     }
     const recent = renderRecentWork(area);
-    leftCol.append(pre, sub, keys, ...(recent ? [recent] : []), quick, cliLine);
+    const tools = document.createElement('details');
+    tools.className = 'welcome-more';
+    const label = document.createElement('summary');
+    label.textContent = '터미널 상세 · 폴더 추가 · 메모와 셸';
+    tools.append(label, secondary, quick);
+    leftCol.append(pre, ...(recent ? [recent] : []), sub, keys, tools);
 
     const summaryBox = document.createElement('aside');
     summaryBox.className = 'welcome-ff-box';
     summaryBox.setAttribute('aria-label', '시스템 요약');
     renderSummaryBox(summaryBox, readWelcomeContext(null));
 
-    card.append(leftCol, summaryBox);
+    const environment = document.createElement('details');
+    environment.className = 'welcome-more welcome-environment';
+    const heading = document.createElement('summary');
+    heading.textContent = '시스템 요약과 CLI 상태';
+    environment.append(heading, summaryBox, cliLine);
+    card.append(leftCol, environment);
     area.empty.replaceChildren(card);
     bannerSizes.unobserve(area.empty);
     bannerSizes.observe(area.empty);
 
-    const epoch = renderWelcomeTui.epoch = (renderWelcomeTui.epoch ?? 0) + 1;
-    api.onboardingStatus(refresh).then(status => {
-      if (epoch !== renderWelcomeTui.epoch || !card.isConnected) return;
+    let loaded = false;
+    environment.ontoggle = () => {
+      if (!card.isConnected) return;
+      // 바깥 폭이 그대로여도 요약을 열고 닫으면 그림 열의 폭이 바뀐다.
+      bannerSizes.unobserve(area.empty);
+      bannerSizes.observe(area.empty);
+      if (!environment.open || loaded) return;
+      loaded = true;
+      api.onboardingStatus(refresh).then(status => {
+      if (!card.isConnected) return;
       renderSummaryBox(summaryBox, readWelcomeContext(status));
       // v2 C3: CLI 상태 칩. 글자 기호(✓/!) 대신 Lucide 아이콘, 설치된 판은 버전을 흐리게 붙인다.
       const chip = (name, ok, detail, version) => {
@@ -267,7 +294,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ...(status.agy ? [chip('agy', status.agy.installed, status.agy.installed ? '' : '미설치', status.agy.version)] : []),
         chip('gh', status.github.installed && status.github.loggedIn, status.github.installed ? (status.github.loggedIn ? status.github.user || '' : '로그인 필요') : '미설치')
       );
-    }, () => { if (epoch === renderWelcomeTui.epoch) cliLine.textContent = ''; });
+      }, () => { loaded = false; cliLine.textContent = 'CLI 상태를 읽지 못했습니다. 닫고 다시 열어 주세요.'; });
+    };
   }
 
   // v2 C3: 최근 작업 카드(열려 있지 않은 작업 중 최근 활동 순 4개). 누르면 그 패널에서 작업 세션을 연다.
@@ -284,6 +312,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     head.textContent = '최근 작업';
     const grid = document.createElement('div');
     grid.className = 'welcome-recent-grid';
+    const label = provider => ({ codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', shell: '셸' })[provider] ?? provider ?? '셸';
+    const rows = markDuplicateRowNames(recent.map(task => ({ task, id: task.id, name: task.name, agent: task.provider, cwd: task.cwd })), label);
+    const titles = distinctTitles(rows, row => rowTitle(row, { firstPrompt: row.task.firstPrompt }, label));
     for (const task of recent) {
       const card = document.createElement('button');
       card.type = 'button';
@@ -293,12 +324,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const text = document.createElement('span');
       text.className = 'welcome-recent-text';
       const name = document.createElement('strong');
-      name.textContent = task.name;
+      name.textContent = titles.get(task.id);
       const where = document.createElement('span');
       where.className = 'welcome-recent-where';
       const folder = task.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? task.cwd;
       const age = typeof timeAgo === 'function' ? timeAgo(task.activeAt ?? task.createdAt) : '';
-      where.textContent = [task.worktree?.branch ?? folder, age].filter(Boolean).join(' · ');
+      const title = name.textContent.split(' · ')[0];
+      const details = [label(task.provider), task.worktree?.branch ?? folder, age].filter(value => value && value !== title);
+      where.textContent = [...new Set(details)].join(' · ');
+      card.setAttribute('aria-label', [name.textContent, where.textContent].filter(Boolean).join(', '));
       text.append(name, where);
       if (tile) card.append(tile);
       card.append(text);
@@ -309,6 +343,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return section;
   }
 
+  document.addEventListener('hermit-keybindings-change', () => {
+    for (const hint of document.querySelectorAll('[data-welcome-key="s"] .welcome-key-hint')) {
+      hint.textContent = window.hermitKeybindings.keysFor('tab.newTerminal');
+    }
+  });
   // 빈 화면 단일 키 런처
   window.addEventListener('keydown', event => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;

@@ -512,7 +512,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
       hermitReviewHeader.render();
       const closedPinShown = hermitReviewPin.hasClosedPin()
         && (document.querySelector('#review-task-header .review-task-name')?.textContent || '').startsWith('닫힘 · ');
-      document.querySelector('#review-task-header button')?.click();
+      document.querySelector('#review-task-header .review-pin-btn').click();
       selectTab(a.tab, true);
       hermitReviewHeader.render();
       return {
@@ -647,7 +647,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
         a.tab.customName = prevA.customName; Object.assign(a, { agentName: prevA.agentName, agentState: prevA.agentState, hookState: prevA.hookState, detectedSummary: prevA.detectedSummary }); c.tab.customName = prevC.customName; tasksSidebar(); };
       return { names: mine.map(node => node.querySelector('.sn-name').firstChild.textContent), now: now?.textContent ?? '', want: hermitSidePanel.nowText(terminalItems().find(i => i.pane === a)), width: Math.round(now?.getBoundingClientRect().width ?? 0), inside: row.querySelector('.sn-when').getBoundingClientRect().right <= box.right + 1, label: entry?.[0], opened };
     })()`);
-    assert.deepEqual([v04.names, v04.inside, v04.label, v04.opened], [['동일작업', '동일작업'], true, '포트 3000 미리보기', [[true, 3000]]], JSON.stringify(v04));
+    assert.deepEqual([v04.names.slice().sort(), v04.inside, v04.label, v04.opened], [['동일작업 (1)', '동일작업 (2)'], true, '포트 3000 미리보기', [[true, 3000]]], JSON.stringify(v04));
     // 하는 일은 정리된 기록에서만 온다. 화면에서 읽은 원문 줄(도는 표시가 섞인다)은 넣지 않는다.
     assert.ok(v04.want && v04.now.startsWith(v04.want) && v04.width >= 52, JSON.stringify(v04));
     await shot('v04-ports-duplicate');

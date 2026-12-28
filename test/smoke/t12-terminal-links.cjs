@@ -8,7 +8,9 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fs, path, f
   fs.writeFileSync(path.join(dir, 't12', 'notes.md'), '# T12 노트\n\n본문\n');
   fs.writeFileSync(path.join(dir, 't12', 'doc.pdf'), makePdf({ pages: 2 }));
   fs.writeFileSync(path.join(dir, 't12', 'src', 'app.js'), 'const a = 1;\nconst b = 2;\nconst c = 3;\n');
-  const launches = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  const readLog = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  const offset = readLog().length;
+  const launches = () => readLog().slice(offset);
   const osc = (target, text) => `\x1b]8;;${target}\x07${text}\x1b]8;;\x07`;
   const lines = {
     plain: 'plain https://example.com/t12-plain end',

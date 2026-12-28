@@ -45,13 +45,19 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, path
     const card = `[...document.querySelectorAll('.ct-need')].find(node => node.textContent.includes('어느 색으로'))`, press = decision => evaluate(`${card}.querySelector('[data-decision="${decision}"]').click(); 0`);
     const typed = () => evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY).translateToString(true).replace(/^❯/, '').trim(); })()`); // 프롬프트에 친 글자. 셸이 뒤에 지난 명령을 흐리게 제안할 수 있다
     await waitFor(() => evaluate(`${card}?.querySelectorAll('[data-decision^=choice-]').length === 2`), 'choices in control');
-    assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.ct-need-acts button')].map(b => b.textContent)`), ['파랑', '초록', '이동', '10분 뒤에']);
+    assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.ct-need-acts button')].map(b => b.textContent)`), ['파랑', '초록', '요청 보기', '10분 뒤에']);
     assert.equal(await evaluate(`Boolean([...document.querySelectorAll('.sn-need-row')].find(node => node.textContent.includes('어느 색으로'))?.querySelector('[data-decision=choice-2]'))`), true, '왼쪽 목록에도 같은 단추가 있다');
     await shot('9f-question-control');
     await press('choice-2');
     await sleep(400);
     assert.equal(await typed(), '', '터미널에 질문이 없으면 보내지 않는다');
-    await evaluate(`new Promise(ok => ${pane}.terminal.write(${q('\x1b7\r\n  어느 색으로 할까요?\r\n  ❯ 1. 파랑\r\n    2. 초록\r\n    3. Type something else\x1b8')}, ok)).then(() => true)`);
+    // 커서가 맨 아래에 있어도 셸의 입력 줄을 밀어내지 않는 빈 영역에 질문을 그린다.
+    await evaluate(`new Promise(ok => {
+      const term = ${pane}.terminal;
+      const top = term.buffer.active.cursorY >= 4 ? 1 : term.buffer.active.cursorY + 2;
+      const lines = ['어느 색으로 할까요?', '❯ 1. 파랑', '  2. 초록', '  3. Type something else'];
+      term.write('\\x1b7' + lines.map((text, i) => '\\x1b[' + (top + i) + ';1H\\x1b[2K  ' + text).join('') + '\\x1b8', ok);
+    }).then(() => true)`);
     await press('choice-2');
     await waitFor(async () => (await typed()).startsWith('2'), 'choice sent');
     await evaluate(`api.input(${pane}.id, String.fromCharCode(27)).then(() => true)`);
@@ -88,6 +94,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, path
     assert.equal(await evaluate("hermitNotices.list().some(notice => notice.text.startsWith('미룬 일이 아직 기다립니다'))"), true);
   } finally {
     await evaluate('window.__realTimeout && (window.setTimeout = window.__realTimeout); hermitSidePanel.bringBack(); hermitControl.close(); 0').catch(() => {});
+    // 선택 입력 검사에서 중단돼도 공유 시험 셸의 다음 명령 앞에 숫자가 남지 않게 한다.
+    await evaluate(`api.input(${pane}.id, String.fromCharCode(27)).then(() => true)`);
     await mark('returned;claude;0;' + runId).catch(() => {});
     await evaluate(`(() => { const p = ${pane}, s = ${q(saved)}; p.agentState = s.agentState; p.agentName = s.agentName; return true; })()`).catch(() => {});
     fs.rmSync(file, { force: true });

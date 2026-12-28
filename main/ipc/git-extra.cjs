@@ -3,12 +3,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const changes = require('../../changes.cjs');
-const checkpoints = require('../../checkpoints.cjs');
+const discardGuard = require('../discard-guard.cjs');
 const files = require('../files.cjs');
 
 const { git, gh, githubRepository } = changes;
 const STASH_REF = /^stash@\{\d+\}$/;
-const DISCARD_TASK_ID = '00000000-0000-0000-0000-000000000001';
 
 async function repoRoot(cwd) {
   if (!cwd) return null;
@@ -161,10 +160,16 @@ async function gitPullFf(cwd) {
   }
 }
 
-async function gitDiscard(cwd, file, kind) {
+async function previewDiscard(cwd, file, kind) {
+  const root = await repoRoot(cwd);
+  if (!root || !safeRelative(file)) throw new Error('작업 폴더와 파일을 확인하세요.');
+  return discardGuard.preview(root, file, kind);
+}
+
+async function gitDiscard(cwd, file, kind, expected, applying) {
   const root = await repoRoot(cwd);
   if (!root) throw new Error('Git 저장소가 아닙니다.');
-  const rel = String(file ?? '').replace(/\\/g, '/').trim();
+  const rel = String(file ?? '').replace(/\\/g, '/');
   if (!rel || path.isAbsolute(rel) || rel.split('/').includes('..') || rel === '.git' || rel.startsWith('.git/')) {
     throw new Error('허용되지 않은 파일 경로입니다.');
   }
@@ -172,19 +177,11 @@ async function gitDiscard(cwd, file, kind) {
   const relCheck = path.relative(root, full);
   if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) throw new Error('저장소 밖 파일입니다.');
 
-  // 버리기 전 자동 백업(checkpoints.cjs)으로 10초 되돌리기 토스트를 지원한다.
-  let backupRef = null;
-  try {
-    const snap = await checkpoints.createCheckpoint(root, DISCARD_TASK_ID, rel);
-    backupRef = snap?.ref ?? null;
-  } catch {}
-
-  if (kind === 'new') {
-    await fs.rm(full, { recursive: true, force: true });
-  } else {
-    await git(root, ['restore', '--worktree', '--', rel]);
-  }
-  return { ok: true, backupRef, backupTaskId: DISCARD_TASK_ID, root };
+  const backup = await discardGuard.discard(root, rel, kind, expected, () => {
+    applying?.();
+    return kind === 'new' ? fs.unlink(full) : git(root, ['restore', '--worktree', '--', rel]);
+  });
+  return { ok: true, ...backup, root };
 }
 
 async function gitStashList(cwd) {
@@ -473,7 +470,7 @@ function gitWithInput(root, args, input, timeout = 20000) {
   });
 }
 
-async function gitApplyPatch(cwd, patch, options) {
+async function gitApplyPatch(cwd, patch, options, applying) {
   const root = await repoRoot(cwd);
   if (!root) throw new Error('Git 저장소가 아닙니다.');
   const rel = checkPatch(patch);
@@ -491,23 +488,26 @@ async function gitApplyPatch(cwd, patch, options) {
   const flags = [...(cached ? ['--cached'] : []), ...(reverse ? ['--reverse'] : [])];
   try { await gitWithInput(root, ['apply', '--check', ...flags, '-'], patch); }
   catch (error) { throw new Error('patch를 적용할 수 없습니다(파일이 그사이 바뀌었을 수 있습니다): ' + String(error.message).split('\n')[0]); }
-  let backupRef = null;
-  if (!cached) {
-    try { backupRef = (await checkpoints.createCheckpoint(root, DISCARD_TASK_ID, rel))?.ref ?? null; } catch {}
-  }
-  await gitWithInput(root, ['apply', ...flags, '-'], patch);
-  return { ok: true, file: rel, cached, reverse, backupRef, backupTaskId: DISCARD_TASK_ID, root };
+  const apply = () => gitWithInput(root, ['apply', ...flags, '-'], patch);
+  const backup = cached ? { backupRef: null } : await discardGuard.discard(root, rel, 'unstaged', options?.expected, () => { applying?.(); return apply(); });
+  if (cached) await apply();
+  return { ok: true, file: rel, cached, reverse, ...backup, root };
 }
 
 module.exports = context => {
   const { handle } = context;
-  handle('git-apply-patch', (cwd, patch, options) => gitApplyPatch(cwd, patch, options));
+  const progress = id => () => {
+    if (typeof id === 'string' && !context.getWindow?.()?.isDestroyed()) context.send?.('discard-applying', id);
+  };
+  handle('git-apply-patch', (cwd, patch, options) => gitApplyPatch(cwd, patch, options, progress(options?.discardId)));
   handle('git-blob', (cwd, ref, relative, options) => gitBlob(cwd, ref, relative, options));
   handle('git-branches', cwd => gitBranches(cwd));
   handle('git-checkout', (cwd, options) => gitCheckout(cwd, options));
   handle('git-fetch', cwd => gitFetch(cwd));
   handle('git-pull-ff', cwd => gitPullFf(cwd));
-  handle('git-discard', (cwd, file, kind) => gitDiscard(cwd, file, kind));
+  handle('git-discard-preview', previewDiscard);
+  handle('git-discard', (cwd, file, kind, expected, id) => gitDiscard(cwd, file, kind, expected, progress(id)));
+  handle('git-discard-undo', discardGuard.undo);
   handle('git-stash-list', cwd => gitStashList(cwd));
   handle('git-stash-push', (cwd, options) => gitStashPush(cwd, options));
   handle('git-stash-pop', (cwd, ref) => gitStashAction(cwd, 'pop', ref));
@@ -526,6 +526,8 @@ module.exports.gitBlob = gitBlob;
 module.exports.gitBranches = gitBranches;
 module.exports.gitCheckout = gitCheckout;
 module.exports.gitDiscard = gitDiscard;
+module.exports.previewDiscard = previewDiscard;
+module.exports.undoDiscard = discardGuard.undo;
 module.exports.gitStashList = gitStashList;
 module.exports.gitStashPush = gitStashPush;
 module.exports.gitStashAction = gitStashAction;

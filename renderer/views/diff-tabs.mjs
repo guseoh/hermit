@@ -105,6 +105,7 @@ function renderDiff(tab) {
     for (const row of rows) {
       const line = document.createElement('div');
       line.className = 'diff-line ' + row.type;
+      line.dataset.position = row.newNumber ? 'n' + row.newNumber : row.oldNumber ? 'o' + row.oldNumber : '';
       if (row.type === 'hunk') {
         const header = document.createElement('span');
         header.className = 'diff-hunk';
@@ -124,6 +125,7 @@ function renderDiff(tab) {
         line.append(header);
       } else {
         line.className = 'diff-pair';
+        line.dataset.position = pair.right?.newNumber ? 'n' + pair.right.newNumber : pair.left?.oldNumber ? 'o' + pair.left.oldNumber : '';
         const side = (row, which) => {
           const half = document.createElement('span');
           half.className = 'diff-half ' + (row ? (row.type === 'context' ? 'context' : row.type) : 'blank');
@@ -144,7 +146,26 @@ function renderDiff(tab) {
   body.replaceChildren(fragment);
 }
 
+function alignDiff(from, to) {
+  if (!from || !to || !to.clientHeight) return;
+  const top = from.getBoundingClientRect().top;
+  const row = [...from.querySelectorAll('[data-position]')].find(node => node.dataset.position && node.getBoundingClientRect().bottom > top);
+  const target = row && to.querySelector('[data-position="' + row.dataset.position + '"]');
+  if (target) to.scrollTop += target.getBoundingClientRect().top - to.getBoundingClientRect().top;
+}
+function linkPreview(tab) {
+  if (typeof chosenPatch === 'undefined' || !chosenPatch || !tab.workArea || tab.diffEntry.ignoreWhitespace) return;
+  const patch = chosenPatch;
+  if (!['cwd', 'kind', 'name', 'base', 'target'].every(key => (patch[key] ?? null) === (tab.diffEntry[key] ?? null))) return;
+  const source = document.getElementById('patch-lines');
+  const body = tab.host.querySelector('.diff-tab-body');
+  if (patch.content === tab.diffContent) alignDiff(source, body);
+  body.onscrollend = () => {
+    if (patch === chosenPatch && patch.content === tab.diffContent && !tab.diffEntry.ignoreWhitespace) alignDiff(body, source);
+  };
+}
 async function loadDiff(tab) {
+  const request = tab.diffRequest = (tab.diffRequest || 0) + 1;
   const { cwd, name, kind, base, ignoreWhitespace } = tab.diffEntry;
   // F9: binary true = 바이너리면 정보 객체로, 'always' = SVG를 이미지로 비교할 때(텍스트여도 정보 객체로).
   const options = { ignoreWhitespace: Boolean(ignoreWhitespace), binary: tab.diffEntry.svgImage ? 'always' : true,
@@ -152,6 +173,7 @@ async function loadDiff(tab) {
   let result;
   try { result = kind === 'base' ? await api.reviewDiff(cwd, base, name, options) : await api.gitDiff(cwd, name, kind, options); }
   catch (error) { result = ipcMessage(error); }
+  if (request !== tab.diffRequest) return;
   tab.binaryText = undefined;
   if (result && typeof result === 'object' && result.binary === true) { tab.diffBinary = result; tab.diffContent = ''; }
   else { tab.diffBinary = null; tab.diffContent = String(result ?? ''); }
@@ -169,7 +191,8 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   const existing = diffTabs.get(key);
   if (existing?.workArea) {
     if (!saved) activateWorkAreaTab(existing);
-    loadDiff(existing);
+    await loadDiff(existing);
+    if (!saved) linkPreview(existing);
     return existing;
   }
   const host = document.createElement('section');
@@ -283,6 +306,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   attachWorkAreaTab(tab, area, !saved);
   if (!saved) activateWorkAreaTab(tab);
   await loadDiff(tab);
+  if (!saved) linkPreview(tab);
   return tab;
 }
 

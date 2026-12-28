@@ -1,6 +1,6 @@
 // 상태바 사용량 단추 하나(설계 §6): 세 에이전트의 5시간·주간을 함께 보이고, 누르면 전체 보기가 열린다.
 // 에이전트별 상세는 그 안의 탭에서 본다.
-module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
+module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, path, profile }) => {
   const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
   const nowSec = Math.floor(Date.now() / 1000);
   await evaluate(`window.hermitAgentUsage.setDataForTest({
@@ -58,7 +58,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   await sleep(350);
   await evaluate('byId("usage-button").click(); 0');
   await waitFor(() => evaluate('byId("agent-usage-popover").matches(":popover-open")'), 'usage popover reopen');
+  const folder = path.join(profile, 'claude-config', 'projects', 'local-usage');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'today.jsonl'), JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(),
+    message: { id: 'usage-test', model: 'claude-test', usage: { input_tokens: 17, output_tokens: 6 } } }) + '\n');
   await evaluate('byId("agent-usage-popover").querySelector(".usage-row[data-provider=claude]").click(); 0');
+  await waitFor(() => evaluate('byId("agent-usage-popover").textContent.includes("오늘 로컬 토큰") && byId("agent-usage-popover").textContent.includes("23 ·")'), '상세에서만 오늘 로컬 집계');
   assert.equal(await detailProvider(), 'claude');
   assert.equal(await evaluate('byId("agent-usage-popover").querySelectorAll(".usage-window").length'), 2);
   assert.ok(await evaluate('byId("agent-usage-popover").textContent.includes("Pro")'));

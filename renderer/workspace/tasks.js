@@ -150,7 +150,10 @@ function setReview(mode, manual = true) {
   if (manual && mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
   if (mode === 'results') renderResults();
   if (mode === 'files') window.refreshFilesView?.();
-  if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
+  if (mode === 'search') {
+    window.filesRootMaybeChanged?.();
+    requestAnimationFrame(() => { if (panel.dataset.review === 'search') byId('search-query').focus(); });
+  }
   if (mode === 'changes') refreshGit();
   else document.body.classList.remove('diff-wide');
   if (mode === 'github') { refreshGitHub(); window.recheckPullRequests?.(300); }

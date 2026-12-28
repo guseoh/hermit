@@ -39,7 +39,7 @@
 #results-panel #results-actions { padding: 6px 8px 6px 12px; gap: 6px; }
 #results-panel .results-selection-bar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--mono); font-size: var(--text-2xs); }
 #results-panel #select-all, #results-panel #clear-selected-results {
-  min-height: 22px; height: 22px; padding: 0 4px; border: 0; box-shadow: none; background: transparent;
+  min-height: 26px; height: 26px; padding: 0 4px; border: 0; box-shadow: none; background: transparent;
   color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400;
 }
 #results-panel #select-all:hover, #results-panel #clear-selected-results:hover { color: var(--foreground); background: transparent; }
@@ -49,7 +49,7 @@
 #results-panel .github-controls { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
 #results-panel .github-view-switch { align-self: flex-start; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); }
 #results-panel .github-view-switch button {
-  min-height: 22px; height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); box-shadow: none;
+  min-height: 26px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); box-shadow: none;
   background: transparent; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 500;
 }
 #results-panel .github-view-switch button[aria-pressed=true] { background: var(--background); color: var(--foreground); }
@@ -75,9 +75,9 @@
 .github-issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
 .github-issue-actions button { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
 .github-issue-lead-badge, .github-pr-lead-badge {
-  min-height: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--ring) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  min-height: 26px; height: 26px; padding: 0 8px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-subtle);
+  background: var(--surface-float);
   color: var(--foreground); font-size: var(--text-2xs); font-weight: 500;
 }
 .issue-lead-form { display: grid; gap: 10px; }
@@ -88,9 +88,9 @@
 .issue-lead-summary { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .github-pr-item { display: grid; gap: 2px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); padding-bottom: 4px; }
 .github-pr-extras { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 4px 24px; }
-.github-pr-review-btn { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); }
+.github-pr-review-btn { min-height: 26px; height: 26px; padding: 0 8px; font-size: var(--text-2xs); }
 .dag-integration { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.dag-pr-link { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); }
+.dag-pr-link { min-height: 26px; height: 26px; padding: 0 8px; font-size: var(--text-2xs); }
 
 /* 결과 행 한 줄: ✓ 0  npm test            14:02  3.2s. 체크 상자 대신 행 강조로 선택을 보인다. */
 #commands .result-row { border-radius: 0; }
@@ -141,3 +141,6 @@
 .artifact-pair figure { margin: 0; display: grid; gap: 4px; }
 .artifact-pair img { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .artifact-pair figcaption { font: var(--text-2xs) var(--mono); color: var(--muted-foreground); }
+
+.issue-lead-form details pre { white-space: pre-wrap; overflow: auto; max-height: 22vh; overflow-wrap: anywhere; }
+.issue-lead-form textarea { min-width: 0; width: 100%; resize: vertical; }

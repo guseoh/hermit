@@ -20,6 +20,21 @@ export const BLOCKED_REASONS = Object.freeze(['conflict', 'uncommitted', 'scope'
 const ACTIVE = new Set(['running', 'verifying']);
 const SETTLED = new Set(['done', 'skipped']);
 
+// 대기 중인 단계에서 실제로 실패하거나 차단된 선행 단계까지만 거슬러 올라간다.
+export function blockingSteps(nodes, id) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const seen = new Set(), result = [];
+  function visit(key) {
+    const n = byId.get(key);
+    if (!n || seen.has(key) || SETTLED.has(n.status)) return;
+    seen.add(key);
+    if (n.status === 'failed' || n.status === 'blocked') result.push(n);
+    else if (n.status === 'pending') for (const dep of n.dependsOn ?? []) visit(dep);
+  }
+  if (byId.get(id)?.status === 'pending') visit(id);
+  return result;
+}
+
 const str = (value, max) => String(value ?? '').trim().slice(0, max);
 
 // 계획의 노드 하나를 계약 칸으로 맞춘다(검사는 validatePlan이 한다).

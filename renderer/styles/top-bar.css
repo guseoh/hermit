@@ -214,6 +214,7 @@ body.dragging-tab iframe {
 
 /* ── ASCII 아트 시작 화면 (TUI Welcome) ─────────────────────────────── */
 .welcome-tui {
+  min-width: 0;
   width: min(560px, 100%);
   display: flex;
   flex-direction: column;
@@ -249,7 +250,7 @@ body.dragging-tab iframe {
 }
 .welcome-key-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 6px 10px;
 }
 .welcome-key-btn {
@@ -272,19 +273,23 @@ body.dragging-tab iframe {
   border-color: color-mix(in srgb, var(--pane-border-active) 55%, var(--border-strong));
   background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
+.welcome-key-btn > .agent-tile { flex: none; }
+.welcome-key-btn > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .welcome-key-cap {
   display: inline-grid;
   place-items: center;
   min-width: 22px;
   height: 20px;
+  margin-left: auto;
   padding: 0 5px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  color: var(--pane-border-active);
+  color: var(--ink-secondary);
   font-family: var(--mono);
   font-size: var(--text-2xs);
   font-weight: 600;
 }
+.welcome-key-hint + .welcome-key-cap { margin-left: 0; }
 .welcome-key-hint {
   margin-left: auto;
   color: var(--faint-foreground);
@@ -310,7 +315,7 @@ body.dragging-tab iframe {
 /* v2 C3: 최근 작업 카드. 바탕은 표면색, 색은 쓰지 않는다(브랜드 마크만). */
 .welcome-recent { display: flex; flex-direction: column; gap: 6px; }
 .welcome-recent-head { color: var(--muted-foreground); font-family: var(--font); font-size: var(--text-2xs); font-weight: 600; letter-spacing: .05em; }
-.welcome-recent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 10px; }
+.welcome-recent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 6px 10px; }
 .welcome-recent-card { display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 46px; padding: 6px 10px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); font-family: var(--font); text-align: left; }
 .welcome-recent-card:hover:not(:disabled) { border-color: var(--border-strong); background: var(--secondary); }

@@ -506,6 +506,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
     pane.section.append(bar);
     pane.searchBar = { bar, input, open: () => {
+      const target = pane.tab?.name || pane.promptDirectory || pane.cwd || '현재 터미널';
+      bar.setAttribute('aria-label', target + ' 검색');
+      input.title = target + ' · Enter 다음 · Shift+Enter 이전 · Esc 닫기';
+      input.placeholder = target + '에서 찾기';
+      input.setAttribute('aria-label', target + ' 터미널에서 찾기');
       bar.hidden = false;
       const selected = pane.terminal.getSelection();
       if (selected && !selected.includes('\n')) input.value = selected;

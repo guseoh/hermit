@@ -1,3 +1,4 @@
+import { maskSecrets as maskBackupSecrets } from '../core/chat-bridge.mjs';
 // 설정 허브(renderer/views/settings-hub.mjs): #app-settings 대화상자를 7개 탭으로 나눈다.
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
@@ -117,7 +118,8 @@ function buildAppearancePane() {
   dialog.addEventListener('close', () => { palette.open = false; });
   const render = () => {
     const current = config().scheme;
-    schemeName.textContent = schemes[current]?.name ?? '앱 테마 따르기';
+    const density = { compact: '컴팩트', normal: '기본', relaxed: '여유' }[window.hermitRicing?.get()?.uiDensity] || '기본';
+    schemeName.textContent = [appTheme() === 'light' ? '밝은 앱' : '어두운 앱', schemes[current]?.name ?? '앱 테마 따르기', density].join(' · ');
     grid.replaceChildren(...['auto', ...Object.keys(schemes)].map(id => {
       const option = el('button', 'scheme-card');
       option.type = 'button';
@@ -440,11 +442,11 @@ function buildAppearancePane() {
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
-      row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
-      row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
-      row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
       advanced(
+        row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
+        row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
+        row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
+        row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
         row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
         row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
         row('터미널 캔버스 텍스처', '입력·선택을 방해하지 않는 은은한 도트·주사선·글로우 질감.', textureSeg),
@@ -704,7 +706,7 @@ function diagnosticsRow() {
   btn.type = 'button';
   btn.dataset.setting = 'app-diagnostics';
   btn.onclick = () => { dialog.close(); window.hermitDiagnostics().catch(report); };
-  return row('앱 진단과 로그', '버전·상태·오류 기록을 보고 파일로 저장. 자동으로 보내지 않습니다', btn);
+  return row('앱 진단과 로그', '앱 버전·서비스 상태·최근 오류를 포함합니다. 경로와 비밀 값을 가린 내용을 확인한 뒤 복사하거나 저장하세요.', btn);
 }
 
 function buildWorkspacePane(...fieldsets) {
@@ -977,7 +979,14 @@ function buildWorkspacePane(...fieldsets) {
       open.onclick = () => { dialog.close(); restoreWorkspaceLayout(entry).catch(report); };
       const remove = el('button', 'ghost', '삭제');
       remove.type = 'button';
-      remove.onclick = () => { const next = loadToolSettings(layoutKey); delete next[key]; localStorage.setItem(layoutKey, JSON.stringify(next)); render(); };
+      remove.onclick = async () => {
+        if (!await confirmAction({ title: '저장한 배치 1개를 삭제할까요?', target: key, result: '열린 작업은 유지됩니다. 삭제한 배치는 복구할 수 없습니다.', confirmLabel: '1개 삭제', danger: true })) return;
+        const next = loadToolSettings(layoutKey);
+        if (JSON.stringify(next[key]) !== JSON.stringify(entry)) return render();
+        delete next[key];
+        localStorage.setItem(layoutKey, JSON.stringify(next));
+        render();
+      };
       actions.append(open, remove);
       line.append(text, actions);
       return line;
@@ -992,8 +1001,13 @@ const dirtyChecks = [];
 // 탭의 카드 가운데 고른 화면의 것만 남긴다. 숨김은 data-page-off로만 해 찾기(hidden)와 섞이지 않는다.
 let activePage = homeOf('appearance');
 const pageButtons = new Map();
+const pagePicker = el('select', 'settings-page-picker');
+pagePicker.setAttribute('aria-label', '설정 분류 선택');
+pagePicker.onchange = () => pageButtons.get(pagePicker.value)?.click();
+const focusPage = id => (pagePicker.offsetWidth ? pagePicker : pageButtons.get(id))?.focus({ preventScroll: true });
 function showPage(page) {
   activePage = page;
+  pagePicker.value = page.id;
   for (const [id, btn] of pageButtons) { const on = id === page.id; btn.setAttribute('aria-selected', String(on)); btn.tabIndex = on ? 0 : -1; }
   for (const [tab, elements] of panes) for (const pane of elements) for (const node of pane.children) {
     const head = node.classList.contains('settings-hub-section-head') && !node.dataset.settingsPage;
@@ -1006,7 +1020,7 @@ function selectPage(pageId, focus = false) {
   const page = pageById(pageId);
   if (!page) return;
   selectTab(page.tab, false, page);
-  if (focus) pageButtons.get(page.id)?.focus();
+  if (focus) focusPage(page.id);
 }
 /** 어느 카드 안의 것이든 보이게 한다(진단·상태줄에서 그 항목으로 바로 갈 때). */
 function revealSetting(node) {
@@ -1026,7 +1040,7 @@ function selectTab(tabId, focus = false, page = homeOf(tabId)) {
   for (const [id, elements] of panes) for (const node of elements) node.hidden = id !== tabId;
   const scrollBody = dialog.querySelector('.settings-hub-body');
   if (scrollBody) scrollBody.scrollTop = 0;
-  if (focus) pageButtons.get(page.id)?.focus();
+  if (focus) focusPage(page.id);
   if (dialog?.open) builders[tabId]?.refresh?.();
 }
 
@@ -1035,6 +1049,20 @@ function refreshActiveTab() { builders[activeTab]?.refresh?.(); }
 function initSettingsHub() {
   if (!dialog || !form || dialog.classList.contains('settings-hub')) return;
   dialog.classList.add('settings-hub');
+  // 184px 분류와 22px 간격을 빼고 본문이 420px일 때 접는다.
+  let compact = false;
+  const sizing = new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (!width || !dialog.open) return;
+    const next = compact ? width < 642 : width <= 626;
+    if (next === compact) return;
+    const focused = document.activeElement;
+    const move = focused === pagePicker || focused?.closest?.('.settings-page-group');
+    compact = next;
+    form.toggleAttribute('data-single-column', compact);
+    if (move) focusPage(activePage.id);
+  });
+  sizing.observe(form);
   const notificationsFieldset = form.elements['notifications']?.closest('fieldset');
   // 실행 서비스(실험) 묶음은 예전에 탭 묶음 위에 그대로 남아 설정 창 높이의 3분의 1을 차지했다. 작업공간 탭으로 옮긴다.
   const serviceFieldset = form.elements['execution-service']?.closest('fieldset');
@@ -1050,7 +1078,14 @@ function initSettingsHub() {
   searchInput.type = 'search';
   searchInput.placeholder = '설정 검색…';
   searchInput.setAttribute('aria-label', '설정 검색');
-  nav.append(searchInput);
+  nav.append(searchInput, pagePicker);
+  searchInput.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !searchInput.value || event.isComposing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    searchInput.value = '';
+    applySettingsSearch('');
+  });
 
   // 목록: 묶음 아래 작은 화면들(core/settings-pages.mjs).
   for (const { group, pages } of pageGroups()) {
@@ -1066,6 +1101,7 @@ function initSettingsHub() {
         if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
         selectPage(page.id);
       };
+      pagePicker.add(new Option(group + ' / ' + page.label, page.id));
       pageButtons.set(page.id, btn);
       box.append(btn);
     }
@@ -1073,7 +1109,7 @@ function initSettingsHub() {
   }
   // 세로 탭 목록: 위아래 화살표, Home·End로 옮긴다.
   nav.addEventListener('keydown', event => {
-    if (event.target === searchInput) return;
+    if (event.target === searchInput || event.target === pagePicker) return;
     const ids = [...pageButtons.keys()], index = ids.indexOf(activePage.id);
     const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: ids.length - 1 }[event.key];
     if (next === undefined) return;
@@ -1084,7 +1120,10 @@ function initSettingsHub() {
   body.setAttribute('role', 'tabpanel');
   const pageHead = el('div', 'settings-page-head');
   pageHead.append(el('h3'), el('p', 'settings-hub-muted'));
-  body.append(pageHead);
+  const results = el('p', 'settings-search-summary');
+  results.setAttribute('role', 'status');
+  results.hidden = true;
+  body.append(pageHead, results);
   const add = (id, built) => {
     builders[id] = built;
     panes.set(id, [built.element]);
@@ -1105,9 +1144,12 @@ function initSettingsHub() {
     const alternatives = settingsQueryAlternatives(raw);
     const tokens = alternatives[0] ?? [];
     body.toggleAttribute('data-searching', tokens.length > 0);
+    results.hidden = !tokens.length;
+    const hits = new Set();
+    body.scrollTop = 0;
     for (const [id, elements] of panes) {
       for (const paneEl of elements) {
-        const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
+        const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row, .cli-status-item');
         const cards = paneEl.querySelectorAll('.settings-hub-card, fieldset');
         const folds = paneEl.querySelectorAll('.settings-hub-advanced');
         if (!tokens.length) {
@@ -1121,26 +1163,36 @@ function initSettingsHub() {
         for (const r of rows) {
           const cardHead = r.closest('.settings-hub-card, fieldset')?.querySelector('.settings-hub-card-head, legend')?.textContent ?? '';
           const ariaLabels = [...r.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(' ');
-          const haystack = ((r.textContent ?? '') + ' ' + cardHead + ' ' + ariaLabels + ' ' + (r.dataset.searchKeywords ?? '')).toLowerCase();
-          const hit = matchesSettingsQuery(haystack, alternatives);
+          const page = pageOf(id, r.closest('[data-settings-page]')?.dataset.settingsPage);
+          const haystack = (page.group + ' ' + page.label + ' ' + (r.textContent ?? '') + ' ' + cardHead + ' ' + ariaLabels + ' ' + (r.dataset.searchKeywords ?? '')).toLowerCase();
+          const normalizeKey = value => value.toLowerCase().replace(/control/g, 'ctrl').replace(/[+\s-]/g, '');
+          const combo = r.querySelector('.keymap-key, kbd')?.textContent;
+          const hit = matchesSettingsQuery(haystack, alternatives) ||
+            Boolean(combo && normalizeKey(raw) && normalizeKey(combo).includes(normalizeKey(raw)));
           r.hidden = !hit;
           if (hit) anyInPane = true;
         }
         // 접힌 '고급'에서 찾았으면 펼쳐 보이고, 검색을 지우면 다시 접는다.
         for (const box of folds) {
-          box.hidden = ![...box.querySelectorAll('.settings-hub-row')].some(r => !r.hidden);
+          box.hidden = ![...box.querySelectorAll('.settings-hub-row, .cli-status-item')].some(r => !r.hidden);
           if (!box.hidden && !box.open) { box.open = true; box.dataset.searchOpened = 'true'; }
         }
         for (const c of cards) {
-          const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row')];
+          const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row, .cli-status-item')];
           if (!cardRows.length) {
             c.hidden = !matchesSettingsQuery(c.textContent ?? '', alternatives);
           } else c.hidden = !cardRows.some(r => !r.hidden);
-          if (!c.hidden) anyInPane = true;
+          if (!c.hidden) {
+            anyInPane = true;
+            const page = pageOf(id, c.closest('[data-settings-page]')?.dataset.settingsPage);
+            c.dataset.resultPath = page.group + ' / ' + page.label;
+            hits.add(page.id);
+          }
         }
         paneEl.hidden = !anyInPane;
       }
     }
+    results.textContent = hits.size ? '설정 ' + hits.size + '개 분류에서 찾음 · Esc로 검색 닫기' : '일치하는 설정이 없습니다. Esc로 검색을 지우세요.';
   }
   searchInput.addEventListener('input', () => applySettingsSearch(searchInput.value));
 
@@ -1149,16 +1201,28 @@ function initSettingsHub() {
     'hermit-terminal-config-v1', 'hermit-ricing-v1', 'hermit-prefix-v1', 'hermit-keybindings-v1',
     'hermit-snippets-v1', 'hermit-space-meta-v1', 'hermit-terminal-list-v1', 'hermit-profiles-v1', 'hermit-watchers-v1'
   ];
+  const backupNames = ['터미널', '화면 구성', '리더 키', '단축키', '스니펫', '프로젝트 꾸미기', '터미널 목록', '프로필', '감시 규칙'];
+  const backupName = key => backupNames[backupKeys.indexOf(key)] || key;
   const exportBtn = el('button', 'ghost settings-backup-btn', '설정 내보내기');
   exportBtn.type = 'button';
   exportBtn.title = '터미널·라이싱·단축키·스니펫 설정을 JSON으로 복사합니다';
   exportBtn.onclick = async () => {
+    const excluded = [];
     const payload = { version: 1, exportedAt: new Date().toISOString(), values: {} };
     for (const key of backupKeys) {
       const val = localStorage.getItem(key);
-      if (val !== null) payload.values[key] = val;
+      if (val === null) continue;
+      // 일부 필드를 빈 값으로 복원하는 일을 막기 위해 민감한 묶음 전체를 뺀다.
+      if (maskBackupSecrets(val).masked || /"(?:env|environment|password|token|api[_-]?key|secret)"\s*:/i.test(val)) excluded.push(backupName(key));
+      else payload.values[key] = val;
     }
     try {
+      if (!await confirmAction({
+        title: '설정 JSON을 복사할까요?',
+        target: Object.keys(payload.values).map(backupName).join(', ') || '내보낼 항목 없음',
+        result: excluded.length ? '민감한 값이 있을 수 있어 제외 · ' + excluded.join(', ') : '스니펫과 개인 경로가 포함될 수 있습니다.',
+        confirmLabel: '복사'
+      })) return;
       await api.copy(JSON.stringify(payload, null, 2));
       toast('설정 JSON을 클립보드에 복사했습니다.', { kind: 'info', timeout: 2200 });
     } catch (error) { report(error); }
@@ -1174,19 +1238,41 @@ function initSettingsHub() {
     area.placeholder = '{ "version": 1, "values": { ... } }';
     const applyBtn = el('button', 'primary', '가져오기 적용');
     applyBtn.type = 'button';
-    applyBtn.onclick = () => {
+    applyBtn.onclick = async () => {
       try {
-        const parsed = JSON.parse(area.value);
+        const source = area.value;
+        const parsed = JSON.parse(source);
         const values = parsed?.values && typeof parsed.values === 'object' ? parsed.values : null;
         if (!values) throw new Error('올바른 Hermit 설정 JSON 형식이 아닙니다.');
-        let applied = 0;
-        for (const key of backupKeys) {
-          if (typeof values[key] === 'string') {
+        const before = new Map(backupKeys.map(key => [key, localStorage.getItem(key)]));
+        const changed = backupKeys.filter(key => typeof values[key] === 'string' && before.get(key) !== values[key]);
+        if (!changed.length) throw new Error('달라지는 설정이 없습니다.');
+        if (!await confirmAction({
+          title: '변경될 설정을 확인하세요',
+          target: changed.map(backupName).join(', '),
+          details: [['유지', backupKeys.filter(key => !changed.includes(key)).map(backupName).join(', ') || '없음']],
+          result: '기존 값을 덮어씁니다. 일부 설정은 앱을 다시 시작해야 반영됩니다.',
+          confirmLabel: '가져오기 적용', danger: true
+        })) return;
+        if (!area.isConnected || area.value !== source || changed.some(key => localStorage.getItem(key) !== before.get(key))) throw new Error('설정이 변경되었습니다. 다시 확인하세요.');
+        const written = [];
+        try {
+          for (const key of changed) {
             localStorage.setItem(key, values[key]);
-            applied++;
+            written.push(key);
           }
+        } catch (error) {
+          const missed = [];
+          for (const key of written.reverse()) {
+            try {
+              const previous = before.get(key);
+              if (previous == null) localStorage.removeItem(key);
+              else localStorage.setItem(key, previous);
+            } catch { missed.push(backupName(key)); }
+          }
+          throw new Error('설정을 저장하지 못했습니다. ' + (missed.length ? '복구 필요 · ' + missed.join(', ') : '기존 설정을 유지했습니다.') + ' ' + error.message);
         }
-        if (!applied) throw new Error('적용할 수 있는 설정 항목이 없습니다.');
+        const applied = written.length;
         window.hermitRicing?.apply?.();
         window.hermitTerminalConfig?.applyAll?.();
         refreshActiveTab();
@@ -1199,7 +1285,15 @@ function initSettingsHub() {
     content.append(note, area, applyBtn);
   };
   if (actionsBar) {
-    actionsBar.prepend(exportBtn, importBtn);
+    const backup = el('select', 'settings-backup-picker');
+    backup.setAttribute('aria-label', '설정 백업과 가져오기');
+    for (const label of ['더 보기', exportBtn.textContent, importBtn.textContent]) backup.add(new Option(label));
+    backup.onchange = () => {
+      const target = [null, exportBtn, importBtn][backup.selectedIndex];
+      backup.selectedIndex = 0;
+      target?.click();
+    };
+    actionsBar.prepend(backup, exportBtn, importBtn);
     form.insertBefore(shell, actionsBar);
   } else form.append(shell);
   selectTab('appearance');
@@ -1208,7 +1302,7 @@ function initSettingsHub() {
     if (!dialog.open) return;
     if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
     showPage(activePage.tab === activeTab ? activePage : homeOf(activeTab));
-    pageButtons.get(activePage.id)?.focus({ preventScroll: true });
+    focusPage(activePage.id);
     body.scrollTop = 0;
     refreshActiveTab();
   }).observe(dialog, { attributes: true, attributeFilter: ['open'] });

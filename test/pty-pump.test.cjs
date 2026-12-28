@@ -19,6 +19,25 @@ function harness(options = {}) {
   return { pump, sent, timers, session, fire };
 }
 
+test('다른 셸에 입력한 동안 출력 대기량을 제한하고, 다시 선택하면 남은 에코를 바로 보낸다', () => {
+  const { pump, sent, session } = harness();
+  pump.attach('b', { pause() {}, resume() {} });
+  pump.noteInput('b');
+  const block = 'x'.repeat(128 * 1024);
+  pump.data('a', block);
+  assert.equal(session.paused, 1);
+  pump.data('b', '키');
+  assert.equal(sent.at(-1)[1], '키');
+  pump.ack('a', 16384);
+  assert.equal(session.resumed, 0);
+  pump.noteInput('a');
+  assert.equal(session.resumed, 1);
+  pump.data('a', '값');
+  assert.equal(sent.at(-1)[1], '값');
+  pump.ack('a', block.length + 1 - 16384);
+  assert.equal(pump.state('a').pending, 0);
+});
+
 test('짧게 모아 한 번에 보낸다. 많이 모이면 바로 보낸다', () => {
   const { pump, sent, fire } = harness({ delay: 8, maxBatch: 10 });
   pump.data('a', 'ab');
@@ -57,12 +76,34 @@ test('연속 대량 출력만 16ms로 묶고 입력 에코는 즉시 보낸다',
   assert.equal(sent.length, 5);
 });
 
+test('다른 셸의 출력이 묶음 한도를 채워도 입력 응답을 먼저 보내고 밀린 출력은 순서대로 보낸다', () => {
+  const { pump, sent, session, fire } = harness({ maxBatch: 8, now: () => 1 });
+  pump.attach('b', session);
+  pump.noteInput('a');
+  pump.data('b', '01234567');
+  pump.data('a', '한');
+  assert.deepEqual(sent, [['a', '한']]);
+  fire(4);
+  assert.deepEqual(sent[1], ['b', '01234567']);
+  pump.noteInput('a');
+  pump.data('b', 'abcdefgh');
+  fire(40);
+  assert.deepEqual(sent[2], ['b', 'abcdefgh'], '에코가 없어도 기다림은 끝난다');
+  pump.noteInput('a');
+  pump.data('b', '가'.repeat(16));
+  assert.equal(sent.at(-1)[1].length, 16, '계속 쏟아지면 대기 상한에서 전송한다');
+});
+
 test('그리지 못한 양이 high를 넘으면 멈추고, low 아래로 내려오면 다시 흐른다', () => {
   const { pump, session } = harness({ maxBatch: 1, high: 10, low: 4 });
   pump.data('a', '123456');
   assert.equal(session.paused, 0);
   pump.data('a', '123456');
   assert.equal(session.paused, 1, '12 > 10');
+  pump.ack('a', 3);
+  pump.noteInput('a');
+  assert.equal(session.resumed, 0, '전경 한도에 걸린 출력은 입력으로 풀리지 않는다');
+  pump.data('a', '123');
   pump.data('a', 'xx');
   assert.equal(session.paused, 1, '이미 멈췄으면 다시 멈추지 않는다');
   pump.ack('a', 6);

@@ -2,6 +2,7 @@ import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, l
 import { stateText } from './run-card.mjs';
 import { STATE_NAMES } from '../core/state-names.mjs';
 import { blockedInfo } from '../core/blocked-reasons.mjs';
+import { blockingSteps } from '../core/dag.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
@@ -481,7 +482,7 @@ function draw(force = false) {
   }
   if (!pane) {
     previous = null;
-    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 작업을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
+    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 작업을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('작업 선택', () => openReview('agents')));
     return;
   }
   const item = paneItem(pane);
@@ -611,7 +612,24 @@ function draw(force = false) {
       }
       body.append(detailHead);
       const blockedText = n?.blockedReason ? blockedInfo(n).label : '';
-      body.append(el('p', n?.summaryLine || blockedText || chosen.tip || chosen.detail));
+      const waiting = n?.status === 'pending' && n.dependsOn?.length && !model.error
+        ? '선행 단계 · ' + n.dependsOn.map(id => nodes.get(id)?.title || id).join(', ') : '';
+      body.append(el('p', n?.summaryLine || blockedText || waiting || chosen.tip || chosen.detail));
+      if (n && !model.error) {
+        for (const cause of blockingSteps(run.nodes, n.id)) {
+          const reason = cause.blockedReason ? blockedInfo(cause).label : stateText(steps.find(s => s.id === cause.id)?.state);
+          const jump = action('원인 보기 · ' + cause.title + ' · ' + reason, () => {
+            selected = cause.id;
+            draw(true);
+            const target = [...host.querySelectorAll('.progress-graph button')].find(b => b.dataset.nodeId === selected);
+            target?.focus({ preventScroll:true });
+            target?.scrollIntoView({ block:'nearest' });
+          });
+          jump.dataset.blocker = cause.id;
+          jump.title = jump.textContent;
+          body.append(jump);
+        }
+      }
       if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
       // V06.4: 시도 이력(이전 실패 근거와 현재 시도를 구분해 표시)
       if (n && (Number(n.attempt) > 1 || (Array.isArray(n.attempts) && n.attempts.length > 0))) {
@@ -707,11 +725,13 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
     folderBox.dataset.seen = seen;
   }
-  nodes.push(mergeBox(item), instructionBox(item, () => draw(true)));
+  nodes.push(mergeBox(item, live), instructionBox(item, () => draw(true)));
   if (!live?.prompt && !live?.tools?.length && !model) {
     const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';
     empty.dataset.key = 'empty';
+    empty.append(action('작업 선택', () => openReview('agents')));
+    empty.dataset.live = 'empty-' + item.id;
     nodes.unshift(empty);
   }
   if (rows.length) {

@@ -8,6 +8,24 @@ const { parseAgyUsagePayload, createAgyLimitsFetcher } = require('../main/agy-li
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'views', 'agent-usage.mjs')).href);
 
+test('로컬 대화 집계는 Claude 상세를 볼 때만 요청하고 진행 중인 조회를 공유한다', async () => {
+  const { createLocalUsageReader } = await load();
+  let calls = 0;
+  const read = createLocalUsageReader(async () => {
+    if (++calls === 1) throw new Error('기록 읽기 실패');
+    return { today: { requests: 3 } };
+  });
+  assert.equal(read('all', true), null);
+  assert.equal(read('claude', false), null);
+  assert.equal(read('codex', true), null);
+  assert.equal(calls, 0);
+  await assert.rejects(read('claude', true), /기록 읽기 실패/);
+  const pending = read('claude', true);
+  assert.equal(read('claude', true), pending);
+  assert.equal((await pending).today.requests, 3);
+  assert.equal(calls, 2);
+});
+
 test('더 빠듯한 창 선택, 남음/사용 퍼센트 계산, 경고 임계치(25%·10%)', async () => {
   const { tightestWindow, displayPercent, limitSeverity, formatResetRelative } = await load();
   const entry = { session: { usedPercent: 52, resetsAt: 2000 }, weekly: { usedPercent: 91, resetsAt: 9000 } };

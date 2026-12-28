@@ -130,4 +130,12 @@ export function verificationRecord(result, { profile, cwd = '', evidence = null,
     head: result.head ?? evidence?.head ?? null, branch: evidence?.branch ?? '', tree: result.tree ?? evidence?.tree };
 }
 
-if (typeof window !== 'undefined') window.hermitCheck = { CHECK_STATES, CHECK_REASONS, checkState, countText, profileVersion, isTestCommand };
+if (typeof window !== 'undefined') window.hermitCheck = { parseTestCounts, CHECK_STATES, CHECK_REASONS, checkState, countText, profileVersion, isTestCommand };
+
+// 저장된 이름을 찾을 수 없거나 둘 이상이면 실행할 명령을 추측하지 않는다.
+export function selectCheckProfile(profiles, name) {
+  const key = name || profiles[0]?.name;
+  if (!key) return null;
+  const matches = profiles.filter(profile => profile.name === key);
+  return matches.length === 1 && matches[0].command?.trim() ? matches[0] : null;
+}

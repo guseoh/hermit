@@ -60,6 +60,11 @@ contextBridge.exposeInMainWorld('workbench', {
   checkpointRestore: (cwd, taskId, ref, expected) => ipcRenderer.invoke('checkpoint-restore', cwd, taskId, ref, expected),
   checkpointPreview: (cwd, taskId, ref) => ipcRenderer.invoke('checkpoint-preview', cwd, taskId, ref),
   checkpointClear: (cwd, taskId) => ipcRenderer.invoke('checkpoint-clear', cwd, taskId),
+  onPreviewResult: callback => {
+    const listener = (_, id, error) => callback(id, error);
+    ipcRenderer.on('preview-result', listener);
+    return () => ipcRenderer.removeListener('preview-result', listener);
+  },
   onGitChanged: callback => ipcRenderer.on('git-changed', (_, root) => callback(root)),
   gitDiff: (...args) => ipcRenderer.invoke('git-diff', ...args),
   githubPulls: (...args) => ipcRenderer.invoke('github-pulls', ...args),
@@ -77,7 +82,14 @@ contextBridge.exposeInMainWorld('workbench', {
   gitCheckout: (cwd, options) => ipcRenderer.invoke('git-checkout', cwd, options),
   gitFetch: cwd => ipcRenderer.invoke('git-fetch', cwd),
   gitPullFf: cwd => ipcRenderer.invoke('git-pull-ff', cwd),
-  gitDiscard: (cwd, file, kind) => ipcRenderer.invoke('git-discard', cwd, file, kind),
+  previewDiscard: (cwd, file, kind) => ipcRenderer.invoke('git-discard-preview', cwd, file, kind),
+  onDiscardApplying: callback => {
+    const listener = (_, id) => callback(id);
+    ipcRenderer.on('discard-applying', listener);
+    return () => ipcRenderer.removeListener('discard-applying', listener);
+  },
+  gitDiscard: (cwd, file, kind, expected, id) => ipcRenderer.invoke('git-discard', cwd, file, kind, expected, id),
+  undoDiscard: undoId => ipcRenderer.invoke('git-discard-undo', undoId),
   gitApplyPatch: (cwd, patch, options) => ipcRenderer.invoke('git-apply-patch', cwd, patch, options),
   gitStashList: cwd => ipcRenderer.invoke('git-stash-list', cwd),
   gitStashPush: (cwd, options) => ipcRenderer.invoke('git-stash-push', cwd, options),

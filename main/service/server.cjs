@@ -546,6 +546,7 @@ function createService({
           } else if (conn.kind === 'gui') leases.renew(generation, conn.owner, GUI_AUTO_LEASE_MS);
           if (op === 'pty-input') {
             if (typeof data.text !== 'string' || !data.text.length || data.text.length > 64 * 1024) return protocol.fail(id, 'invalid');
+            pump.noteInput(pty.id);
             runtime.command({ kind: 'pty', id: pty.id, generation, op: 'input', args: [data.text] });
             return protocol.reply(id, { ok: true });
           }
