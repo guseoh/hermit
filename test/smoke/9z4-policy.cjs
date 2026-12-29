@@ -34,6 +34,8 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`findTaskById(${node('rev')}.taskId).provider`), 'agy');
   await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
   const card = `document.querySelector('.dag-run[data-run-id="${runId}"]')`;
+  await waitFor(() => evaluate(`/Codex 한도 5%로 대체/.test(${card}?.querySelector('.run-graph-node[data-node-id="rev"]')?.title ?? '')`), 'fallback on graph');
+  await evaluate(`${card}.querySelector('.run-graph-node[data-node-id="rev"]').click(); 0`);
   await waitFor(() => evaluate(`/Antigravity|agy|Gemini/.test(${card}?.querySelector('.run-chip[data-node-id="rev"] .run-chip-model')?.textContent ?? '')`), 'fallback chip');
   assert.equal(await evaluate(`${card}.querySelector('.run-chip[data-node-id="rev"] .run-chip-detail').textContent`), 'Codex 한도 5%로 대체');
   assert.equal(await evaluate(`!!${card}.querySelector('.run-card-primary[data-action="reassign"]')`), true, '막힌 노드의 첫 동작이 주 동작');

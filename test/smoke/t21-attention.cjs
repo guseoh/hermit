@@ -11,7 +11,7 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, assert, shot, fixtures }
   const showAll = () => evaluate(`(() => { tasksSidebar(); const more = document.querySelector('#side-next .sn-need-more'); if (more?.getAttribute('aria-expanded') === 'false') more.click(); return 0; })()`);
   const status = id => evaluate(`${chat(id)}.status().state`);
   try {
-    await evaluate(`localStorage.setItem('hermit-talk-v1', '1'); 0`);
+    await evaluate(`localStorage.setItem('hermit-talk-v1', '1'); window.hermitControl?.close?.(); 0`); // 관제가 열려 있으면 왼쪽 목록이 한 줄로 접힌다
     const a = await open(), b = await open({ tui: true });
     await say(a, '묻기'); await wait(a);
     await say(b, '위험'); await wait(b);

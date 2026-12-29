@@ -4,6 +4,7 @@
 import { stateName, waitName } from './state-names.mjs';
 import { spanText } from './time-format.mjs';
 import { blockedInfo } from './blocked-reasons.mjs';
+import { pullNeeds } from './pull-model.mjs';
 
 // 프로젝트 요약 스케줄러: 접힌 프로젝트는 읽지 않고, 프로젝트마다 30초에 1회까지, 동시 2개까지만 실행한다.
 export function createProjectSummaryScheduler({
@@ -277,7 +278,7 @@ export function formatReasonText(item, { displayState = item?.state, now = Date.
 
 // Stage 2: 통합 "확인이 필요한 작업(Needs you)" 수집기.
 // waiting(승인·질문) + failed(실패) + DAG/파이프라인 blocked 노드만 모으고, 완료(done)는 알림 피로 방지를 위해 제외한다.
-export function collectNeedsYouItems(items = [], dagRuns = []) {
+export function collectNeedsYouItems(items = [], dagRuns = [], pulls = []) {
   const list = Array.isArray(items) ? items : [];
   const runs = Array.isArray(dagRuns) ? dagRuns : [];
   const out = [];
@@ -344,6 +345,9 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
     }
   }
 
+  out.push(...pullNeeds(pulls));
+
+  // 검사에 실패한 PR(priority 2)은 맨 뒤.
   // 대기/차단(priority 0) 먼저, 오래 기다린 것 우선; 실패(priority 1)는 최근 실패 우선.
   out.sort((a, b) => a.priority - b.priority || (a.priority === 0 ? a.at - b.at : b.at - a.at));
   const waitingCount = out.filter(e => e.kind === 'waiting').length;

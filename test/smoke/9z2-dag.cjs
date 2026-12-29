@@ -43,10 +43,10 @@ module.exports = async ({ ui, evaluate, waitFor, assert, fs, path, profile }) =>
   assert.match(await evaluate(`${group}.querySelector('.sn-steps').textContent`), /1\/3 A/, '몇 번째 단계인지');
   await evaluate(`hermitDagView.show(${id}); true`);
   const dagCard = `document.querySelector('.dag-run[data-run-id="' + ${id} + '"]')`;
-  // O4: 같은 실행 카드 형식. 단마다 칩을 묶고 단 사이에 →.
-  await waitFor(() => evaluate(`${dagCard}?.querySelectorAll('.run-card-level').length === 2`), 'orchestration dag card with two levels');
-  assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.run-chip')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
-  assert.equal(await evaluate(`${dagCard}.querySelectorAll('.run-card-arrow').length`), 1);
+  // 갈라지는 실행은 칩 줄 대신 흐름 그래프로 보인다. 단마다 한 줄이다.
+  await waitFor(() => evaluate(`new Set([...${dagCard}?.querySelectorAll('.run-graph-node') ?? []].map(n => n.style.top)).size === 2`), 'orchestration dag graph with two levels');
+  assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.run-graph-node')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
+  assert.equal(await evaluate(`${dagCard}.querySelectorAll('.run-graph-map > svg path').length`), await evaluate(`hermitDag.getRun(${id}).nodes.reduce((sum, n) => sum + (n.dependsOn?.length ?? 0), 0)`), '의존 관계마다 선 하나');
   assert.equal(await evaluate(`${dagCard}.querySelector('.run-card-kind').textContent`), '리드 계획');
 
   assert.deepEqual(await evaluate(`(() => {

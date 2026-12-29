@@ -36,7 +36,7 @@ function diffBody(piece, whole, onWhole) {
     whole && piece.truncated ? el('p', { class: 'talk-quiet' }, '너무 길어 여기까지만 보입니다.') : null);
 }
 
-export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
+export function createTalkView({ chat, timeline, reading, nearEnd }) {
   const tail = el('div', { class: 'talk-tail', role: 'region', 'aria-label': '답할 것' });
   const stuck = el('div', { class: 'talk-stuck', hidden: true, role: 'status' });
   timeline.append(tail);
@@ -319,8 +319,7 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     }
     if (!chat.talk.canQueue()) stuck.hidden = true;
     if (added && follow) timeline.scrollTop = timeline.scrollHeight;
-    else if (added) { jumpBtn.hidden = false; jumpBtn.textContent = '아래로 ↓ 답할 것이 있습니다'; }
-    if (!cards.size) jumpBtn.textContent = '아래로 ↓ 새 내용';
+    reading.sync();
   }
   /** 목록에서 누른 답. 카드의 단추와 같은 길로 보내므로 둘을 거의 동시에 눌러도 한 번만 간다. 이미 답한 요청이면 false. */
   function press(id, role) {

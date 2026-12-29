@@ -1,0 +1,18 @@
+/* 실행 카드 안의 흐름 그래프(views/run-graph.mjs). 칸이 좁으면 같은 단추가 세로 목록이 된다. */
+.run-graph { display: grid; gap: 6px; min-width: 0; margin-left: 20px; }
+.run-graph-map { position: relative; min-width: 0; height: var(--run-graph-h); }
+.run-graph-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--border-strong); stroke-width: 1; pointer-events: none; }
+.run-graph-map > svg [data-near] { stroke: var(--muted-foreground); stroke-width: 1.5; }
+.run-graph-node { position: absolute; display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; width: calc(100% / var(--run-graph-cols) - 8px); max-width: 200px; height: 30px; min-height: 30px; padding: 0 8px; transform: translateX(-50%); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font-size: var(--text-xs); text-align: left; }
+.run-graph-node[aria-pressed=true] { border-color: var(--muted-foreground); background: var(--accent); }
+.run-graph-node .run-card-glyph { flex: none; width: 12px; height: 12px; }
+.run-graph-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-graph-state { flex: none; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.run-graph-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
+.run-graph-why { flex-basis: 100%; color: var(--foreground); overflow-wrap: anywhere; }
+/* 이름을 읽을 수 없게 좁으면(run-graph.mjs가 잰다) 선을 감추고 단추를 위에서 아래로 늘어놓는다. */
+.run-graph-map[data-list] { display: grid; gap: 4px; height: auto; }
+.run-graph-map[data-list] > svg { display: none; }
+.run-graph-map[data-list] .run-graph-node { position: static; width: 100%; max-width: none; transform: none; }
+.run-graph-warn { flex: none; color: var(--state-waiting); }
+.run-graph-warn svg { width: 12px; height: 12px; }

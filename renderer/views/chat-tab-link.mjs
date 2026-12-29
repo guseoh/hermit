@@ -483,6 +483,7 @@ export function createChatLink(chat) {
           turns.push(restoredTurn);
         }
         chat.view.renderAll(turns);
+        chat.view.reading.restore();
         if (chat.leadState) chat.view.refreshPlanCards();
       }
       if (chat.tab.workArea) renderWorkArea(chat.tab.workArea);

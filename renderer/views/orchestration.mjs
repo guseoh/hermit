@@ -436,7 +436,7 @@ function runCard(run) {
   const output = current?.output && ['failed', 'interrupted'].includes(run.status) ? el('pre', 'orch-run-output', current.output.slice(-1500)) : null;
   const timelineNodes = openTimelines.has(run.id) ? timeline(run) ?? [] : [];
   timelineNodes.forEach(node => { node.open = true; });
-  return cards.renderRunCard(model, { primary, menu, extra: [output, ...timelineNodes] });
+  return cards.renderRunCard(model, { primary, menu, extra: [output, ...timelineNodes], graph: window.hermitRunGraph?.render(run, model) });
 }
 
 // ── 화면 구조(O2) · 빈 상태(O3) · 지난 실행 목록(O7) ─────────────────────
@@ -684,14 +684,17 @@ function welcome() {
   return empty;
 }
 
-function renderLists() {
+// 다시 그리기 전의 포커스: 실행 | 단추 모양 | 단계. 통째로 다시 그릴 때는 지우기 전에 받아 둔다.
+function focusKeyOf() {
+  const focusId = document.activeElement?.closest?.('.orch-inner') ? document.activeElement : null;
+  return focusId ? focusId.closest('[data-run-id]')?.dataset.runId + '|' + (focusId.className || focusId.tagName) + '|' + (focusId.dataset.nodeId ?? '') : '';
+}
+function renderLists(focusKey = focusKeyOf()) {
   if (!tabOpen()) return;
   const inner = tab.host.querySelector(':scope > .orch-inner');
   if (!inner) { render(); return; }
   const list = entries();
   const scroll = tab.host.scrollTop;
-  const focusId = document.activeElement?.closest?.('.orch-inner') ? document.activeElement : null;
-  const focusKey = focusId ? focusId.closest('[data-run-id]')?.dataset.runId + '|' + (focusId.className || focusId.tagName) : '';
   const search = inner.querySelector('.orch-search');
   const searchFocused = document.activeElement === search;
   inner.querySelectorAll(':scope > .orch-runs, :scope > .orch-filters').forEach(node => node.remove());
@@ -714,10 +717,10 @@ function renderLists() {
     }
   }
   if (focusKey && !searchFocused) {
-    const [runId, cls] = focusKey.split('|');
+    const [runId, cls, nodeId] = focusKey.split('|');
     const host = inner.querySelector(`[data-run-id="${CSS.escape(runId)}"]`);
     // 카드 자체(J/K로 옮겨 온 포커스)도 다시 그린 뒤 같은 카드로 돌려놓는다.
-    const target = cls && host ? [host, ...host.querySelectorAll('button, input')].find(node => (node.className || node.tagName) === cls) : null;
+    const target = cls && host ? [host, ...host.querySelectorAll('button, input')].find(node => (node.className || node.tagName) === cls && (node.dataset.nodeId ?? '') === nodeId) : null;
     target?.focus({ preventScroll: true });
   }
   tab.host.scrollTop = scroll;
@@ -728,10 +731,10 @@ function render() {
   if (!tabOpen() || !orchestrator()) return;
   const host = tab.host;
   const scroll = host.scrollTop;
-  const inner = el('div', 'orch-inner');
+  const inner = el('div', 'orch-inner'), focusKey = focusKeyOf();
   inner.dataset.cardNav = '';
   host.replaceChildren(inner);
-  renderLists();
+  renderLists(focusKey);
   host.scrollTop = scroll;
 }
 

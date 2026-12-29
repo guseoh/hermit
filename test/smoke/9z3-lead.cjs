@@ -81,7 +81,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.deepEqual(await evaluate(`hermitDag.addCliNode(${JSON.stringify(runId)}, { conversationId: ${JSON.stringify(chatId)}, provider: 'codex', title: '후속', instruction: '후속 작업' })`), { ok: true, nodeId: 'cli-1' });
   assert.deepEqual(await evaluate(`(n => [n.kind, n.provider, n.scope.write.length])(${run}.nodes.find(n => n.id === 'cli-1'))`), ['cli', 'codex', 0]);
   await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
-  await waitFor(() => evaluate(`/범위 제한 없음/.test(document.querySelector('.dag-run[data-run-id="${runId}"] .run-chip[data-node-id="cli-1"] .run-chip-warn')?.textContent ?? '')`), 'cli node chip');
+  const cli = `document.querySelector('.dag-run[data-run-id="${runId}"] .run-graph-node[data-node-id="cli-1"]')`;
+  await waitFor(() => evaluate(`/범위 제한 없음/.test(${cli}?.getAttribute('aria-label') ?? '') && !!${cli}.querySelector('.run-graph-warn svg')`), 'cli node warning'); // 고르지 않아도 보인다
+  await evaluate(`${cli}.click(); 0`);
+  assert.match(await evaluate(`document.querySelector('.dag-run[data-run-id="${runId}"] .run-graph-facts .run-chip-warn').textContent`), /범위 제한 없음/);
 
   // 실행 중단(뒤 시나리오가 있으면 깨끗하게).
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)})`);

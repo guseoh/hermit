@@ -65,6 +65,21 @@ export function pullStep(pr, { sent = false } = {}) {
   return step('done', `${passed}, 병합할 수 있음`, 'pr-merge', '병합');
 }
 
+/** 검사에 실패한 PR의 이름표(저장소·번호·커밋). 검사 중이거나 조회하지 못했거나 커밋을 모르면 ''다. */
+export const failedPullKey = pr => (pr?.head && pr.number && !['MERGED', 'CLOSED'].includes(pr.state) && !pr.lookupFailed && ciOf(pr) === 'fail' ? `pr:${pr.repository ?? ''}#${pr.number}:${pr.head}` : '');
+/** 왼쪽 '기다리는 일'에 넣을 실패한 PR. pulls: [{ pr, task, hidden, sent }]. 같은 커밋은 하나이고, 치운 것(hidden이 그 이름표)은 새 커밋에서만 돌아온다. */
+export function pullNeeds(pulls = []) {
+  const hidden = new Set(pulls.map(item => item.hidden).filter(Boolean)), out = new Map();
+  for (const { pr, task, sent = false } of pulls) {
+    const key = failedPullKey(pr);
+    if (!key || hidden.has(key) || out.has(key)) continue;
+    const step = pullStep(pr, { sent });
+    out.set(key, { key, kind: 'failed', badge: '검사 실패', priority: 2, at: 0, title: 'PR #' + pr.number, summary: step.text.replace(`PR #${pr.number} `, ''), next: pr.title ?? '',
+      item: null, dagRun: null, dagNode: null, pull: { pr, task, step }, dismiss: true });
+  }
+  return [...out.values()];
+}
+
 /** 충돌 여부를 GitHub가 아직 셈하고 있는가(잠시 뒤 다시 물으면 답이 온다). */
 export const mergeUnsettled = pr => !pr?.mergeable || pr.mergeable === 'UNKNOWN' || !pr.mergeState || pr.mergeState === 'UNKNOWN';
 /** 병합을 막는 까닭. 없으면 ''. 병합 직전에 GitHub에서 새로 읽은 값으로 묻는다. */
@@ -79,4 +94,4 @@ export const needsPullWatch = ({ tabOpen = false, pulls = [] } = {}) => tabOpen 
 
 export const mergeMethodNames = { squash: '하나로 뭉쳐 병합', merge: '병합 커밋으로 병합', rebase: '커밋을 옮겨 병합' };
 export const conflictPrompt = pr => `PR #${pr.number}의 기준 브랜치 ${pr.base || 'main'}의 최신 내용을 이 브랜치에 병합하고, 충돌이 있으면 양쪽의 뜻을 살려 풀어 주세요. 끝나면 관련 테스트를 돌리고 무엇을 어떻게 풀었는지 알려 주세요. 푸시는 하지 마세요.`;
-if (typeof window !== 'undefined') window.hermitPullModel = { pullFromFeedback, ciOf, mergeUnsettled, needsPullWatch };
+if (typeof window !== 'undefined') window.hermitPullModel = { pullFromFeedback, ciOf, failedPullKey, mergeUnsettled, needsPullWatch };
