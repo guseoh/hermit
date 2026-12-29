@@ -156,7 +156,7 @@ function appendSessionTail(id, chunk) {
 // 화면이 죽었거나 다시 불러오는 중이라 어느 탭에도 붙어 있지 않은 터미널. 출력은 sessionTails에만 쌓고, 화면이 다시 뜨면
 // service-live·service-attach(실행 서비스와 같은 길)로 붙는다. PTY와 그 안의 에이전트는 계속 돈다.
 const detachedTerminals = new Set();
-function detachTerminals() { for (const id of sessions.keys()) detachedTerminals.add(id); }
+function detachTerminals() { closeGrace.flush(); for (const id of sessions.keys()) detachedTerminals.add(id); }
 function sendTerminal(channel, id, ...args) { if (!detachedTerminals.has(id)) window?.webContents.send(channel, id, ...args); }
 function readSessionTail(id, lines = 25) {
   const raw = sessionTails.get(id)?.read() ?? '';
@@ -253,6 +253,7 @@ function releaseTerminal(id,session,state,exitCode) {
 function close(id) {
   sessions.get(id)?.lease.dispose();
 }
+const closeGrace = require('./main/close-grace.cjs').createCloseGrace({ close, alive: id => sessions.has(id) });
 // 닫고, 프로세스가 끝난 것까지 확인한다(터미널의 대화를 채팅이 이어받을 때). 5초 안에 확인하지 못하면 false.
 async function closeConfirmed(id) {
   const session = sessions.get(id);
@@ -1017,6 +1018,7 @@ app.whenReady().then(() => {
   handle('task-worktree-create', (cwd, name, id, start) => changes.createTaskWorktree(cwd, name, id, start));
   // 작업의 터미널은 렌더러가 먼저 닫는다. 남은 프로세스가 폴더를 잡고 있으면 changes가 알려 준다.
   handle('task-worktree-remove', async (id, directory, branch, force, base) => {
+    await closeGrace.flushAndSettle();
     return changes.removeWorktree(directory, branch, force, base);
   });
   handle('open-local-preview', address => {
@@ -1298,12 +1300,13 @@ app.whenReady().then(() => {
     return { enabled: serviceEnabled(), env: process.env.HERMIT_SERVICE === '1', restart: serviceEnabled() !== !!serviceHost };
   });
   handle('input', (id, value) => {
+    if (closeGrace.has(id)) return;
     ptyPump?.noteInput?.(id);
     return writableTerminal(id)?.input(value);
   });
   // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
   ipcMain.on('terminal-input', (event, id, value) => {
-    if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
+    if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string' || closeGrace.has(id)) return;
     ptyPump?.noteInput?.(id);
     try { sessions.get(id)?.lease.input(value); } catch {}
   });
@@ -1376,6 +1379,8 @@ app.whenReady().then(() => {
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => writableTerminal(id)?.resize(cols, rows));
   handle('close-terminal', close);
+  handle('close-terminal-later', id => closeGrace.later(id));
+  handle('keep-terminal', id => closeGrace.keep(id));
   handle('close-terminal-confirmed', closeConfirmed);
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());
@@ -1462,6 +1467,7 @@ app.whenReady().then(() => {
     statusServer?.close();
     capTokens.clear();
     updateSleepBlocker();
+    closeGrace.flush(); // 닫은 셸은 서비스가 가진 것도 끝낸다
     // 서비스가 가진 터미널은 끝내지 않고 연결만 끊는다(다시 켠 창이 붙는다). 이 창이 가진 PTY만 닫는다.
     for (const [id, session] of sessions) if (!session.remote) close(id);
     serviceHost?.stop();
@@ -1470,6 +1476,7 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
+    finishCloses: () => closeGrace.flushAndSettle(),
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus, getRuns: () => runs,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost, talk, agents: require('./main/provider-host.cjs').providerHostFor(app),

@@ -729,6 +729,7 @@ function snapshotClosedTab(item) {
     if (!pane || pane.launcher === 'claude-login') return null;
     return {
       type: 'shell',
+      paneId: pane.id,
       cwd: pane.promptDirectory || pane.cwd,
       launcher: pane.launcher,
       profileId: item.profileId,
@@ -743,9 +744,10 @@ function snapshotClosedTab(item) {
 
 function recordClosedTabs(snapshots) {
   const list = snapshots.filter(Boolean);
-  if (!list.length) return;
+  if (!list.length) return list;
   closedTabStack.push(list);
   if (closedTabStack.length > maxClosedTabGroups) closedTabStack.shift();
+  return list; // 알림의 단추가 이것으로 되돌려야 쌓아 둔 것에서도 빠진다
 }
 
 async function reopenClosedTabs(snapshots) {
@@ -763,9 +765,9 @@ async function reopenClosedTabs(snapshots) {
       } else if (entry.type === 'shell') {
         const dest = entry.scratch ? null : targetArea;
         if (entry.scratch) setDrawer(true);
-        const pane = entry.profileId && window.hermitProfiles
+        const pane = await unparkTab(entry.paneId, dest) ?? (entry.profileId && window.hermitProfiles
           ? await openProfileTerminal(entry.cwd, entry.profileId, dest, true)
-          : await openWorkspace(entry.cwd, entry.launcher || 'shell', undefined, undefined, dest, true);
+          : await openWorkspace(entry.cwd, entry.launcher || 'shell', undefined, undefined, dest, true));
         if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
         if (pane) reopened++;
       } else if (typeof restoreContentTab === 'function') {
@@ -786,7 +788,7 @@ async function closeWorkAreaItem(item) {
   if (item.task) { await requestCloseTask(item.task); closed = !sessionTabs.has(item.task.id); }
   else if (item.panes) closed = await closeTab(item);
   else closed = await closeDocumentTab(item);
-  if (closed && snap) recordClosedTabs([snap]);
+  if (closed && snap && !parkedTabs.has(snap.paneId)) recordClosedTabs([snap]); // 되돌릴 수 있는 셸은 closeTab이 적었다
   return closed;
 }
 
@@ -831,18 +833,18 @@ async function closeWorkAreaItems(items) {
     const snap = snapshotClosedTab(item);
     let ok = false;
     if (item.task) ok = await closeWorkTab(item.task, { confirm: false });
-    else if (item.panes) ok = await closeTab(item, { confirm: false });
+    else if (item.panes) ok = await closeTab(item, { confirm: false, undo: true, quiet: true });
     else ok = await closeDocumentTab(item);
     if (ok && snap) closed.push(snap);
   }
   if (!closed.length) return;
-  recordClosedTabs(closed);
+  const group = recordClosedTabs(closed);
   toast(`탭 ${closed.length}개를 닫았습니다`, {
     timeout: 10000,
     action: {
       label: '다시 열기',
-      title: '셸 화면 내용은 복원되지 않습니다',
-      run: () => reopenClosedTabs(closed)
+      title: closed.some(entry => parkedTabs.has(entry.paneId)) ? '10초 안에는 명령이 돌던 셸이 그대로 돌아옵니다. 쉬던 셸은 새로 엽니다' : '셸 화면 내용은 복원되지 않습니다',
+      run: () => reopenClosedTabs(group)
     }
   });
 }

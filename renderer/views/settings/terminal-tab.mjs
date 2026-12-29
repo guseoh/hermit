@@ -281,6 +281,7 @@ export function buildTerminalPane() {
   const copyOnSelect = toggle(false, value => update({ copyOnSelect: value }), '선택하면 복사');
   const smartCopy = toggle(true, value => update({ smartCopy: value }), '스마트 Ctrl+C');
   const ctrlV = toggle(true, value => update({ ctrlVPaste: value }), 'Ctrl+V 붙여넣기');
+  const pasteAsk = toggle(true, value => update({ multilinePasteAsk: value }), '여러 줄 붙여넣기 확인');
   const rightClick = segmented('오른쪽 단추', [['menu', '메뉴'], ['paste', '바로 붙여넣기']], 'menu', value => update({ rightClick: value }));
   const bell = segmented('벨', [['off', '끔'], ['visual', '화면 깜빡임'], ['notify', 'Windows 알림']], 'visual', value => update({ bell: value }));
   const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
@@ -368,6 +369,7 @@ export function buildTerminalPane() {
       row('선택하면 복사', '', copyOnSelect),
       row('스마트 Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호', smartCopy),
       row('Ctrl+V로 붙여넣기', '끄면 Ctrl+V가 터미널로 그대로 갑니다(Ctrl+Shift+V는 늘 붙여넣기).', ctrlV),
+      row('여러 줄을 붙여넣기 전에 확인', '줄마다 바로 실행하는 셸에서만 묻습니다. 에이전트 입력창에서는 묻지 않습니다.', pasteAsk),
       row('오른쪽 단추', '마우스를 쓰는 TUI에서는 그 앱으로 넘깁니다(Shift를 누르면 메뉴).', rightClick),
       row('링크 열기', '켜면 Ctrl을 누른 채 클릭해야 URL·파일 링크가 열립니다.', linkModifier),
       row('벨', '', bell))));
@@ -399,6 +401,7 @@ export function buildTerminalPane() {
     copyOnSelect.checked = value.copyOnSelect;
     smartCopy.checked = value.smartCopy;
     ctrlV.checked = value.ctrlVPaste;
+    pasteAsk.checked = value.multilinePasteAsk;
     rightClick.sync(value.rightClick);
     bell.sync(value.bell);
     linkModifier.checked = value.linkModifier;

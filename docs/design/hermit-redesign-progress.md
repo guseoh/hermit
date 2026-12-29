@@ -554,3 +554,13 @@ S1 S2 S8: ff2215b, 5e56a68(zz-2-frame, zz-2-details). S3~S7 S9~S11 S15~S17: 5953
 - 단추를 못 내는 터미널 요청에는 까닭과 `터미널에서 답하기`를 둔다.
 - 함께 고친 것: 막 앞으로 온 대화 탭의 높이를 0으로 재어 승인 카드에 포커스가 가지 않던 것.
 - 시험: 단위 `hook-health`·`attention-order`·`agent-diagnose-hooks`(새로)와 훅·서비스·대화 모델 보강, 화면 `t21-attention`(새로)·`9f-talk`·`9f-talk-agy`·`9f-question-wait`·`9f-signal`·`9t`·`9i`·`9m`·`9w`·`9z-u2`·`30`·`tg9`·`zz-6-control`·`zz-run-attention`.
+
+### 6단계 · 닫은 셸 되돌리기, 여러 줄 붙여넣기 확인
+
+- 닫기: 명령이 도는 셸을 닫으면 탭만 사라지고 프로세스는 10초 동안 산다. 알림의 `되돌리기`와 Ctrl+Shift+T가 같은 프로세스를 되돌린다. 시계는 메인(main/close-grace.cjs)이 쥐고, 그동안 출력은 받고 입력은 막는다.
+- 바로 끝내는 것: 쉬는 셸, 에이전트, 작업 세션, 앱이 닫는 셸(폴더 정리·화면 바꿔 열기). 앱을 끄거나 화면을 다시 부르거나 worktree를 지울 때는 기다리던 것도 끝낸다. 실행 서비스가 가진 셸도 같다.
+- 도는 명령을 알 수 없는 셸(cmd·WSL)은 도는 것으로 보고 10초 둔다.
+- 붙여넣기: 단축키·메뉴·오른쪽 단추가 terminal-config.mjs의 `pasteText()` 하나를 지난다. 줄바꿈이 있고 bracketed paste가 꺼져 있으면 줄 수와 앞 6줄을 보이고 묻는다(core/paste-guard.mjs). 에이전트 입력창에는 묻지 않는다. 설정 › 터미널에서 끈다.
+- 잰 값(2026-12-29): Windows PowerShell 5.1, PowerShell 7, cmd 모두 bracketed paste를 켜지 않는다. 그래서 셸에서는 늘 묻고, 창에 `붙여넣고 다시 묻지 않기`를 두었다.
+- 함께 고친 것: 여러 탭을 닫고 알림으로 다시 열어도 Ctrl+Shift+T가 같은 탭을 또 열던 것.
+- 시험: 단위 `close-grace`·`paste-guard`(새로), 화면 `t22-undo-close`(새로, 프로세스 번호와 10초를 실제로 잰다)와 터미널·탭·스크래치·worktree 화면 시험 12개.
