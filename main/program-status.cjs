@@ -43,10 +43,10 @@ function parseReport(body) {
 // 시스템 ConPTY는 날것으로 쓴 OSC를 프로그램에 넘기지 않는다. 글자마다 키 입력(win32-input-mode)으로 바꾸면 도착한다.
 const asKeys = text => [...text].map(ch => '\x1b[0;0;' + ch.charCodeAt(0) + ';1;0;1_').join('');
 
-// 조각의 끝이 신호의 앞부분이면 그 자리, 아니면 -1.
+// 조각의 끝이 신호의 앞부분이면 그 자리, 아니면 -1. 출력마다 부르므로 앞부분이 들어갈 만큼의 끝만 본다.
 function partialStart(text) {
-  const at = text.lastIndexOf('\x1b');
-  return at >= 0 && text.length - at < START.length && START.startsWith(text.slice(at)) ? at : -1;
+  const tail = text.slice(1 - START.length), at = tail.lastIndexOf('\x1b');
+  return at >= 0 && START.startsWith(tail.slice(at)) ? text.length - tail.length + at : -1;
 }
 
 /** 터미널 하나. feed로 출력을 흘려 넣는다. onState에는 { state, kind, app, message, at }가 온다(state 'clear'는 지움). */

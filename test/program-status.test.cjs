@@ -147,3 +147,13 @@ test('실제 ConPTY: 자식 프로그램이 물으면 답이 도착하고 상태
   assert.match(Buffer.from(/GOT\[([0-9a-f]+)\]/.exec(out)[1], 'hex').toString('latin1'), /\x1b\]7501;\?(?:\x07|\x1b\\)/);
   assert.deepEqual([states[0].state, states[0].app, states[0].message], ['working', 'probe', 'hi']);
 });
+
+test('신호가 어느 자리에서 잘려 와도 한 번에 온 것과 같다', () => {
+  const text = 'x'.repeat(300) + '\x1b[0m' + osc('?') + '가\x1b' + osc('?', '\x07') + '끝';
+  for (let cut = 1; cut < text.length; cut++) {
+    const a = harness();
+    a.status.feed(text.slice(0, cut));
+    a.status.feed(text.slice(cut));
+    assert.equal(a.writes.length, 2, cut + '번째에서 자름');
+  }
+});
