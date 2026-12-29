@@ -388,8 +388,10 @@ function syncTurnTools(view, turn, restored = false) {
   }
 }
 
-const dayLabel = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', year: 'numeric' });
-const timeLabel = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' });
+// 만드는 데 십수 ms가 걸려 첫 대화를 그릴 때 만든다(시작할 때는 채팅이 없을 수 있다).
+let dayFormat = null, timeFormat = null;
+const dayLabel = () => (dayFormat ??= new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', year: 'numeric' }));
+const timeLabel = () => (timeFormat ??= new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' }));
 
 // 이전 답은 원문과 위치를 먼저 남긴다. 읽을 곳에 가까워지면 같은 자리에 도구와 서식을 채운다.
 function deferAnswer(view, turn, wrap) {
@@ -459,7 +461,7 @@ function drawTurn(view, turn, defer = false) {
     // 대화 연결이 읽어 준 지난 글은 언제 것인지 모른다(0). 지금 시각을 지어내지 않는다.
     const undated = turn.startedAt === 0;
     const date = new Date(turn.startedAt || turn.at || Date.now());
-    const day = dayLabel.format(date);
+    const day = dayLabel().format(date);
     if (!pending && !undated && view.timeline.dataset.day !== day) {
       const separator = document.createElement('div');
       separator.className = 'chat-day';
@@ -509,7 +511,7 @@ function drawTurn(view, turn, defer = false) {
     const logo = window.hermitGlyphs?.agentTile(view.provider,{size:21,tile:false});
     if (logo) author.append(logo);
     const stamp = document.createElement('time');
-    stamp.textContent = timeLabel.format(date);
+    stamp.textContent = timeLabel().format(date);
     author.append(view.providerLabel, ...(undated ? [] : [stamp]));
     const toolsHost = document.createElement('div');
     toolsHost.className = 'chat-tools-host';
@@ -535,7 +537,7 @@ function drawTurn(view, turn, defer = false) {
   turn.el.dataset.status = turn.status;
   if (turn.userMeta) {
     const at = turn.startedAt ?? turn.at ?? Date.now();
-    const timeStr = timeLabel.format(new Date(at));
+    const timeStr = timeLabel().format(new Date(at));
     const deliv = turn.delivery || deliveryStatusLabel(turn);
     const metaText = at ? `${timeStr} · ${deliv}` : '';
     if (turn.userMeta.textContent !== metaText) turn.userMeta.textContent = metaText;

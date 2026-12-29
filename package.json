@@ -6,6 +6,7 @@
   "scripts": {
     "prestart": "npm run build:renderer",
     "start": "electron .",
+    "pretest": "node scripts/build-fonts.cjs",
     "test": "node --require ./test/temp-scope.cjs --test --test-timeout=180000 \"test/*.test.cjs\"",
     "perf": "node test/perf-probe.cjs",
     "perf:regression": "node test/perf-regression.cjs",
@@ -89,6 +90,10 @@
       "!types/**",
       "!eslint.config.mjs",
       "!tsconfig.json",
+      "!assets/fonts/D2Coding-Regular.woff2",
+      "!assets/fonts/D2Coding-Bold.woff2",
+      "!assets/fonts/PretendardVariable.woff2",
+      "!assets/fonts/SymbolsNerdFontMono-Regular.woff2",
       "!**/*.md",
       "!.claude/**",
       "!.github/**",

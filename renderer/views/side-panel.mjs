@@ -455,7 +455,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const active = groupsNow.filter(group => group.items.length);
     const empty = groupsNow.filter(group => !group.items.length);
     const cards = active.map(group => projectCard(group, { filtering }));
-    const dense = pickDensity(cards, list.clientHeight - (empty.length ? 32 : 0)) === 'dense';
+    const dense = cards.length > 0 && pickDensity(cards, list.clientHeight - (empty.length ? 32 : 0)) === 'dense';
     const density = dense ? 'dense' : 'normal';
     if (root.dataset.density !== density) root.dataset.density = density;
     const nodes = cards.map(card => card.build(dense));
@@ -611,7 +611,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // ── 분할 지도(v3 6.3): 세 칸부터 기본으로 보이고, 접은 것은 기억한다. 48px 레일에서는 패널째 숨는다 ──
   let mapGo = [];
-  function renderMap(width = root.clientWidth) {
+  function renderMap(width) {
     const layout = window.hermitSplitMinimap?.mapCells(Math.max(120, (width || 320) - 24), 76);
     map.hidden = !layout;
     if (!layout) { mapGo = []; map.replaceChildren(); return; }
@@ -643,9 +643,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ...footButtons(true)
     ]);
   }
-  function footButtons(narrow = false, waiting = 0) {
+  function footButtons(narrow = false, waiting = 0, width = 0) {
     const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text + (extra.count ? `, 기다리는 일 ${extra.count}건` : ''), 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text), extra.count ? el('b', {}, String(extra.count)) : null);
-    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting, pressed: window.hermitControl?.isOpen() ?? false }), make('history', 'history', '기록', { pressed: false }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
+    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting, pressed: window.hermitControl?.isOpen() ?? false }), make('history', 'history', '기록', { pressed: false }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && width < 290 })].filter(Boolean);
   }
 
   // ── 그리기 ────────────────────────────────────────────────────────────
@@ -653,7 +653,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const startedAt = performance.now();
     // 선택은 줄 모양·접힌 그룹·분할 지도만 바꾼다. 대기 목록과 하단 도구는 상태가 바뀔 때 그린다.
     if (selectionOnly === true && document.body.dataset.left !== 'rail' && !window.hermitInbox?.isOpen?.()) {
-      const width = root.clientWidth;
+      const width = window.hermitSplitMinimap?.hasMap() ? root.clientWidth : 0;
       if (!list.querySelector('.inline-title')) {
         rows = new Map();
         const items = window.hermitTerminalModel.filterTerminals(all, window.hermitTerminalModel.listPrefs.get());
@@ -663,6 +663,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       stats = { renders: stats.renders + 1, lastMs: performance.now() - startedAt };
       return;
     }
+    // 폭은 목록 내용과 상관없다. 고치기 전에 한 번만 재서 배치를 다시 계산하지 않게 한다.
+    const width = root.clientWidth;
     root.dataset.view = prefs.view;
     for (const button of views.children) button.setAttribute('aria-pressed', String(button.dataset.view === prefs.view));
     const prefsNow = window.hermitTerminalModel.listPrefs.get();
@@ -683,8 +685,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const renaming = list.querySelector('.inline-title');
       if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
     }
-    renderMap();
-    morphChildren(foot, footButtons(false, entries.length));
+    renderMap(width);
+    morphChildren(foot, footButtons(false, entries.length, width));
     broadcast.render();
     syncAttentionChip(entries);
     stats = { renders: stats.renders + 1, lastMs: performance.now() - startedAt };
