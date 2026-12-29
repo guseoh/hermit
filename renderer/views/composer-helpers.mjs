@@ -125,10 +125,8 @@ export function isModelMismatch(provider, selectedModel, sessionModel) {
   const ses = String(sessionModel).trim().toLowerCase();
   if (sel === ses) return false;
   const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
-  if (agents?.isModelAlias?.(provider, sel)) {
-    return agents.inferAliasFromModel?.(provider, ses) !== sel;
-  }
-  return true;
+  // 견줄 수 없으면(null) 다르다고 하지 않는다.
+  return agents?.sameModel ? agents.sameModel(provider, sel, ses) === false : true;
 }
 
 export const effortShortLabel = efforts.effortLabel;

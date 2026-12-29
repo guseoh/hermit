@@ -43,60 +43,62 @@ test('nextInputDirty: 글자 입력 시 true, Enter/Ctrl+C/Esc 시 false, 화살
   assert.equal(dirty, false, 'Enter로 끝나는 입력은 false');
 });
 
-test('didModelSwitchConfirm: 로컬 명령 기록 또는 assistant 모델 변경으로 적용 확인', async () => {
-  const { didModelSwitchConfirm } = await load();
-  assert.equal(didModelSwitchConfirm({
-    targetModel: 'opus',
-    baselineModel: 'claude-sonnet-4-6',
-    baselineSwitchAt: 1000,
-    session: { model: 'claude-sonnet-4-6', lastModelSwitch: { model: 'opus', at: 2000 } }
-  }), true, 'Set model to 기록이 전송 이후에 남으면 확인');
+// 앱과 같은 비교 규칙(agents.js)을 넣는다.
+const agents = require('../agents.js');
+async function evidence(provider, request, session) {
+  const { switchEvidence } = await load();
+  return switchEvidence({ sentAt: 1000, ...request, session }, (a, b) => agents.sameModel(provider, a, b));
+}
 
-  assert.equal(didModelSwitchConfirm({
-    targetModel: 'opus',
-    baselineModel: 'claude-sonnet-4-6',
-    baselineSwitchAt: 1000,
-    session: { model: 'claude-opus-4-6', lastModelSwitch: null }
-  }), true, '다음 assistant model이 바뀌면 확인');
-
-  assert.equal(didModelSwitchConfirm({
-    targetModel: 'opus',
-    baselineModel: 'claude-sonnet-4-6',
-    baselineSwitchAt: 2000,
-    session: { model: 'claude-sonnet-4-6', lastModelSwitch: { model: 'sonnet', at: 2000 } }
-  }), false, '이전 기록만 있으면 미확인');
-});
-
-test('E3 didConfigSwitchConfirm: 재개 재시작 뒤 모델·추론 확인', async () => {
-  const { didConfigSwitchConfirm } = await load();
-  assert.equal(didConfigSwitchConfirm({
-    targetModel: 'gpt-5.4',
-    baselineModel: 'gpt-5.3-codex',
-    baselineSwitchAt: 1000,
-    session: { model: 'gpt-5.4', updatedAt: 2000 }
-  }), true);
-
-  assert.equal(didConfigSwitchConfirm({
-    targetModel: null,
-    targetEffort: 'high',
-    baselineSwitchAt: 1000,
-    session: { model: 'claude-opus-5-5', effort: 'high', updatedAt: 2000 }
-  }), true);
-
-  assert.equal(didConfigSwitchConfirm({
-    targetModel: 'gpt-5.4',
-    baselineModel: 'gpt-5.3-codex',
-    baselineSwitchAt: 1000,
-    session: { model: 'gpt-5.3-codex', updatedAt: 1500 }
-  }), false);
-});
-
-test('모델과 추론 모두 관측돼야 적용 확인',async()=>{
-  const {didConfigSwitchConfirm, didModelSwitchConfirm}=await load();
-  const request={targetModel:'opus',targetEffort:'xhigh'};
-  for(const effort of [undefined,'low','xhigh']){
-    assert.equal(didConfigSwitchConfirm({...request,session:{model:'claude-opus-4',effort,updatedAt:999}}),effort==='xhigh');
+test('switchEvidence: CLI가 바꿨다고 한 것과 응답에서 본 것을 구분한다', async () => {
+  const before = { model: 'claude-haiku-4-5', modelAt: 500 };
+  for (const [target, printed] of [['opus', 'opus'], ['sonnet', 'Sonnet 5.5'], ['fable', 'claude-fable-5-5'], ['claude-opus-5-5', 'Opus 5.5']]) {
+    const said = await evidence('claude', { targetModel: target }, { ...before, lastModelSwitch: { model: printed, at: 2000 } });
+    assert.deepEqual([said.stage, said.same], ['accepted', true], target + ' ← ' + printed);
   }
-  assert.equal(didModelSwitchConfirm({...request,session:{lastModelSwitch:{model:'sonnet',at:10}}}),false);
-  assert.equal(didConfigSwitchConfirm({targetModel:'gpt-5',session:{model:'gpt-5-mini'}}),false);
+  const answered = await evidence('claude', { targetModel: 'fable' }, { model: 'claude-fable-5-5', modelAt: 2000 });
+  assert.deepEqual([answered.stage, answered.same], ['answered', true]);
+  assert.equal(await evidence('claude', { targetModel: 'opus' }, { ...before, lastModelSwitch: { model: 'opus', at: 1000 } }), null, '보내기 전 기록은 근거가 아니다');
+  assert.equal((await evidence('claude', { targetModel: 'opus' }, { ...before, lastModelSwitch: { model: 'Sonnet 5.5', at: 2000 } })).same, false);
+});
+
+test('switchEvidence: 재시작 전 응답은 값이 같아도 확인이 아니다', async () => {
+  const old = { model: 'gpt-5.4', modelAt: 900, updatedAt: 5000 };
+  assert.equal(await evidence('codex', { targetModel: 'gpt-5.4' }, old), null, '파일이 바뀐 시각은 새 응답의 증거가 아니다');
+  assert.equal(await evidence('codex', { targetModel: 'gpt-5.4' }, { model: 'gpt-5.4', updatedAt: 5000 }), null, '응답 시각을 모르면 확인하지 않는다');
+  assert.equal(await evidence('codex', { targetModel: 'gpt-5.4' }, { model: 'gpt-5.4', modelSource: 'screen', modelAt: 2000 }), null, '화면 글로는 확인하지 않는다');
+  assert.equal((await evidence('codex', { targetModel: 'gpt-5.4' }, { ...old, modelAt: 2000 })).same, true);
+  assert.equal((await evidence('codex', { targetModel: 'gpt-5' }, { model: 'gpt-5-mini', modelAt: 2000 })).same, false);
+});
+
+test('switchEvidence: 추론은 기록에 있을 때만 확인한다', async () => {
+  const seen = effort => evidence('codex', { targetModel: 'gpt-5.4', targetEffort: 'xhigh' }, { model: 'gpt-5.4', effort, modelAt: 2000 });
+  assert.deepEqual((await seen('xhigh')), { stage: 'answered', model: 'gpt-5.4', same: true, effort: true });
+  assert.equal((await seen('low')).effort, false);
+  assert.equal((await seen(null)).effort, null, '기록이 없으면 모른다');
+});
+
+test('sameModel: 별칭은 계열, 버전을 고르면 버전까지 본다', () => {
+  const same = (a, b, p = 'claude') => agents.sameModel(p, a, b);
+  assert.equal(same('sonnet', 'Sonnet 5.5'), true);
+  assert.equal(same('opus[1m]', 'claude-opus-5-5'), true);
+  assert.equal(same('claude-opus-5-5', 'Opus 5.5'), true);
+  assert.equal(same('claude-opus-4-1', 'claude-opus-4-1-20250805'), true);
+  assert.equal(same('claude-opus-5-5', 'Opus 4.8'), false);
+  assert.equal(same('opus', 'Fable 5.5'), false);
+  assert.equal(same('claude-opus-5-5', 'opus'), null, '버전을 모르면 같다고 하지 않는다');
+  assert.equal(same('opus', 'Default'), null);
+  assert.equal(same('gpt-5.4', 'GPT-5.4', 'codex'), true);
+  assert.equal(same('gpt-5', 'gpt-5-mini', 'codex'), false);
+  assert.equal(same('opus', ''), null);
+});
+
+test('전환 상태의 말: 받음·시작함·확인됨·다름을 섞지 않는다', async () => {
+  const { switchStatusText } = await load();
+  const name = m => agents.displayModel('claude', m);
+  assert.equal(switchStatusText({ stage: 'accepted', same: true, model: 'Opus 5.5', effort: null }, {}, name).text, '변경됨 · 다음 요청부터');
+  assert.equal(switchStatusText({ stage: 'answered', same: true, model: 'claude-opus-5-5', effort: null }, {}, name).text, '✓ 적용 확인됨');
+  assert.equal(switchStatusText({ stage: 'answered', same: true, model: 'claude-opus-5-5', effort: null }, { targetEffort: 'high' }, name).text, '모델 확인됨 · 추론은 기록에 없음');
+  const other = switchStatusText({ stage: 'answered', same: false, model: 'claude-sonnet-5-5', effort: null }, {}, name);
+  assert.deepEqual([other.text, other.kind], ['요청과 다름 · 실제 Sonnet 5.5', 'warn']);
 });

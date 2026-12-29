@@ -95,6 +95,21 @@
     return null;
   }
 
+  // 두 이름이 같은 모델인가. 별칭을 골랐으면 계열만, 버전을 골랐으면 버전까지 본다. 견줄 수 없으면 null이다(다르다고 하지 않는다).
+  function sameModel(provider, wanted, seen) {
+    const clean = value => String(value ?? '').trim().replace(/\s*(?:\[\s*1m\s*\]|·\s*1M)$/i, '').toLowerCase();
+    const a = clean(wanted), b = clean(seen);
+    if (!a || !b) return null;
+    if (a === b) return true;
+    if (provider !== 'claude') return displayModel(provider, a).toLowerCase() === displayModel(provider, b).toLowerCase();
+    const family = value => (CLAUDE_ALIASES.has(value) ? value : inferAliasFromModel('claude', value));
+    const fa = family(a), fb = family(b);
+    if (!fa || !fb) return null;
+    if (fa !== fb) return false;
+    if (CLAUDE_ALIASES.has(a)) return true;
+    return CLAUDE_ALIASES.has(b) ? null : displayClaudeModel(a).toLowerCase() === displayClaudeModel(b).toLowerCase();
+  }
+
   function displayClaudeModel(raw, { compact = false, resolved = null } = {}) {
     let s = raw.trim();
     let has1m = false;
@@ -390,7 +405,8 @@
     displayModel,
     displayModelChip,
     isModelAlias,
-    inferAliasFromModel
+    inferAliasFromModel,
+    sameModel
   });
   if (typeof module === 'object' && module.exports) module.exports = registry;
   if (root) root.hermitAgents = registry;

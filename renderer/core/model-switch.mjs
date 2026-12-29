@@ -35,39 +35,26 @@ export function nextInputDirty(prev, data) {
   return dirty;
 }
 
-// U3 세션 리더의 대화 기록에서 모델 변경이 확인됐는지 판정한다.
-// ① 로컬 명령 출력("Set model to …")이 전송 시각 이후 기록됨
-// ② assistant의 model이 기준 모델에서 대상 모델로 바뀜
-export function didModelSwitchConfirm({ targetModel = '', baselineModel = null, baselineSwitchAt = 0, session = null } = {}) {
-  if (!session || typeof targetModel !== 'string' || !targetModel.trim()) return false;
-  const target = targetModel.trim().toLowerCase();
-  const sw = session.lastModelSwitch;
-  if (sw && Number.isFinite(sw.at) && sw.at > (baselineSwitchAt || 0) && matchesModel(target,sw.model)) {
-    return true;
+// 전환을 보낸 뒤(sentAt)에 나온 근거만 읽는다. same(원한 것, 본 것)은 agents.js의 sameModel이다(같음 true·다름 false·모름 null).
+//  answered: 새 응답에 적힌 모델을 봤다 / accepted: CLI가 바꿨다고 출력했다(아직 답하지 않았다) / null: 근거 없음
+// 추론(effort)은 기록에 있을 때만 true·false이고, 없으면 null(모름)이다.
+export function switchEvidence({ targetModel = null, targetEffort = null, sentAt = 0, session = null } = {}, same) {
+  if (!session) return null;
+  if (session.modelSource !== 'screen' && session.model && session.modelAt > sentAt) {
+    const seen = session.effort?.toLowerCase() || null, want = targetEffort?.trim().toLowerCase() || null;
+    return { stage: 'answered', model: session.model, same: targetModel ? same(targetModel, session.model) : true, effort: want && seen ? want === seen : null };
   }
-  if (typeof session.model === 'string' && session.model) {
-    const cur = session.model.toLowerCase();
-    const base = typeof baselineModel === 'string' ? baselineModel.toLowerCase() : '';
-    if (cur !== base && (matchesModel(target,cur))) return true;
-  }
-  return false;
+  const said = session.lastModelSwitch;
+  if (targetModel && said?.model && said.at > sentAt) return { stage: 'accepted', model: said.model, same: same(targetModel, said.model), effort: null };
+  return null;
 }
 
-function matchesModel(target, observed) {
-  const value = String(observed ?? '').trim().toLowerCase();
-  return value === target || (['opus','sonnet','haiku'].includes(target) && value.split('-').includes(target));
-}
-
-// 재시작 뒤에는 요청한 모든 필드를 같은 관측값에서 확인한다.
-export function didConfigSwitchConfirm({
-  targetModel = null,
-  targetEffort = null,
-  baselineModel = null,
-  baselineSwitchAt = 0,
-  session = null
-} = {}) {
-  if (!session || session.modelSource === 'screen') return false;
-  if (targetModel && !matchesModel(targetModel.trim().toLowerCase(),session.model)) return false;
-  if (targetEffort && session.effort?.toLowerCase() !== targetEffort.trim().toLowerCase()) return false;
-  return Boolean(targetModel || targetEffort);
+// 근거를 화면의 말로. 받았다는 것과 응답에서 확인한 것을 같은 말로 적지 않는다.
+export function switchStatusText({ stage, model, same, effort }, { targetEffort = null } = {}, nameOf = value => value) {
+  if (same === false) return { text: '요청과 다름 · 실제 ' + nameOf(model), kind: 'warn' };
+  if (stage === 'accepted') return { text: same ? '변경됨 · 다음 요청부터' : nameOf(model) + '(으)로 변경됨 · 다음 요청부터', kind: 'info' };
+  if (effort === false) return { text: '추론이 요청과 다름', kind: 'warn' };
+  if (same === null) return { text: '응답 모델 ' + nameOf(model), kind: 'info' };
+  if (targetEffort && effort === null) return { text: '모델 확인됨 · 추론은 기록에 없음', kind: 'info' };
+  return { text: '✓ 적용 확인됨', kind: 'ok' };
 }

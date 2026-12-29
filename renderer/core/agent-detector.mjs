@@ -595,7 +595,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (switched) {
       const agent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher;
       if (agent === 'claude') {
-        window.hermitSessions?.recordLiveModel?.(pane.id, 'claude', switched, pane.tab?.task?.model ?? pane.nextModel ?? null);
+        window.hermitSessions?.recordLiveModel?.(pane.id, 'claude', switched);
       }
     }
     if (scanTimers.has(pane.id)) clearTimeout(scanTimers.get(pane.id));

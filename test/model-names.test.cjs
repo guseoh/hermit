@@ -78,3 +78,16 @@ test('normalizeAliasCache: 제공자별 별칭 캐시 정규화', async () => {
     claude: { opus: { modelId: 'claude-opus-5-5', at: 1700000000000 } }
   });
 });
+
+test('별칭 캐시: 계열이 다른 값은 읽을 때 버리고, 두 번 읽어도 같다', async () => {
+  const { normalizeAliasCache } = await import(
+    pathToFileURL(path.join(__dirname, '..', 'renderer', 'views', 'session-tracker.mjs')).href
+  );
+  const stored = { claude: {
+    opus: { modelId: 'Sonnet 5.5', at: 1 }, fable: { modelId: 'Default', at: 1 },
+    sonnet: { modelId: 'claude-sonnet-5-5', at: 2 }, haiku: { modelId: 'Haiku 4.5', at: 3 }
+  } };
+  const once = normalizeAliasCache(stored, agents.inferAliasFromModel);
+  assert.deepEqual(Object.keys(once.claude), ['sonnet', 'haiku']);
+  assert.deepEqual(normalizeAliasCache(once, agents.inferAliasFromModel), once);
+});

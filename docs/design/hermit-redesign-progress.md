@@ -507,3 +507,15 @@ S1 S2 S8: ff2215b, 5e56a68(zz-2-frame, zz-2-details). S3~S7 S9~S11 S15~S17: 5953
 - npm run build:renderer, npm run lint, npm run typecheck(새 오류 0), 관련 단위 46개 통과. 전체 단위 시험 미실행. Electron 기본 184개 첫 실행 176개 통과. 9a-sidebar-runs, 9f-question-wait, 9z2-dag, gc-discard-scope, gl-design, zz-2-details, zz-next-screen, zz-work-record는 분리 재시험 통과. 9c-statusbar의 사용량 복구와 독립 Git 저장소로 앞 시험의 영향을 줄였다. 실행 칩 검사 추가 중 활성 셸이 없는 경우도 수정해 28개 화면을 확인했다.
 - 별도 CLI 휠·charcoal·native·workflow 4개 통과. HERMIT_MATRIX=ui는 탭 선택·스크롤·배치 검사를 유지하고 지연 측정만 건너뛴다. 성능 3개, 유료 요청, 수동 Windows 알림 클릭은 제외했다. 설치판·실제 프로필 미시험.
 - 후속. 두 세션의 프롬프트 대기는 분리 실행에서만 통과했다. 다음 연속 실행에서 작업 세션의 생존 여부와 셸 시작 상태를 기록한다. 마지막 변경 후 184개 전체 연속 재실행은 하지 않았다.
+
+## 2026-12-29 · 디자인·사용성 9단계
+
+단계마다 PR 하나로 `main`에 병합한다. 순서: 1 모델 이름과 적용 확인 → 2 값 그대로 전달 → 3 기본 크기의 깨짐 → 4 마지막 응답·다음 요청 표시 → 5 알림 끊김·다음 요청 순서·대화 목록 → 6 닫기·붙여넣기 → 7 중복·포커스 정리 → 8 이어 읽기·PR 실패·단계 흐름 → 9 빠른 이동·꾸미기 범위·디자인 시험. 릴리스는 하지 않는다(병합 커밋에 `[skip ci]`).
+
+### 1단계 · 모델 이름과 적용 확인
+
+- session-tracker.mjs: 별칭과 계열이 같은 이름만 배운다. 잘못 저장된 값은 읽을 때 버린다(저장 키는 그대로).
+- agents.js `sameModel()`: 별칭은 계열, 버전을 고르면 버전까지 본다. 견줄 수 없으면 null.
+- session-info.cjs: 전환 문구를 `parseSetModel`로 읽는다. 모델이 적힌 응답의 시각(`modelAt`)을 남긴다. `<synthetic>`과 하위 에이전트의 모델은 뺀다.
+- core/model-switch.mjs `switchEvidence()`: CLI가 바꿨다고 한 것(accepted)과 새 응답에서 본 것(answered)을 나눈다. 재시작 전 기록으로는 확인하지 않는다.
+- 시험: 단위 1413개, 린트·타입, 화면 `t16-model-truth`(새로 만듦)·`t10`·`t15`·`9z1-u4`·`9z8` 통과. 실제 Claude·Codex로 바꿔 보지는 않았다.
