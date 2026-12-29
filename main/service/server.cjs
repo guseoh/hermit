@@ -410,7 +410,7 @@ function createService({
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
         features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? [protocol.LINKS, protocol.LINK_FORK, protocol.LINK_AGY] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
-        sameVersion: conn.clientVersion === appVersion });
+        hookSettings: hooks?.settingsFile ?? null, sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
     if (invalid) return protocol.fail(id, invalid);

@@ -33,6 +33,9 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile, r
     assert.deepEqual(fake.submits(), ['다시 붙은 뒤 요청']);
     await waitFor(() => evaluate(`${pane}.hookState === 'done'`), 'turn done after reattach', 20000); // 훅이 같은 실행으로 들어온다
 
+    // 서비스가 띄운 Claude의 훅은 서비스의 HTTP 훅 서버로 가야 한다(창의 주소로 보내면 토큰이 달라 403).
+    assert.deepEqual(fake.events('hook').map(entry => [entry.hook, entry.status]), [['claude-prompt', 204], ['claude-stop', 204]]);
+
     await type('/exit');
     await waitFor(() => evaluate(`Boolean(${pane}.section.querySelector('.pane-ended'))`), 'ended bar', 15000);
     const ended = await waitFor(async () => (await evaluate('api.runsList()')).find(run => run.id === start.run && run.status === 'ended'), 'run ended', 10000);

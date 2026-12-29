@@ -8,6 +8,7 @@ const path = require('node:path');
 const { createService } = require('../main/service/server.cjs');
 const { createServiceHost, gapLine } = require('../main/service/host.cjs');
 const client = require('../main/service/client.cjs');
+const { createHookServer } = require('../agent-hooks.cjs');
 
 function fakePty() {
   const made = [];
@@ -273,5 +274,50 @@ test('상태 신호(OSC 7501)는 이 창이 붙은 터미널의 것만 오고, �
     w.pty.made[0].emit('\x1b]7501;state=done:app=codex\x07');
     await wait(() => connected() > before);
     assert.deepEqual(seen, [['p1', 'working'], ['p1', 'done']]);
+  } finally { w.cleanup(); }
+});
+
+// 창과 서비스는 훅 서버(포트·토큰)를 따로 연다. 서비스가 띄운 터미널의 토큰은 서비스 것이라, 설정 파일도 서비스 것이어야 한다(아니면 403).
+test('서비스 터미널의 Claude 훅: 알려 준 설정 파일의 주소가 터미널의 토큰을 받는다', async () => {
+  const w = world(), received = [], open = [];
+  const hookServer = (directory, onEvent, isPane = () => true) => { const s = createHookServer({ directory, script: 'C:\\app\\agent-hook.ps1', isPane, onEvent }); open.push(s); return s; };
+  const ensureImpl = async ({ root, appVersion }) => {
+    if (!w.services.length) {
+      const service = createService({ root, appVersion, ptyFactory: w.pty.factory, checkpointDelay: 5,
+        hookFactory: ({ directory, isPane, onEvent }) => hookServer(directory, onEvent, isPane) });
+      w.services.push(service);
+      await service.start();
+    }
+    return { info: client.locate(root) };
+  };
+  try {
+    const gui = hookServer(path.join(w.root, 'agent-hooks'), () => {});
+    const { h } = w.host({ ensureImpl, onHook: data => received.push(data) });
+    await h.start();
+    const file = await h.hookSettings();
+    assert.equal(file, path.join(w.root, 'service', 'agent-hooks', 'claude-hooks.json'));
+    await Promise.all(open.map(s => s.ready));
+    await h.spawn({ id: 'p1', file: 'claude.exe', args: ['--settings', file], cwd: repo, cols: 80, rows: 24, env: gui.env('p1') });
+    const { env } = w.pty.made[0].opts;
+    const post = settings => {
+      const { url } = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
+      return fetch(url, { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + env.WORKBENCH_HOOK_TOKEN, 'x-hermit-pane': env.WORKBENCH_PANE } });
+    };
+    assert.equal((await post(gui.settingsFile)).status, 403, '창의 설정 파일로는 거절된다');
+    assert.equal((await post(file)).status, 204);
+    await wait(() => received.length === 1);
+    assert.equal(received[0].state, 'working');
+  } finally { w.cleanup(); for (const s of open) s.close(); }
+});
+
+test('훅 설정 파일: 서비스가 훅을 열지 못했으면 null, 알려 주지 않는 옛 서비스면 정해진 자리', async () => {
+  const w = world();
+  try {
+    const { h } = w.host(); // 이 서비스는 훅 서버가 없다
+    await h.start();
+    assert.equal(await h.hookSettings(), null);
+    const old = w.host({ connectImpl: async (...args) => { const c = await client.connect(...args); delete c.hello.hookSettings; return c; } }).h;
+    await old.start();
+    assert.equal(await old.hookSettings(), path.join(w.root, 'service', 'agent-hooks', 'claude-hooks.json'));
   } finally { w.cleanup(); }
 });
