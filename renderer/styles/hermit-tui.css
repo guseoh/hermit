@@ -16,8 +16,7 @@
 .hermit-tui:not([data-welcome="banner"]) .tui-banner,
 .hermit-tui:not([data-welcome="cards"]) .chat-empty :is(.chat-start-brand,.chat-starters,.chat-more,.chat-recent),
 .hermit-tui .composer-active-wave,
-.hermit-tui .chat-progress-label::before,
-.hermit-tui[data-provider="agy"] .run-model { display: none; }
+.hermit-tui .chat-progress-label::before { display: none; }
 .hermit-tui[data-welcome="compact"] .chat-empty { text-align: left; margin: 0; }
 .hermit-tui .tui-toolbar {
   display:flex;

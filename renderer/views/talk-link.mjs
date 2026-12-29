@@ -12,6 +12,9 @@ const STUCK_MS = 10000;
 const KEYS = { codex: 'hermit-talk-v1', agy: 'hermit-talk-agy-v1' };
 /** 등록한 ACP 에이전트는 이 길밖에 없어 늘 켜져 있다. */
 export const talkEnabled = provider => Object.hasOwn(KEYS, provider) ? localStorage.getItem(KEYS[provider]) === '1' : isAgent(provider);
+/** 모델을 넘기지 못하는 채팅이면 그 까닭. 단추와 새 작업 창이 같은 글을 쓴다. */
+export const modelLock = (provider, talk = talkEnabled(provider)) => provider === 'agy' && !talk
+  ? 'Antigravity 채팅의 지금 방식은 모델과 추론 수준을 넘기지 못해 CLI 기본값으로 답합니다. 설정에서 Antigravity 대화 연결을 켜면 고를 수 있습니다.' : '';
 export const setTalkEnabled = (provider, on) => { if (on) localStorage.setItem(KEYS[provider], '1'); else localStorage.removeItem(KEYS[provider]); };
 /** 대화 연결로 열 수 있는 채팅. 리드는 계획 전용 흐름이 따로 있어 지금 방식을 쓴다. */
 export const talkFits = chat => (Object.hasOwn(KEYS, chat.provider) || isAgent(chat.provider)) && !chat.leadState;

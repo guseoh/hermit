@@ -252,7 +252,16 @@ switch ($Command) {
     'run' {
         # 이미 있는 터미널을 건드리는 입력·닫기는 send·close와 같은 세션 보호(HERMIT_ENV=1 또는 -External)를 거친다.
         if ($Target -in @('input', 'cancel')) { Assert-HermitSessionGuard '' }
-        $runArgs = @('run') + @(@($Target) + @($Rest) | Where-Object { $_ })
+        if ($Target -eq 'input') {
+            $body = @($Rest | Select-Object -Skip 1)
+            # PowerShell은 따옴표 밖의 '--'를 지운다. 다른 글을 보내지 않고 멈춘다.
+            $typed = @($MyInvocation.Line) + @(Get-PSCallStack | Select-Object -Skip 1 -First 1 | ForEach-Object { $_.InvocationInfo.Line })
+            if (@($typed | Where-Object { ($_ -replace '"[^"]*"|''[^'']*''', '') -match '\srun\s+input\s[^;|]*\s--(\s|$)' }).Count) {
+                Write-Host "'--'는 PowerShell이 지웁니다. 보낼 글 전체를 따옴표로 묶으세요: hermit run input <ID> 'git checkout -- a.txt'" -ForegroundColor Yellow; exit 2
+            }
+            $runArgs = @('run', 'input') + @($Rest | Select-Object -First 1)
+            if ($body.Count) { $runArgs += @('--text-b64', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body -join ' '))) }
+        } else { $runArgs = @('run') + @(@($Target) + @($Rest) | Where-Object { $_ }) }
         if ($PSBoundParameters.ContainsKey('Until')) { $runArgs += @('--until', $Until) }
         if ($PSBoundParameters.ContainsKey('Timeout')) { $runArgs += @('--timeout', "$Timeout") }
         if ($Cwd) { $runArgs += @('--cwd', $Cwd) }

@@ -312,7 +312,16 @@ function buildAgentModelsCard() {
   const box = card('에이전트 모델 목록', el('p', 'settings-hub-muted', '컴포저와 모델 피커에 보이는 항목을 숨기거나 새 모델 ID를 추가합니다. 기본 목록은 언제든 다시 켤 수 있습니다.'), list);
   box.id = 'settings-agent-models';
   const expanded = new Set(['claude']);
-  const drafts = new Map();
+  const drafts = new Map(), catalogs = new Map();
+  async function load(provider) {
+    if (catalogs.has(provider)) return;
+    catalogs.set(provider, { note: '모델 목록을 확인하는 중입니다.' });
+    refresh();
+    const result = await Promise.resolve(window.workbench?.modelCatalog?.(provider, false)).catch(() => null);
+    if (result?.models?.length) catalogs.set(provider, { models: result.models, note: result.source === 'fallback' ? '새로 읽지 못해 지난번 목록을 보입니다.' : '' });
+    else catalogs.set(provider, { note: '모델 목록을 읽지 못했습니다. 설치와 로그인을 확인하세요.' });
+    refresh();
+  }
 
   function refresh() {
     const agentsApi = window.hermitAgents;
@@ -320,16 +329,20 @@ function buildAgentModelsCard() {
     const prefs = agentsApi.getModelListPrefs?.() ?? {};
     list.replaceChildren();
     for (const provider of ['claude', 'codex']) {
-      const defaults = agentsApi.models?.(provider) ?? [];
+      // 묶음 안에 목록이 없는 CLI(Codex)는 펼칠 때 CLI에 묻는다. 고르는 창과 같은 목록이다.
+      const read = catalogs.get(provider), fixed = agentsApi.models?.(provider) ?? [];
+      const defaults = fixed.length ? fixed : (read?.models ?? []).filter(model => !model.removed);
       const entry = prefs[provider] ?? { hidden: [], added: [] };
       const hiddenSet = new Set(entry.hidden);
       const group = el('details', 'settings-model-provider settings-hub-advanced');
       group.open = expanded.has(provider);
       const total = defaults.filter(model => !hiddenSet.has(model.id)).length + entry.added.length;
-      group.append(el('summary', '', agentsApi.name(provider) + ' · 표시 ' + total + '개'));
+      const known = fixed.length || read?.models;
+      group.append(el('summary', '', agentsApi.name(provider) + (known ? ' · 표시 ' + total + '개' : ' · 펼치면 CLI 목록을 읽습니다')));
+      if (!fixed.length && read?.note) group.append(el('p', 'settings-hub-muted', read.note));
       group.ontoggle = () => {
         if (!group.isConnected || group.dataset.searchOpened) return;
-        if (group.open) expanded.add(provider);
+        if (group.open) { expanded.add(provider); if (!fixed.length) load(provider); }
         else expanded.delete(provider);
       };
       for (const m of defaults) {

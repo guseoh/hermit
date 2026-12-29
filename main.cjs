@@ -6,6 +6,7 @@ const pty = require('node-pty');
 const { openPty } = require('./main/pty-start.cjs');
 
 const agents = require('./agents.js');
+const { isModelId } = require('./renderer/core/model-id.cjs');
 const { randomUUID } = require('node:crypto');
 const terminalLaunch = require('./main/terminal-launch.cjs');
 const { directTarget } = require('./main/cli-executable.cjs');
@@ -873,7 +874,7 @@ app.whenReady().then(() => {
   });
   async function listCodexModels(host) {
     const result = await host.request('model/list', {limit: 100});
-    return (result?.data ?? []).filter(m => !m.hidden && /^[a-z0-9._:-]{1,64}$/i.test(m.model || m.id || '')).map(m => ({
+    return (result?.data ?? []).filter(m => !m.hidden && isModelId('codex', m.model || m.id)).map(m => ({
       id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
       efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
     }));

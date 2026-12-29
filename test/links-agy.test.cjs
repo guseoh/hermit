@@ -110,7 +110,8 @@ test('복사하면 원래 대화는 그대로 두고 지난 글까지 읽는다'
 
 test('추론 수준이 붙은 모델 이름은 나눠 보낸다', async t => {
   assert.deepEqual(agyOptions({ mode: 'plan', model: 'gemini-4-carbon-low', reasoning_effort: null }), { mode: 'plan', model: 'gemini-4-carbon', thought_level: 'low' });
-  assert.deepEqual(agyOptions({ model: 'gemini-4-carbon-low', reasoning_effort: 'high' }), { model: 'gemini-4-carbon', thought_level: 'low' }, '이름에 든 수준이 먼저다(모델 칸의 안내와 같다)');
+  assert.throws(() => agyOptions({ model: 'gemini-4-carbon-low', reasoning_effort: 'high' }), /다릅니다/, '둘이 다르면 하나를 버리지 않고 멈춘다');
+  assert.deepEqual(agyOptions({ model: 'gemini-4-carbon-low', reasoning_effort: 'low' }), { model: 'gemini-4-carbon', thought_level: 'low' }, '이름에 든 수준이 먼저다(모델 칸의 안내와 같다)');
   assert.deepEqual(agyOptions({ model: 'gemini-pro-orchestrator-neon', reasoning_effort: null }), { model: 'gemini-pro-orchestrator-neon', thought_level: null });
   assert.deepEqual(agyOptions({ model: null, reasoning_effort: 'low' }), { model: null, thought_level: 'low' });
   assert.deepEqual(agyOptions({ mode: 'plan' }), { mode: 'plan' }, '말하지 않은 것은 보태지 않는다');

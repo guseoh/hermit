@@ -97,3 +97,23 @@ test('실제 경로: PowerShell hermit.ps1 → electron.exe Node 모드(사용�
   r = await ps(root, ['control', '-Json'], { HERMIT_JOBS: '0' });
   assert.equal(JSON.parse(r.out).control.reasons.jobs, 'HERMIT_JOBS=0');
 });
+
+test('받지 않는 옵션은 무시하지 않고 사용 오류로 멈춘다. --와 base64 본문은 글자 그대로', async () => {
+  const root = tmp();
+  for (const argv of [['run', 'start', 'codex', '--model', 'gpt-6'], ['run', 'start', 'codex', '-Model', 'gpt-6'], ['runs', '--last', '3'], ['run', 'output', 'x', '--cwd', 'C:/']]) {
+    const r = await run(['--root', root, '--json', ...argv]);
+    assert.equal(r.code, 2, argv.join(' '));
+    assert.match(JSON.parse(r.out).error.message, /받지 않는 옵션/);
+  }
+  const parsed = cli.parse(['run', 'input', 'id', '--', 'git', 'log', '--follow', '--', '--json']);
+  assert.deepEqual([parsed.rest.slice(3).join(' '), parsed.json, parsed.unknown], ['git log --follow -- --json', false, []]);
+  assert.deepEqual(cli.parse(['job', 'start', 'x.exe', '--name', 'a', '--json']).rest, ['job', 'start', 'x.exe', '--name', 'a', '--json'], '다른 프로그램의 인수는 건드리지 않는다');
+});
+test('PowerShell이 -- 를 지우는 입력은 보내지 않고 멈춘다', { skip: process.platform !== 'win32' }, async () => {
+  const command = line => new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    `function hermit { & '${path.join(repo, 'hermit.ps1')}' @args }; ${line}; exit $LASTEXITCODE`],
+  { encoding: 'utf8', env: { ...process.env, HERMIT_ROOT: tmp() }, timeout: 60000, windowsHide: true }, (error, stdout) => resolve({ code: error ? error.code : 0, out: stdout })));
+  assert.equal((await command('hermit run input abc -External git checkout -- a.txt')).code, 2);
+  const quoted = await command("hermit run input abc 'git checkout -- a.txt' -External -Json");
+  assert.equal(quoted.code, 5, '따옴표로 묶으면 글로 받는다(외부 제어가 꺼져 거절): ' + quoted.out);
+});

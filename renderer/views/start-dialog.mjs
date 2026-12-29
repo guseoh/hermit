@@ -6,6 +6,7 @@ import { el, icon } from '../ui/morph.mjs';
 import { AGENTS, FLOWS, flowSummary, moveChoice, normalizeStartPrefs, primaryLabel, remainingInfo, startGroups } from '../core/start-model.mjs';
 import { isTemplate } from '../core/todo-model.mjs';
 import { modelFields } from './model-fields.mjs';
+import { modelLock } from './talk-link.mjs';
 
 const prefsKey = 'hermit-start-v1';
 const api = window.workbench;
@@ -106,6 +107,7 @@ function field(name, control) { return el('label', { class: 'sd-field' }, el('sp
 function optionsFor(item) {
   if (!item) return null;
   if ((item.provider ?? null) !== fields.provider) fields.set(item.provider);
+  fields.lock(item.kind === 'agent' && state.view === 'chat' ? modelLock(item.provider) : '');
   if (item.kind === 'shell') return canWorktree(item) ? el('div', { class: 'sd-options' }, worktreeCheck()) : null;
   if (item.kind !== 'agent') return null;
   const views = el('div', { class: 'ct-seg', role: 'group', 'aria-label': '여는 방식' }, [['terminal', '터미널'], ['chat', '채팅']].map(([id, name]) =>

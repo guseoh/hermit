@@ -1,6 +1,6 @@
 // Antigravity 연결: 사용자가 설치한 agy가 스스로 ACP 서버가 된다(`agy acp`). 규격은 v1이고 어댑터가 없다. 1.6.4에서 확인했다.
 const { directTarget } = require('../cli-executable.cjs');
-const { effortLevels } = require('../../renderer/core/efforts.cjs');
+const { effortLevels, effortLabel } = require('../../renderer/core/efforts.cjs');
 const { coded } = require('./rpc.cjs');
 
 // 앱 안에서만 쓰는 열쇠와 표시는 물려주지 않는다.
@@ -20,7 +20,9 @@ function cleanEnv(env) {
  * `agy models`는 'gemini-4-carbon-low'처럼 합친 이름을 주지만 연결은 나눠서 답한다. 나눠 보내야 바뀐 것을 확인할 수 있다.
  */
 function agyOptions({ reasoning_effort: effort, ...rest }) {
+  // 이름의 수준과 따로 고른 수준이 다르면 어느 쪽인지 모른다. 하나를 버리고 보내지 않는다.
   const joined = typeof rest.model === 'string' ? JOINED.exec(rest.model) : null, level = joined ? joined[2] : effort;
+  if (joined && effort && effort !== joined[2]) throw coded(`모델 이름의 추론 수준(${effortLabel(joined[2])})과 따로 고른 수준(${effortLabel(effort)})이 다릅니다. 하나를 고르고 다시 보내세요.`, 'OPTION_CONFLICT');
   return { ...rest, ...(joined ? { model: joined[1] } : {}), ...(level === undefined ? {} : { thought_level: level }) };
 }
 

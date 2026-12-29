@@ -50,6 +50,10 @@ test('창 없이 hermit.ps1로 Hermit 터미널 시작·입력·출력·끝내�
     r = await hermit(root, ['run', 'input', id, 'echo HEADLESS-$((6*7))', '-External', '-Json']);
     assert.equal(r.code, 0, r.out + r.err);
     await wait(async () => { const o = await hermit(root, ['run', 'output', id, '-Json']); return /HEADLESS-42/.test(o.value?.text ?? ''); }, 30000);
+    // 따옴표와 옵션처럼 생긴 말이 도중에 바뀌지 않는다.
+    const said = 'Write-Output "a  b" --json | Out-String -Width 80 # --follow';
+    r = await hermit(root, ['run', 'input', id, said, '-External', '-Json']);
+    assert.equal(r.value?.bytes, Buffer.byteLength(said), r.out + r.err);
     const runs = await hermit(root, ['runs', '-Json']);
     assert.ok(runs.value.executions.some(e => e.id === id && e.meta.initiator === 'cli'));
     r = await hermit(root, ['run', 'cancel', id, '-External', '-Json']);

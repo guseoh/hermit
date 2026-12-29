@@ -39,11 +39,7 @@
         resume: Object.freeze({ method: 'subcommand', template: 'resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
         fork: Object.freeze({ method: 'subcommand', template: 'fork {uuid}', note: '일하는 중인 대화도 복사된다 · 원래 대화는 그대로', verified: Object.freeze({ date: '2026-12-25', cliVersion: '0' }) })
       }),
-      models: Object.freeze([
-        Object.freeze({ id: 'gpt-5.4', label: 'GPT-5.4', desc: '기존 모델 · 계정별 지원 확인 필요', contextWindow: null }),
-        Object.freeze({ id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', desc: 'Codex 전용 코딩 모델', contextWindow: null }),
-        Object.freeze({ id: 'gpt-5-mini', label: 'GPT-5 mini', desc: '가볍고 빠른 작업', contextWindow: null })
-      ])
+      models: Object.freeze([]) // 목록은 CLI에 묻는다(main/model-catalog.cjs). 못 읽었을 때 옛 이름을 쓸 수 있는 것처럼 보이지 않는다
     },
     {
       id: 'agy', name: 'Antigravity', short: 'Antigravity',
@@ -246,7 +242,11 @@
   const MODEL_PREFS_KEY = 'hermit-model-list-prefs-v1';
   const RECENT_MODELS_KEY = 'hermit-recent-models-v1';
   const SESSION_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-  const MODEL_ID_SAFE_RE = /^[A-Za-z0-9._:[\]-]{1,64}$/;
+  // renderer/core/model-id.cjs와 같은 규칙(이 파일은 묶음 밖 스크립트라 불러올 수 없다). 시험이 둘을 견준다.
+  function isModelId(provider, value) {
+    const match = /^[A-Za-z0-9._:-]{1,64}(\[1m\])?$/.exec(String(value ?? '').trim());
+    return Boolean(match && (!match[1] || provider === 'claude'));
+  }
 
   function readStorageJson(key, fallback) {
     try {
@@ -273,7 +273,7 @@
         ? entry.added
           .map(item => {
             const mId = String(typeof item === 'string' ? item : item?.id ?? '').trim();
-            if (!mId || !MODEL_ID_SAFE_RE.test(mId)) return null;
+            if (!isModelId(id, mId)) return null;
             const desc = typeof item === 'object' && typeof item?.desc === 'string' ? item.desc.trim().slice(0, 80) : '사용자 추가 모델';
             return { id: mId, label: displayModel(id, mId) || mId, desc };
           })
@@ -328,7 +328,7 @@
   }
   function addCustomModel(provider, modelId, desc = '사용자 추가 모델') {
     const clean = String(modelId ?? '').trim();
-    if (!byId[provider] || !MODEL_ID_SAFE_RE.test(clean)) return getModelListPrefs();
+    if (!byId[provider] || !isModelId(provider, clean)) return getModelListPrefs();
     const prefs = getModelListPrefs();
     const entry = prefs[provider];
     entry.hidden = entry.hidden.filter(v => v !== clean);
@@ -347,11 +347,11 @@
   function recentCustomModels(provider) {
     const map = readStorageJson(RECENT_MODELS_KEY, {});
     const arr = Array.isArray(map?.[provider]) ? map[provider] : [];
-    return arr.filter(v => typeof v === 'string' && MODEL_ID_SAFE_RE.test(v)).slice(0, 5);
+    return arr.filter(v => typeof v === 'string' && isModelId(provider, v)).slice(0, 5);
   }
   function rememberCustomModel(provider, modelId) {
     const clean = String(modelId ?? '').trim();
-    if (!byId[provider] || !MODEL_ID_SAFE_RE.test(clean)) return [];
+    if (!byId[provider] || !isModelId(provider, clean)) return [];
     const map = readStorageJson(RECENT_MODELS_KEY, {});
     const prev = Array.isArray(map?.[provider]) ? map[provider] : [];
     const next = [clean, ...prev.filter(v => v !== clean)].slice(0, 5);
@@ -406,7 +406,8 @@
     displayModelChip,
     isModelAlias,
     inferAliasFromModel,
-    sameModel
+    sameModel,
+    isModelId
   });
   if (typeof module === 'object' && module.exports) module.exports = registry;
   if (root) root.hermitAgents = registry;

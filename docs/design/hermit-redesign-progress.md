@@ -519,3 +519,13 @@ S1 S2 S8: ff2215b, 5e56a68(zz-2-frame, zz-2-details). S3~S7 S9~S11 S15~S17: 5953
 - session-info.cjs: 전환 문구를 `parseSetModel`로 읽는다. 모델이 적힌 응답의 시각(`modelAt`)을 남긴다. `<synthetic>`과 하위 에이전트의 모델은 뺀다.
 - core/model-switch.mjs `switchEvidence()`: CLI가 바꿨다고 한 것(accepted)과 새 응답에서 본 것(answered)을 나눈다. 재시작 전 기록으로는 확인하지 않는다.
 - 시험: 단위 1413개, 린트·타입, 화면 `t16-model-truth`(새로 만듦)·`t10`·`t15`·`9z1-u4`·`9z8` 통과. 실제 Claude·Codex로 바꿔 보지는 않았다.
+
+### 2단계 · 값 그대로 전달
+
+- core/model-id.cjs: 모델 이름 규칙을 한 벌로. 아홉 곳에 흩어져 있었고 `opus[1m]`은 고를 수 있어도 저장·전달에서 빠졌다. `[1m]`은 Claude에만 허용한다.
+- chat-runner.cjs: 넘길 수 없는 모델과 추론은 빼고 보내지 않는다. 까닭을 말하고 멈춘다.
+- agents.js: Codex의 고정 목록(옛 이름 셋)을 뺐다. 목록은 CLI에 묻고, 못 읽으면 CLI 기본값과 지난번 값만 보인다. 설정의 목록도 펼칠 때 CLI에 묻는다.
+- Antigravity: 대화 연결이 꺼진 채팅은 모델을 넘기지 못한다. 단추와 새 작업 창을 까닭과 함께 잠근다. 이름에 든 수준과 따로 고른 수준이 다르면 보내지 않는다.
+- hermit 명령: 받지 않는 옵션은 사용 오류(2)로 멈춘다. `run input`의 글은 base64로 넘겨 따옴표와 `--json` 같은 말이 바뀌지 않는다. PowerShell이 지우는 `--`는 보내지 않고 알린다.
+- 하지 않은 것: `hermit run start`에 모델을 넘기는 옵션(지금은 오류로 알린다). 실제 유료 요청.
+- 시험: 단위(새 `model-id`, `hermit-cli` 보강), 린트·타입, 화면 `t10`·`t15`·`t17`(새로 만듦)·`zz-2-start`·`9f-talk-agy`·`9f-chat-permission`·`9f-handoff-target`·`9n`·`zz-model-note`·`zz-deep-charcoal`·`60` 통과.

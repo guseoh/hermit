@@ -145,18 +145,13 @@ test('U3-B buildSpawnSpec: 지원 표가 지원할 때만 모델·effort를 붙�
   assert.ok(ok.args.includes('--effort') && ok.args.includes('high'));
   assert.ok(ok.args.includes('--permission-mode') && ok.args.includes('acceptEdits'));
 
-  // 잘못된 모델(공백·메타문자)이나 허용 목록 밖 effort는 붙지 않는다
-  const bad = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', model: 'opus & calc', effort: 'ultra', capabilities: claudeCaps });
-  assert.ok(!bad.args.includes('--model'));
-  assert.ok(!bad.args.includes('--effort'));
-
-  // 지원 표가 unknown/false이면 붙지 않는다
+  // 못 넘기는 값은 빼지 않고 멈춘다(test/model-id.test.cjs). 권한은 지원 표가 unknown이면 붙지 않는다
   const unsupported = {
     model: { supported: 'unknown', flag: null },
     effort: { supported: false, flag: null, values: [] },
     permissionModes: { supported: 'unknown', flag: null, values: [] }
   };
-  const noFlags = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', model: 'opus', effort: 'high', permissionMode: 'plan', capabilities: unsupported });
+  const noFlags = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', permissionMode: 'plan', capabilities: unsupported });
   assert.ok(!noFlags.args.includes('--model') && !noFlags.args.includes('--effort') && !noFlags.args.includes('--permission-mode'));
 
   // Codex: -m 및 -c model_reasoning_effort=...

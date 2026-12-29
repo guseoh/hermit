@@ -1,15 +1,12 @@
 // U4-A: 공용 컴포저 바의 순수 규칙(모델 검증, 인수 미리보기, 권한 이름 매핑, 추론 옵션, 컨텍스트 칩 포맷).
 // DOM 없이 node --test로 검증한다.
 import efforts from './efforts.cjs';
+import modelId from './model-id.cjs';
 import chatPermission from '../../main/chat-permission.cjs';
 
 const { chatPermissionArgs } = chatPermission;
 
-export const MODEL_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
-
-export function isValidModelId(value) {
-  return typeof value === 'string' && MODEL_ID_RE.test(value.trim());
-}
+export const isValidModelId = (value, provider = null) => modelId.isModelId(provider, value);
 
 export function shouldShowSelectorRow({ mode = 'chat', provider = '' } = {}) {
   if (mode === 'chat') return true;
@@ -102,7 +99,7 @@ export function normalizeChatPermissions(raw) {
 export function formatArgsPreview({ provider = 'claude', model = null, effort = null, permission = 'default', capabilities = null, mode = 'chat' } = {}) {
   const parts = [];
   const caps = capabilities;
-  const cleanModel = typeof model === 'string' && isValidModelId(model) ? model.trim() : null;
+  const cleanModel = isValidModelId(model, provider) ? model.trim() : null;
   const cleanEffort = typeof effort === 'string' ? effort.trim() : null;
 
   if (cleanModel) {

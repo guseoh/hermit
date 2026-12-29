@@ -19,6 +19,8 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
   await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async()=>{
     const dock=hermitComposerDock,ms=hermitModelSwitch;
+    // 모델 목록은 이 PC의 Codex에 달려 있다. 시험이 고를 이름 둘을 더해 두고 끝에 뺀다.
+    for(const id of ['t10-a','t10-b'])hermitAgents.addCustomModel('codex',id);
     const pane=await newShellTab(${cwd},workAreaFor());
     window.__t10={pane,root:()=>pane.tab.workArea.panel,prior:dock.isOpen(),apply:ms.applyTerminalConfig,calls:[],vis:${require('../visible-control.cjs')},
       caps:hermitComposerBar.capsCache.get('codex')};
@@ -106,7 +108,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     assert.deepEqual([s.open, s.calls, s.focus], [false, 2, triggerClass], 'escape');
     console.log('T10 menu', JSON.stringify(calls));
   } finally {
-    await evaluate(`(async()=>{const t=__t10; hermitModelSwitch.applyTerminalConfig=t.apply;
+    await evaluate(`(async()=>{const t=__t10; for(const id of ['t10-a','t10-b'])hermitAgents.removeCustomModel('codex',id); hermitModelSwitch.applyTerminalConfig=t.apply;
       if(t.caps)hermitComposerBar.capsCache.set('codex',t.caps);else hermitComposerBar.capsCache.delete('codex');
       hermitComposerDock.setOpen(t.prior);
       await closePane(t.pane,{confirm:false}); delete window.__t10; return true;})()`).catch(() => {});
