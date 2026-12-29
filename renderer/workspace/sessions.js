@@ -577,7 +577,9 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   const open = () => window.hermitNotices.openTarget(target);
   const kind = failure || label.includes('실패') ? 'error' : /대기|필요/.test(label) ? 'warn' : 'info';
   const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
+  if (kind !== 'info') await new Promise(resolve => setTimeout(resolve)); // 상태가 목록에 들어간 뒤에 본다
   await notifyEvent({
+    listed: kind !== 'info' && Boolean(targetPane && window.hermitSidePanel?.showsNeed(targetPane.id)),
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
     // 보이는 패널마다 머리에 상태가 있다. 화면에 있는 세션의 일은 토스트를 띄우지 않는다.
     looking: !!targetPane && (paneInView(targetPane) || Boolean(!document.hidden && document.hasFocus() && targetPane.host?.getClientRects?.().length)),

@@ -147,7 +147,7 @@
   font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   cursor: pointer; border-radius: var(--radius-sm);
 }
-.chat-work-step .chat-step-dur { font: var(--text-2xs) var(--mono); font-variant-numeric: tabular-nums; }
+.chat-work-step .chat-step-dur { font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 /* U4-C: 아바타·말풍선 없는 폭 전체 사용자 입력 띠 (#2a2a2a, radius 8, 왼쪽 ›) */
 .chat-user-band {
   display: flex;
@@ -175,7 +175,6 @@
 .chat-user-meta {
   flex: 0 0 auto;
   margin-left: auto;
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted-foreground);
   white-space: nowrap;
@@ -227,7 +226,6 @@
   text-overflow: ellipsis;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-family: var(--mono);
   font-size: var(--text-xs);
 }
 .chat-work-toggle-hint {
@@ -283,7 +281,6 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--faint-foreground);
 }
@@ -389,7 +386,6 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--faint-foreground);
 }
@@ -400,7 +396,6 @@
   border: 0;
   background: transparent;
   color: var(--muted-foreground);
-  font-family: var(--mono);
   font-size: var(--text-2xs);
 }
 .chat-foot-link:hover { color: var(--foreground); text-decoration: underline; }
@@ -642,7 +637,6 @@
 .plan-card-status {
   margin-right: auto;
   color: var(--muted-foreground);
-  font-family: var(--mono);
   font-size: var(--text-2xs);
 }
 .plan-card-btn {

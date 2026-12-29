@@ -92,10 +92,10 @@ window.hermitNotices = {
 
 // T05 알림 하나를 정책에 따라 보낸다: Windows 알림(창을 보지 않을 때)과 토스트·이력은 같은 사건 ID를 쓴다.
 // looking: 사용자가 지금 그 대상을 보고 있는가. 반환: { native, toast } 실제로 보인 경로.
-async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, enabled = true, group }) {
+async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, listed = false, enabled = true, group }) {
   const rules = window.hermitNoticeRules;
   const id = rules?.noticeKey({ eventKey, text: title, target }) ?? eventKey ?? null;
-  const policy = rules?.noticePolicy({ enabled, focused: document.hasFocus(), hidden: document.hidden, looking, kind }) ?? { native: enabled, toast: true };
+  const policy = rules?.noticePolicy({ enabled, focused: document.hasFocus(), hidden: document.hidden, looking, listed, kind }) ?? { native: enabled, toast: true };
   const summary = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   let native = false;
   if (policy.native) {

@@ -154,6 +154,7 @@ module.exports = async ({ ui, evaluate, command, waitFor, shot, assert, fixtures
   assert.equal(await evaluate(`${group}.querySelector('.sn-steps > span').textContent`), '2/2 리뷰 승인 대기');
   // 다음 동작은 맨 위 '기다리는 일' 줄의 주 단추다.
   const need = `document.querySelector('.sn-need-row[data-key^="flow:${savedId}"]')`;
+  await evaluate('hermitControl.close(); 0'); // 관제가 열려 있으면 왼쪽은 한 줄이다
   await waitFor(() => evaluate(`!!${need}`), 'need row');
   assert.equal(await evaluate(`${need}.querySelector('.nx-btn.primary').textContent`), '다음: 리뷰(Codex) 시작');
   await shot('9n-sidebar-group');

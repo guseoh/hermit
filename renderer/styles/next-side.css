@@ -27,7 +27,7 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next .sn-need[data-tone=failed] { border-color: color-mix(in srgb, var(--state-failed) 34%, var(--surface-shell)); background: color-mix(in srgb, var(--state-failed) 8%, var(--surface-shell)); }
 #side-next .sn-need h2 { display: flex; align-items: center; gap: 6px; margin: 0; padding: 7px 10px 3px; color: var(--state-waiting); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
 #side-next .sn-need[data-tone=failed] h2 { color: var(--state-failed); }
-#side-next .sn-need-row { padding: 5px 10px 8px; }
+#side-next :is(.sn-need-row, .sn-need-ghost) { flex: none; padding: 5px 10px 8px; }
 #side-next .sn-need-row + .sn-need-row { border-top: 1px solid color-mix(in srgb, var(--state-waiting) 18%, var(--surface-shell)); }
 #side-next .sn-need-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 18px; }
 #side-next .sn-need-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 600; }
@@ -130,8 +130,8 @@ body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 /* 담은 줄 수만큼만 높다(S5). 이름뿐이면 다른 한 줄짜리와 같은 32px. */
 #side-next .sn-row[data-shape=selected][data-lines="3"] > .sn-row-main { height: 62px; }
 #side-next .sn-row[data-shape=selected][data-lines="2"] > .sn-row-main { height: 48px; }
-#side-next .sn-row[data-shape=selected][data-lines="1"] > .sn-row-main { height: 32px; align-items: center; padding-top: 0; }
-#side-next .sn-row[data-shape=selected][data-lines="1"] .sn-when { align-self: center; }
+#side-next .sn-row[data-shape][data-lines="1"] > .sn-row-main { height: 32px; align-items: center; padding-top: 0; }
+#side-next .sn-row[data-shape][data-lines="1"] .sn-when { align-self: center; margin-top: 0; }
 /* 줄 끝 단추: 마우스나 포커스가 있을 때만 시간 자리에 겹쳐 보인다(줄 폭이 흔들리지 않게). */
 #side-next .sn-more { position: absolute; right: 5px; bottom: 4px; opacity: 0; background: var(--surface-hover); }
 #side-next .sn-inline { position: absolute; right: 32px; bottom: 4px; opacity: 0; }

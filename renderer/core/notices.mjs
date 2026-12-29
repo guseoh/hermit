@@ -20,12 +20,13 @@ export function noticeKey({ eventKey = undefined, text = undefined, target = und
 
 // 포커스 정책(한 곳에서 정한다). 에이전트 완료·입력 대기·실패, 긴 셸 명령, 터미널 벨이 모두 이 규칙을 쓴다.
 //   enabled: 설정의 Windows 알림 켜짐, focused: 창 포커스, hidden: 창이 가려짐/최소화,
-//   looking: 사용자가 바로 그 대상 터미널을 보고 있음, kind: info | warn | error
+//   looking: 사용자가 바로 그 대상을 보고 있음(칸 머리에 까닭과 단추가 있다), listed: 왼쪽 '기다리는 일'이나 관제에 까닭과 단추가 보임,
+//   kind: info | warn | error. 창이 뒤에 있거나 둘 다 가려졌으면 줄이지 않는다.
 // 결과: native(Windows 알림 시도), toast(앱 안 토스트). 둘 다 false여도 이력에는 남는다.
-export function noticePolicy({ enabled = true, focused = true, hidden = false, looking = false, kind = 'info' } = {}) {
+export function noticePolicy({ enabled = true, focused = true, hidden = false, looking = false, listed = false, kind = 'info' } = {}) {
   const away = hidden || !focused;
   if (away) return { native: !!enabled, toast: !enabled && kind === 'error' };
-  if (looking && kind !== 'error') return { native: false, toast: false };
+  if (looking || listed) return { native: false, toast: false };
   return { native: false, toast: true };
 }
 

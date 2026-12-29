@@ -36,7 +36,7 @@
 | `--destructive` | 삭제·되돌릴 수 없는 동작과 오류. **취소에는 쓰지 않는다** |
 | `--border` / `--border-strong` | 모든 구분선 / 카드·메뉴 테두리 |
 | `--input` | 입력칸·outline 버튼 테두리 |
-| `--ring` | 키보드 포커스 링. 지속 장식으로 쓰지 않는다 |
+| `--ring` / `--focus-ring` | 키보드 포커스. `--accent-line` 한 색의 2px 선이다. 지속 장식으로 쓰지 않는다 |
 
 상태 색은 상태에만 쓴다.
 
@@ -59,7 +59,7 @@
 
 ## 글자
 
-- 본문은 `Geist`, 한글은 `Pretendard Variable`(둘 다 `assets/fonts`에 포함). 고정폭은 `--mono`(경로, 코드, 명령, 브랜치). 이것이 정본이다(2026-12-21 결정). 어두운 테마의 `tokens.css` `--font-ui`·`--font-code`도 같은 묶음이며, Segoe UI·맑은 고딕은 대체 글꼴로만 둔다.
+- 본문은 `Geist`, 한글은 `Pretendard Variable`(둘 다 `assets/fonts`에 포함). 고정폭은 `--mono`(경로, 코드, 명령, 브랜치에만. 시간·상태·단추에는 쓰지 않는다. 터미널 모양 설정과 Hermit TUI는 예외). 이것이 정본이다(2026-12-21 결정). 어두운 테마의 `tokens.css` `--font-ui`·`--font-code`도 같은 묶음이며, Segoe UI·맑은 고딕은 대체 글꼴로만 둔다.
 - 자간은 `:root`에서 한 번(`0.01em`)만 준다.
 - 크기 단계만 쓴다: `--text-base` 14px(대화상자·설정) · `--text-sm` 13px(본문, 사이드바·메뉴 줄, 채팅) · `--text-xs` 12px(보조 글자·경로·작은 버튼) · `--text-2xs` 11px(캡션·분류 이름) · `--text-3xs` 10px(배지·단축키).
 - 분류 이름(구역 제목)은 11px, semibold, 대문자, 자간 0.05em.
@@ -105,7 +105,7 @@
 
 **떠 있는 창**: 새 Markdown 노트는 플로팅 노트 창에서, 셸은 플로팅 터미널에서 열고, 두 창 모두 최대화하면 메인 탭으로 옮긴다(Orca와 같음). 노트는 "서식"(TipTap WYSIWYG)과 "원본"(Markdown 글) 두 모드. 두 창 모두 `--shadow-notice`, `--radius-xl`.
 
-**입력**: 같은 면·모서리·테두리, 포커스는 `--ring` 테두리 + 3px 링. 오류는 `aria-invalid`.
+**입력**: 같은 면·모서리·테두리, 포커스는 단추·줄과 같은 `--accent-line` 2px 선(2026-12-29). 오류는 `aria-invalid`.
 
 **스위치**: `input[type=checkbox][role=switch]`. **선택지 2~4개**는 `.segmented`.
 

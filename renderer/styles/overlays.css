@@ -19,8 +19,8 @@
   display: none;
 }
 .composer-model-popover button:focus-visible {
-  outline: 1.5px solid var(--accent-line);
-  outline-offset: -1.5px;
+  outline: var(--focus-ring);
+  outline-offset: -2px;
   box-shadow: none;
 }
 
