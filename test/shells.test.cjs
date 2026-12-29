@@ -79,6 +79,41 @@ test('사용자 정의 프로필: 있는 절대 경로의 실행 파일만, 인�
   assert.throws(() => shells.customSpec({ file: 'C:\\tools\\nu.exe', env: { 'BAD NAME': 'x' } }, exists), /환경 변수/);
 });
 
+test('pwsh 버전은 실행 파일이 그대로면 다시 묻지 않는다. 바뀌거나 새로 찾기를 누르면 묻는다', async t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'hermit-shells-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const exe = path.join(dir, 'pwsh.exe'), file = path.join(dir, 'shells.json'), env = { PATH: dir, SystemRoot: dir };
+  fs.writeFileSync(exe, 'MZ 1');
+  let asked = 0, answer = '7.5.0';
+  // 앱을 다시 켠 것처럼 모듈을 새로 읽는다(메모리의 결과를 버린다).
+  const start = async options => {
+    const id = require.resolve('../main/shells.cjs');
+    delete require.cache[id];
+    const fresh = require(id);
+    fresh.useShellCache(file);
+    return (await fresh.detectShells({ env, runFile: async () => { asked++; return answer; }, ...options })).pwsh?.version;
+  };
+  assert.equal(await start(), '7.5.0');
+  assert.equal(await start(), '7.5.0');
+  assert.equal(asked, 1);
+  answer = '7.6.1';
+  assert.equal(await start({ refresh: true }), '7.6.1');
+  assert.equal(asked, 2);
+  fs.writeFileSync(exe, 'MZ 22');
+  answer = '7.7.0';
+  assert.equal(await start(), '7.7.0', '크기가 달라졌다');
+  fs.writeFileSync(file, '{깨짐');
+  assert.equal(await start(), '7.7.0');
+  assert.equal(asked, 4);
+  answer = null;
+  fs.writeFileSync(exe, 'MZ 333');
+  assert.equal(await start(), undefined, '확인하지 못한 것은 기억하지 않는다');
+  answer = '7.7.0';
+  assert.equal(await start(), '7.7.0');
+  fs.writeFileSync(exe, '');
+  assert.equal(shells.shellStamp(exe), null, '알아볼 수 없는 파일은 기억하지 않는다');
+});
+
 // prompt.ps1을 불러와 명령 하나를 기록한 것처럼 만든 뒤 prompt 출력에 작업 폴더·명령 표시(OSC 777)가 있는지 본다.
 const windowsPowerShell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const pwsh = process.platform === 'win32' ? shells.pwshCandidates().find(file => shells.present(file)) : undefined;

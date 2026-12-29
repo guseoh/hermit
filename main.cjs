@@ -691,8 +691,10 @@ function diagnosticState() {
 app.whenReady().then(() => {
   if (!singleInstance) return;
   appLog().info('start', 'Hermit ' + app.getVersion() + ' · Electron ' + process.versions.electron + ' · Windows ' + process.getSystemVersion());
-  createTray();
+  // 트레이는 시스템 호출이라 메인을 십수 ms 세운다. 창이 보이는 시작에서는 화면이 다 뜬 뒤에 만든다.
+  if (trayOnly) createTray(); else setTimeout(() => { if (window) createTray(); }, 1500);
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
+  shells.useShellCache(path.join(app.getPath('userData'), 'shells.json'));
   const savedUpdateNotes = updateNotesStore.readUpdateNotes(updateNotesFile());
   if (updatePrompt.shouldShowWhatsNew({ currentVersion: app.getVersion(), record: savedUpdateNotes })) {
     updatePrompt.state.whatsNew = { version: savedUpdateNotes.version, notes: savedUpdateNotes.notes };
@@ -1439,6 +1441,7 @@ app.whenReady().then(() => {
   window.on('session-end', () => { quitting = systemEnding = true; });
   powerMonitor.on('shutdown', () => { quitting = systemEnding = true; });
   window.on('close', event => {
+    if (!quitting && closeToTray) createTray(); // 시작하자마자 닫으면 아직 없다
     // 트레이로 숨기지 않는 설정에서 받아 둔 업데이트가 있으면, 창이 남아 있을 때 종료 안내(before-quit)를 띄운다.
     if (!quitting && (!closeToTray || !tray) && updatePrompt.askOnQuit({ pending: pendingUpdate, available: !!updater, decided: updateQuitDecided, systemEnding })) {
       event.preventDefault();
