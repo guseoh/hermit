@@ -15,7 +15,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   const line = () => evaluate('(() => { const b = __ct.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? ""; })()');
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate('hermitControl.close(); 0');
+    // 오른쪽을 열어 두면 나란한 칸에서는 왼쪽 목록이 띠로 줄어든다(panel-fit.mjs). 목록의 단추를 누르므로 닫고 시작한다.
+    await evaluate('hermitControl.close(); toggleSidebar("results-panel", true); 0');
     await evaluate(`newShellTab(${cwd}, workAreaFor()).then(pane => { window.__ct = pane; return true; })`);
     await waitFor(() => evaluate('__ct.running && __ct.atPrompt === true'), 'control shell');
     await evaluate('selectTab(__ct.tab, true); 0');

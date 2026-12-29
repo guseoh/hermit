@@ -10,10 +10,11 @@ const TERMINAL_CHROME = 28;
 //  - 1열: 80셀을 지킨다. 오른쪽 겹침 → 왼쪽 48px → 오른쪽 레일 숨김 → 왼쪽도 겹침 순서로 비운다.
 //  - 2열 이상: 고르게 나눈 폭이 60셀 미만이면 오른쪽을, 그래도 50셀 미만이면 왼쪽을 줄인다.
 //    되돌릴 때는 64·54셀이 되어야 한다(경계에서 접혔다 펴졌다 하지 않게).
-// 좁아서 접힌 패널을 사용자가 열면 자리를 빼앗지 않고 위에 겹쳐 편다(renderer.js가 overlay로 처리한다).
+//    사용자가 직접 연 오른쪽은 칸을 덮지 않게 자리를 차지한다. 왼쪽을 줄여도 40셀 미만일 때만 겹친다.
+// 자리가 모자란 패널을 사용자가 열면 위에 겹쳐 편다(renderer.js가 overlay로 처리한다).
 export const RAIL_WIDTH = 48;
 export const HIDE_RAIL_BELOW = 760; // 이보다 좁으면 한 칸만 크게 보인다
-export const SPLIT_GOALS = Object.freeze({ hideRight: 60, showRight: 64, hideLeft: 50, showLeft: 54 });
+export const SPLIT_GOALS = Object.freeze({ hideRight: 60, showRight: 64, hideLeft: 50, showLeft: 54, forcedRight: 40 });
 const DIVIDER = 6;
 export function columnCells(room, columns = 1, cell = DEFAULT_CELL_WIDTH) {
   const count = Math.max(1, columns), size = Number.isFinite(cell) && cell > 0 ? cell : DEFAULT_CELL_WIDTH;
@@ -30,15 +31,17 @@ export function fitNextPanels({ width = 0, cell = DEFAULT_CELL_WIDTH, columns = 
     for (const step of [...steps, () => { shown.dock = false; }, () => { shown.left = 'hidden'; }]) if (cells() < MIN_TERMINAL_COLUMNS) step();
     return shown;
   }
-  const goals = { right: previous?.right === false && forced !== 'right' ? SPLIT_GOALS.showRight : SPLIT_GOALS.hideRight, left: previous?.left === 'rail' && forced !== 'left' ? SPLIT_GOALS.showLeft : SPLIT_GOALS.hideLeft };
-  if (forced === 'right' && shown.right && cells() < goals.right) {
+  const goalRight = previous?.right === false && forced !== 'right' ? SPLIT_GOALS.showRight : SPLIT_GOALS.hideRight;
+  // 오른쪽을 여닫은 때는 여유를 보지 않는다. 열면서 줄인 왼쪽이 닫은 뒤에도 줄어든 채 남지 않게 한다.
+  const goalLeft = () => (previous?.left === 'rail' && forced !== 'left' && (previous.right === undefined || previous.right === shown.right) ? SPLIT_GOALS.showLeft : SPLIT_GOALS.hideLeft);
+  if (forced === 'right' && shown.right && cells() < goalRight) {
     const wide = shown.left;
     narrowLeft();
-    if (cells() >= goals.right) return shown;
+    if (cells() >= SPLIT_GOALS.forcedRight) return shown;
     shown.left = wide; // 왼쪽을 줄여도 모자라면 왼쪽은 그대로 두고 오른쪽을 겹친다
   }
-  if (shown.right && cells() < goals.right) shown.right = false;
-  if (cells() < goals.left) narrowLeft();
+  if (shown.right && cells() < goalRight) shown.right = false;
+  if (cells() < goalLeft()) narrowLeft();
   return shown;
 }
 
