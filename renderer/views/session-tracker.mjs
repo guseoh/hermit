@@ -1,6 +1,8 @@
 // U3-A: 렌더러 측 세션 정보 구독·캐시(window.hermitSessions).
 // 패인·채팅별 최신 PaneSession을 보관하고, 훅·채팅 이벤트에 맞춰 session-watch를 갱신한다.
 // A5: 별칭 해석 캐시(제공자별 최근 1개, localStorage)와 agy 화면 기반 모델 기록을 함께 관리한다.
+import { keepSaid } from '../core/model-facts.mjs';
+
 export const ALIAS_CACHE_KEY = 'hermit-model-alias-cache-v1';
 
 // E4: 세션 시작 시점과 현재 시점의 한도 사용률 차이를 계산한다(리셋 등으로 음수가 되면 null).
@@ -143,8 +145,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   api?.onSessionInfoUpdate?.(payload => {
     if (!payload?.key || !payload.session) return;
-    sessions.set(payload.key, payload.session);
-    emit(payload.key, payload.session);
+    const session = keepSaid(sessions.get(payload.key), payload.session);
+    sessions.set(payload.key, session);
+    emit(payload.key, session);
   });
 
   function setScreenModel(key, provider, info) {
@@ -166,13 +169,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     emit(k, next);
   }
 
-  // 터미널에 찍힌 전환 문구. CLI가 받았다는 뜻이고 응답에서 본 모델(modelAt)은 아니다.
+  // 터미널에 찍힌 전환 문구. CLI가 받았다는 뜻이고 응답에서 본 모델(model·modelAt)은 아니다.
   function recordLiveModel(key, provider, modelId) {
     const k = String(key ?? '').trim();
     const m = String(modelId ?? '').trim();
     if (!k || !m) return;
     const existing = sessions.get(k) ?? { provider };
-    const next = { ...existing, provider: existing.provider || provider, model: m, lastModelSwitch: { model: m, at: Date.now() }, updatedAt: Date.now() };
+    const next = { ...existing, provider: existing.provider || provider, lastModelSwitch: { model: m, at: Date.now() }, updatedAt: Date.now() };
     sessions.set(k, next);
     emit(k, next);
   }
@@ -185,8 +188,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     watchedKeys.add(key);
     api.sessionWatch(spec).then(session => {
       if (session) {
-        sessions.set(key, session);
-        emit(key, session);
+        const next = keepSaid(sessions.get(key), session);
+        sessions.set(key, next);
+        emit(key, next);
       }
     }).catch(() => {});
   }

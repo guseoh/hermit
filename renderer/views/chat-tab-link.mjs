@@ -199,6 +199,7 @@ export function createChatLink(chat) {
         prompt = composeLeadPrompt({ payload, firstTurn, instructions: firstTurn ? leadInstructions(chat.view.planContext()) : '', reportBlock: pending.block });
         forwardedTurns = pending.turns;
       }
+      chat.sentModel = chat.selectedModel || '';
       if (chat.talk) { await chat.talk.send(prompt); scheduleConversationSave(); return true; }
       const request = {
         chatId,

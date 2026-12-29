@@ -86,16 +86,22 @@ export function folderBaseName(cwd) {
 
 export function resolveDisplayWithAlias(provider, modelId, sessionModel = null) {
   const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
-  const sessions = typeof window !== 'undefined' ? window.hermitSessions : null;
-  let resolved = null;
-  if (agents?.isModelAlias?.(provider, modelId)) {
-    if (sessionModel && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase()) {
-      resolved = sessionModel;
-    } else {
-      resolved = sessions?.resolveAlias?.(provider, modelId) ?? null;
-    }
-  }
+  // 별칭의 버전은 이 대화에서 본 답으로만 채운다. 지난번 대화에서 본 버전은 따로 말한다(lastAliasNote).
+  const resolved = sessionModel && agents?.isModelAlias?.(provider, modelId)
+    && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase() ? sessionModel : null;
   return agents?.displayModel?.(provider, modelId, { resolved }) || modelId;
+}
+
+/** 별칭이 지난번에 가리킨 버전. 확인된 값과 섞이지 않게 '지난번'을 붙인다. */
+export function lastAliasNote(provider, modelId) {
+  const last = window.hermitAgents?.isModelAlias?.(provider, modelId) ? window.hermitSessions?.resolveAlias?.(provider, modelId) : null;
+  return last ? '지난번 ' + window.hermitAgents.displayModel(provider, last) : '';
+}
+
+/** 다음 요청에 쓸 모델의 이름. 고르지 않았으면 CLI 설정의 값, 그것도 모르면 'CLI 기본값'. */
+export function nextModelLabel(provider, modelId, session = null, cliConfig = null) {
+  const id = modelId || cliConfig?.model;
+  return id ? resolveDisplayWithAlias(provider, id, modelId ? session?.model : null) : 'CLI 기본값';
 }
 
 export function modelDisplayLabel(provider, modelId, session = null, cliConfig = null) {

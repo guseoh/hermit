@@ -96,7 +96,7 @@ test('sameModel: 별칭은 계열, 버전을 고르면 버전까지 본다', () 
 test('전환 상태의 말: 받음·시작함·확인됨·다름을 섞지 않는다', async () => {
   const { switchStatusText } = await load();
   const name = m => agents.displayModel('claude', m);
-  assert.equal(switchStatusText({ stage: 'accepted', same: true, model: 'Opus 5.5', effort: null }, {}, name).text, '변경됨 · 다음 요청부터');
+  assert.equal(switchStatusText({ stage: 'accepted', same: true, model: 'Opus 5.5', effort: null }, {}, name).text, '다음 요청부터 Opus 5.5');
   assert.equal(switchStatusText({ stage: 'answered', same: true, model: 'claude-opus-5-5', effort: null }, {}, name).text, '✓ 적용 확인됨');
   assert.equal(switchStatusText({ stage: 'answered', same: true, model: 'claude-opus-5-5', effort: null }, { targetEffort: 'high' }, name).text, '모델 확인됨 · 추론은 기록에 없음');
   const other = switchStatusText({ stage: 'answered', same: false, model: 'claude-sonnet-5-5', effort: null }, {}, name);

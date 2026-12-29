@@ -21,11 +21,14 @@ import {
   folderBaseName,
   resolveDisplayWithAlias,
   modelDisplayLabel,
+  nextModelLabel,
+  lastAliasNote,
   isModelMismatch,
   effortShortLabel,
   renderModelLabel,
   openPermissionMenu
 } from './composer-helpers.mjs';
+import { nextModelNote, seenModel, saidModel } from '../core/model-facts.mjs';
 import { createComposerSuggest } from './composer-suggest.mjs';
 
 export {
@@ -193,10 +196,7 @@ export function createModelPopoverController({
     toggleCaption.textContent = (window.hermitAgents?.short?.(provider) || provider) + ' · 모델';
     const toggleVal = document.createElement('strong');
     toggleVal.className = 'cmp-model-toggle-value';
-    const rawToggleLabel = modelDisplayLabel(provider, ctx.model, ctx.model ? null : ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
-    toggleVal.textContent = (!ctx.model && !cliConfig?.model && ctx.session?.model)
-      ? rawToggleLabel + ' (기본)'
-      : rawToggleLabel;
+    toggleVal.textContent = nextModelLabel(provider, ctx.model, ctx.session, cliConfig);
     toggleTexts.append(toggleCaption, toggleVal);
     toggleMeta.append(toggleTexts);
     const toggleChevron = document.createElement('span');
@@ -204,7 +204,7 @@ export function createModelPopoverController({
     toggleChevron.setAttribute('aria-hidden', 'true');
     toggleChevron.textContent = expanded ? '▴' : '▾';
     toggleModel.append(toggleMeta, toggleChevron);
-    toggleModel.title = ctx.model || (cliConfig?.model ? 'CLI 기본값 · ' + cliConfig.model : (ctx.session?.model ? '현재 화면 · ' + ctx.session.model : 'CLI 기본값'));
+    toggleModel.title = ctx.model || (cliConfig?.model ? 'CLI 기본값 · ' + cliConfig.model : 'CLI 기본값');
     toggleModel.onclick = () => setExpanded(!expanded);
     let summaryEl = null;
     if (staging) {
@@ -329,7 +329,7 @@ export function createModelPopoverController({
           ? window.hermitSessions?.resolveAlias?.(provider, m.id)
           : null;
         const cachedLabel = cachedAliasId ? window.hermitAgents?.displayModel?.(provider, cachedAliasId) : null;
-        const rowBadgeText = agyTail ? agyTail[1] : cachedLabel;
+        const rowBadgeText = agyTail ? agyTail[1] : cachedLabel ? '지난번 ' + cachedLabel : null;
         if (rowBadgeText) {
           const badge = document.createElement('span');
           badge.className = 'cmp-row-badge';
@@ -396,9 +396,9 @@ export function createModelPopoverController({
         defRow.title = `CLI 기본값: 지금 ${resolvedLabel} (${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model})`;
       } else if (ctx.session?.model) {
         const curLabel = resolveDisplayWithAlias(provider, ctx.session.model);
-        defName.textContent = `CLI 기본값 · ${curLabel}`;
-        defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
-        defRow.title = `CLI 기본값 (현재 ${curLabel})`;
+        defName.textContent = 'CLI 기본값';
+        defDesc.textContent = `CLI 자체 설정 모델을 그대로 사용 · 마지막 응답 ${curLabel}`;
+        defRow.title = defDesc.textContent;
       } else {
         defName.textContent = 'CLI 기본값';
         defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
@@ -1486,10 +1486,15 @@ export function createComposerBar({
       : 'worktree 작업 폴더';
 
     // 오른쪽 실행 설정 칩
-    const mismatchNextStart = mode === 'terminal' && isModelMismatch(provider, ctx.model, ctx.session?.model)
+    const seen = seenModel(ctx.session);
+    const nameOf = id => resolveDisplayWithAlias(provider, id, id === ctx.model ? null : id);
+    // 지금 보낸 요청이 이미 고른 모델로 가고 있으면 '다음 요청부터'가 아니다.
+    const nextNote = mode === 'chat' && !ctx.modelLocked && ctx.sentModel !== (ctx.model || '')
+      ? nextModelNote({ next: ctx.model || cliConfig?.model, seen, tui: ctx.tui }, (a, b) => window.hermitAgents?.sameModel?.(provider, a, b) ?? null, nameOf) : null;
+    const mismatchNextStart = mode === 'terminal' && isModelMismatch(provider, ctx.model, saidModel(ctx.session) ?? ctx.session?.model)
       ? { text: '다음 시작 때 적용', kind: 'info' }
       : null;
-    const st = ctx.switchStatus ?? localSwitchStatus ?? mismatchNextStart;
+    const st = ctx.switchStatus ?? localSwitchStatus ?? nextNote ?? mismatchNextStart;
     if (st?.text) {
       switchStatusEl.textContent = st.text;
       switchStatusEl.title = st.text;
@@ -1506,7 +1511,10 @@ export function createComposerBar({
     }
 
     const modelUnsupported = caps?.model?.supported === false;
-    const effectiveEffort = ctx.session?.effort || ctx.effort;
+    // 대화의 단추는 다음 요청의 값, 터미널은 마지막 답의 값이다. 모델과 추론을 다른 때의 값으로 섞지 않는다.
+    const effectiveEffort = mode === 'chat' || !seen ? ctx.effort : seen.effort;
+    const chipLabel = () => mode === 'chat' ? nextModelLabel(provider, ctx.model, ctx.session, cliConfig)
+      : modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
     const effPart = effortShortLabel(effectiveEffort);
     if (ctx.modelLocked) {
       closeModelPopover();
@@ -1514,7 +1522,7 @@ export function createComposerBar({
       modelChip.disabled = true;
       modelChip.title = ctx.modelLocked;
     } else if (modelUnsupported) {
-      const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
+      const agyLabel = mode === 'chat' ? nextModelLabel(provider, null, null, cliConfig) : modelDisplayLabel(provider, null, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, agyLabel, effPart);
       modelChip.disabled = false;
       const rawTip = ctx.session?.model
@@ -1523,9 +1531,8 @@ export function createComposerBar({
       modelChip.title = rawTip;
     } else {
       modelChip.disabled = false;
-      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
-      renderModelLabel(modelText, mLabel, effPart);
-      const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
+      renderModelLabel(modelText, chipLabel(), effPart);
+      const rawModelId = mode === 'chat' ? ctx.model || cliConfig?.model || '' : ctx.session?.model || ctx.model || cliConfig?.model || '';
       const previewStr = ctx.permissionOptions ? '' : formatArgsPreview({
         provider,
         model: ctx.model,
@@ -1535,7 +1542,8 @@ export function createComposerBar({
         mode
       });
       const tipParts = [];
-      if (rawModelId) tipParts.push(rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : ''));
+      if (rawModelId) tipParts.push(rawModelId + (mode !== 'chat' && seen?.screen ? ' · 화면 기준' : ''));
+      if (mode === 'chat') tipParts.push(seen ? '마지막 응답 ' + nameOf(seen.model) + (seen.screen ? ' · 화면 기준' : '') : ['마지막 응답 확인 전', lastAliasNote(provider, ctx.model || cliConfig?.model)].filter(Boolean).join(' · '));
       if (previewStr) tipParts.push(previewStr);
       modelChip.title = tipParts.join('\n');
     }
