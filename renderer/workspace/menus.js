@@ -196,7 +196,7 @@ function applyAppPreferences() {
   api.setAutoUpdate(appPreferences.autoUpdate).catch(() => {});
 }
 
-function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); window.hermitSettingsControlRefresh?.(); }
+function openAppSettings() { window.hermitSettingsHub?.ensure(); if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); window.hermitSettingsControlRefresh?.(); }
 // T22 실행 서비스(실험): 켜고 끄기(다음 시작부터), 지금 상태, 모든 실행 끝내기. 이전 버전 서비스·저장 실패는 알림으로.
 const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 다음 시작부터 (지금은 켜져 있음)' : '꺼짐')
   : !state.running ? '켜짐 · 다음 시작부터'

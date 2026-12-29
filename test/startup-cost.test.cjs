@@ -58,3 +58,12 @@ test('첫 그리기 준비: 글꼴 셋을 미리 부르고, 편집기의 복사 
   assert.equal(document.queryCommandSupported('paste'), true, '다른 명령은 처음부터 브라우저에 묻는다');
   assert.deepEqual(asked, ['copy', 'paste']);
 });
+
+test('설정 화면은 처음 쓸 때 만들고, 여는 길은 모두 그 전에 만든다', () => {
+  const hub = read('renderer/views/settings-hub.mjs');
+  assert.doesNotMatch(hub, /^initSettingsHub\(\);/m);
+  assert.match(hub, /selectPage: built\(selectPage\)/);
+  assert.match(read('renderer/workspace/menus.js'), /function openAppSettings\(\) \{ window\.hermitSettingsHub\?\.ensure\(\);/);
+  for (const file of ['renderer.js', 'panels.js', 'palette.js', 'workbench-tools.js', 'keybindings.js'])
+    assert.doesNotMatch(read(file), /appSettings\.showModal|byId\('app-settings'\)\.showModal/, file);
+});
