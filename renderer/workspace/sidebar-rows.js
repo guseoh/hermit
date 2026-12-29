@@ -40,13 +40,13 @@ function renderSpaceRunBar() {
 }
 
 // 다음 실패·입력 대기 터미널로(분할·탭 어디에 있든). 상태 거르기와 검색은 보지 않는다(가려진 터미널도 찾는다).
+const viewedItemId = () => { const tab = workAreaFor()?.current; return tab?.isAgentChat ? 'chat:' + tab.chatId : currentPane()?.id ?? null; };
 let attentionWalk = null;
 function focusNextAttention(direction = 1) {
   const side = window.hermitSidePanel, rules = window.hermitRunAttention;
   if (!side || !rules) return null;
   const items = terminalItems(), needs = side.needEntries(items); // 왼쪽 '기다리는 일'과 같은 순서. 관제에서 미룬 일은 빠져 있다
-  const tab = workAreaFor()?.current;
-  const at = tab?.isAgentChat ? 'chat:' + tab.chatId : currentPane()?.id ?? null;
+  const at = viewedItemId();
   const next = rules.stepAttention(rules.attentionOrder(needs, items, side.putOff()), at, attentionWalk, direction);
   if (!next) { attentionWalk = null; toast('답을 기다리거나 실패한 일이 없습니다.', { kind: 'info', timeout: 2500 }); return null; }
   attentionWalk = next.walk;

@@ -164,6 +164,7 @@ export function groupByStatus(items, held = null) {
 }
 
 // 닫은 작업의 시각(S10): 오늘은 시각만, 지난 날은 날짜까지, 해가 다르면 연도까지.
+export const itemAt = item => Math.max(item.signalAt || 0, item.lastActivityAt || 0, item.since || 0); // 마지막으로 움직인 때
 export function recentStamp(at, now = Date.now()) {
   if (!Number.isFinite(at) || at <= 0) return '';
   const date = new Date(at), today = new Date(now), two = value => String(value).padStart(2, '0');

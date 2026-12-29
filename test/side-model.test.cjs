@@ -204,7 +204,7 @@ test('프로젝트 색: 여덟을 차례로 주고 고른 색은 지킨다', asy
   assert.deepEqual(normalizeSpaceMeta({ a: { auto: 3 }, b: { auto: 99 }, c: { color: '#4ade80' } }), { a: { auto: 3 }, c: { color: '#4ade80' } });
 });
 
-test('팔레트 묶음은 여덟 개이고 최근이 맨 위다', async () => {
+test('팔레트 묶음은 여덟 개이고, 갈 곳과 최근 명령이 그 앞에 온다', async () => {
   const { paletteGroup, paletteGroups, groupPalette } = await import('../renderer/core/palette-groups.mjs');
   assert.equal(paletteGroups.length, 8);
   assert.equal(paletteGroup({ group: '검토', label: 'Git: 브랜치 전환·만들기' }), 'Git');
@@ -214,9 +214,21 @@ test('팔레트 묶음은 여덟 개이고 최근이 맨 위다', async () => {
   assert.equal(paletteGroup({ group: '작업으로 이동', label: '배치 정리' }), '작업');
   const rows = groupPalette([{ group: '설정', label: 'a' }, { group: '작업', label: 'b' }, { group: '최근', label: 'c' }]);
   assert.deepEqual(rows.map(row => row.group), ['최근', '작업', '설정']);
+  const jumps = groupPalette(['작업', '최근', '프로젝트', '최근 작업', '기다리는 일'].map(group => ({ group, label: group })));
+  assert.deepEqual(jumps.map(row => row.group), ['기다리는 일', '최근 작업', '프로젝트', '최근', '작업']);
   // 팔레트의 모든 묶음이 여덟 개 안으로 들어온다.
   const source = fs.readFileSync(path.join(__dirname, '..', 'palette.js'), 'utf8');
   for (const [, group, label] of source.matchAll(/^ {4}\['([^']+)', '([^']+)', '/gm)) assert.ok(paletteGroups.includes(paletteGroup({ group, label })), group);
+});
+
+test('최근 작업: 보고 있는 것과 기다리는 일에 이미 있는 것은 빼고, 때를 모르면 뒤로', async () => {
+  const { recentJumps } = await import('../renderer/core/palette-groups.mjs');
+  const items = [{ id: 'a', at: 1 }, { id: 'b', at: 5 }, { id: 'c' }, { id: 'd', at: 3 }, { id: 'e', at: 4 }];
+  const ids = (...args) => recentJumps(items, ...args).map(item => item.id);
+  assert.deepEqual(ids(), ['b', 'e', 'd', 'a', 'c']);
+  assert.deepEqual(ids([{ item: { id: 'e' } }, { item: null, title: '실행' }], 'b'), ['d', 'a', 'c']);
+  assert.deepEqual(ids([], null, 2), ['b', 'e']);
+  assert.deepEqual(items.map(item => item.id), ['a', 'b', 'c', 'd', 'e'], '받은 목록은 그대로 둔다');
 });
 
 test('레이아웃 모드는 모두 이름이 있다', async () => {

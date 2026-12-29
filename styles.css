@@ -1668,7 +1668,7 @@ button.run-chip:hover { background: var(--muted); }
 .palette-group { padding: 10px 10px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .palette-item { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 10px; font-size: var(--text-sm); cursor: pointer; border-radius: var(--radius-sm); }
 .palette-item span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-item small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
+.palette-item small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .palette-item kbd { flex: 0 0 auto; }
 .palette-item:hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
 .palette-item[aria-selected=true] { background: var(--accent); }

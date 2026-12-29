@@ -87,7 +87,7 @@ export function buildTuiCard() {
   const reset = el('button','ghost','기본값 복원');
   reset.type = 'button';
   const group = segmented('Hermit TUI 에이전트', agents, 'claude', render);
-  const box = card('Hermit 자체 TUI', el('p','settings-hub-muted','대화 패널 메뉴 → 채팅 표시 → TUI에서 바꿉니다. 변경 사항은 열려 있는 같은 에이전트의 TUI에도 적용됩니다.'), preview, fields);
+  const box = card('Hermit 자체 TUI', el('p','settings-hub-muted','바꾸면 열려 있는 같은 에이전트의 TUI에도 바로 적용됩니다.'), preview, fields);
   box.firstChild.append(group, reset);
   function render(provider) {
     group.sync(provider);

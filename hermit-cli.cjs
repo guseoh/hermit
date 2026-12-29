@@ -47,9 +47,17 @@ function resolveRoot(explicit, env = process.env) {
   return path.join(env.APPDATA ?? '', 'powershell-workbench');
 }
 
+// 터미널에서 차지하는 칸 수(한글은 두 칸). 창 너비는 hermit.ps1이 넘긴다. 모르면(파일·파이프로 보낼 때) 넓은 한 줄로 쓴다.
+const cells = text => [...text].reduce((sum, ch) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1), 0);
+function clip(text, width) {
+  if (cells(text) <= width) return text;
+  let out = '';
+  for (const ch of text) { if (cells(out + ch) > width - 1) break; out += ch; }
+  return out + '…';
+}
 const stateMark = { ok: '✓', warn: '!', fail: '✗', info: '·' };
 
-function human(command, value) {
+function human(command, value, width = 0) {
   if (!value.ok) return '오류(' + value.error.code + '): ' + value.error.message;
   if (command === 'doctor') {
     return value.checks.map(check => stateMark[check.state] + ' ' + check.label.padEnd(10) + ' ' + check.detail).join('\n') +
@@ -57,7 +65,11 @@ function human(command, value) {
   }
   if (command === 'runs') {
     if (!value.executions.length) return '실행 없음 (' + value.via + ')';
-    return value.executions.map(e => [e.id.padEnd(38), e.kind.padEnd(5), String(e.meta?.hook?.state ?? e.state).padEnd(10), e.owner.padEnd(8), (e.label ?? '').padEnd(7), folder(e.cwd)].join(' ')).join('\n') + '\n(' + value.via + ')';
+    const cols = e => [e.id.padEnd(38), e.kind.padEnd(5), String(e.meta?.hook?.state ?? e.state).padEnd(10), e.owner.padEnd(8), (e.label ?? '').padEnd(7), folder(e.cwd)].join(' ');
+    const wide = value.executions.map(cols), tail = '\n(' + value.via + ')';
+    // 한 줄이 창보다 길면 꺾이지 않게 둘로 나눈다. ID는 다음 명령에 쓰므로 자르지 않는다.
+    if (!width || wide.every(line => cells(line) < width)) return wide.join('\n') + tail;
+    return value.executions.map(e => clip([e.meta?.hook?.state ?? e.state, e.kind, e.label, folder(e.cwd)].filter(Boolean).join(' · '), width - 1) + '\n  ' + e.id).join('\n') + tail;
   }
   if (command === 'run' && value.execution) {
     const e = value.execution;
@@ -166,7 +178,7 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
     else value = need(sub, 'hermit run <ID> | output | result | wait | input | start | cancel') ?? await api.inspect(sub);
   }
   else value = fail('local', 'usage', '사용: hermit runs | run … | events | control | doctor | api schema [명령] | token … | audit | pipeline … | focus … | job …');
-  write(opts.json ? JSON.stringify(value) : human(command, value));
+  write(opts.json ? JSON.stringify(value) : human(command, value, Number(env.HERMIT_COLUMNS) || 0));
   return exitFor(command, sub, value);
 }
 
@@ -210,7 +222,7 @@ async function streamEvents(api, opts, write) {
   return 0;
 }
 
-module.exports = { main, parse, resolveRoot };
+module.exports = { main, parse, resolveRoot, human };
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
     process.stdout.write(JSON.stringify({ ok: false, via: 'local', error: { code: 'failed', message: String(error?.message ?? error), retryable: false, exit: 1 } }) + '\n');

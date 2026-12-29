@@ -73,7 +73,8 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, assert, shot, fixtures }
     const report = await evaluate(`api.agentDiagnose({ activity: hermitAgentActivity() }).then(all => { const row = all.rows.find(r => r.id === 'claude'); return [row.installed, row.verdict.label, row.hook.troubled.length]; })`);
     assert.equal(report[2], 1);
     assert.notEqual(report[1], '정상');
-    await evaluate(`__t21[0].hookAt = Date.now() + 1; 0`);
+    await evaluate(`__t21[0].hookAt = Date.now() + 1; tasksSidebar(); 0`);
+    await ui.showAll(); // 돌아온 터미널은 쉬는 줄이라 다시 접힐 수 있다
     assert.deepEqual(await trouble(), [[false, false], [false, false]]);
   } finally {
     await evaluate(`(async () => {

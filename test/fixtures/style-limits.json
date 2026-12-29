@@ -1,0 +1,22 @@
+{
+ "colors": {
+  "styles.css": {"#0369a1":1,"#090a0d":1,"#0f766e":1,"#111113":1,"#14291e":1,"#15803d":2,"#16a34a":2,"#171717":2,"#1d4ed8":1,"#2563eb":2,"#2e7d32":1,"#301b1e":1,"#303034":1,"#34343b":1,"#3a3a3a":1,"#3f3f46":1,"#450a0a":1,"#46bda8":1,"#63d6aa":6,"#71717a":1,"#737373":1,"#79b8ff":1,"#7aa2f7":1,"#7c3aed":2,"#7c5c4b":1,"#7db4ff":1,"#7dcfff":1,"#86d9a9":1,"#8a8a8a":2,"#929298":1,"#92929a":1,"#9ece6a":1,"#ab7df8":1,"#b45309":1,"#b91c1c":1,"#bb9af7":1,"#d4d4d8":2,"#dbdbdf":1,"#dc2626":2,"#e0af68":1,"#e58962":1,"#e6e6ea":1,"#ef8a90":3,"#f08d92":1,"#f0a45d":1,"#f0b866":2,"#f1f3f7":1,"#fafafa":2,"#fff":3,"#ffffff":1,"rgb(0 0 0 / 0.02)":1,"rgb(0 0 0 / 0.035)":1,"rgb(0 0 0 / 0.05)":2,"rgb(0 0 0 / 0.06)":1,"rgb(0 0 0 / 0.07)":1,"rgb(0 0 0 / 0.08)":1,"rgb(0 0 0 / 0.12)":2,"rgb(0 0 0 / 0.16)":1,"rgb(0 0 0 / 0.18)":3,"rgb(0 0 0 / 0.2)":1,"rgb(0 0 0 / 0.25)":1,"rgb(0 0 0 / 0.28)":1,"rgb(0 0 0 / 0.3)":3,"rgb(0 0 0 / 0.32)":2,"rgb(0 0 0 / 0.6)":1,"rgb(255 255 255 / 0.025)":1,"rgb(255 255 255 / 0.045)":1,"rgb(255 255 255 / 0.07)":1,"rgb(255 255 255 / 0.12)":2,"rgb(255 255 255 / 0.14)":1,"rgb(255 255 255 / 0.24)":1,"rgb(255 255 255 / 0.98)":1,"rgb(36 36 36 / 0.98)":1},
+  "renderer/styles/terminal-list.css": {"rgb(0 0 0 / 0.45)":1},
+  "renderer/styles/glyphs.css": {"#000":4,"#171717":1,"#2563eb":3,"#4ade80":1,"#ededed":1},
+  "renderer/styles/ricing.css": {"rgb(0 0 0 / .32)":1},
+  "renderer/styles/dock-rail.css": {"#111111":1,"#f5f6f8":1},
+  "renderer/styles/composer-dock.css": {"#111":1},
+  "renderer/styles/composer-bar.css": {"#212121":1,"#f3f4f6":1},
+  "renderer/styles/file-view.css": {"#111":2,"#1c1c1c":1,"#666":1,"#f5f5f5":1,"#fff":3,"rgb(0 0 0 / 0.35)":1,"rgb(0 0 0 / 0.4)":1,"rgb(0 0 0 / 0.5)":1,"rgb(128 128 128 / 0.12)":1,"rgb(128 128 128 / 0.28)":1,"rgb(255 120 0 / 0.55)":1,"rgb(255 200 0 / 0.18)":1,"rgb(255 200 0 / 0.35)":1},
+  "renderer/styles/chat-tab.css": {"#111111":2,"#eceef2":1,"#ef4444":3,"#f6f7f9":2,"rgb(0 0 0 / 35%)":1},
+  "renderer/styles/review-workspace.css": {"#1887ed":1},
+  "renderer/styles/shell.css": {"#000":4},
+  "renderer/styles/overlays.css": {"rgb(0 0 0 / 0.45)":1},
+  "renderer/styles/dock.css": {"#2d261d":1,"#332227":1,"#6a6b6c":1},
+  "renderer/styles/workspace.css": {"#e1e4e6":1,"rgba(0, 0, 0, 0.28)":1,"rgba(255, 255, 255, 0.06)":1},
+  "renderer/styles/next-shell.css": {"#090b10":1,"#0e1219":1,"#11151d":1,"#191f2a":1,"#212938":1,"#232b39":1,"#252d3b":1,"#2a3342":1,"#2a3445":1,"#2f9a6d":1,"#334055":1,"#3f83d6":1,"#4fb795":1,"#5f9fdc":1,"#8293ad":1,"#8f9bad":1,"#a8b2c2":1,"#c3cad7":1,"#d9dee8":1,"#e8ecf3":1,"rgb(0 0 0 / .5)":1},
+  "renderer/styles/next-pane.css": {"rgb(0 0 0 / .35)":1}
+ },
+ "important": {"styles.css":35,"renderer/styles/tokens.css":6,"renderer/styles/primitives.css":4,"renderer/styles/glyphs.css":2,"renderer/styles/ricing.css":8,"renderer/styles/top-bar.css":1,"renderer/styles/chat-tab.css":2,"renderer/styles/review-workspace.css":3,"renderer/styles/next-pane.css":1,"renderer/styles/next-dialogs.css":1},
+ "radius": ["1px","2px","3px","4px","5px","6px","7px","8px","9px","10px","12px","16px","18px","50%","999px"]
+}

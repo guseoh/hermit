@@ -12,6 +12,7 @@
 .settings-page-head { display: block; }
 .settings-page-head h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
 .settings-page-head p { margin: 4px 0 0; }
+.settings-scope { font-size: var(--text-xs); line-height: 1.4; }
 .settings-page-head p:empty, [data-searching] .settings-page-head { display: none; }
 .settings-key-groups { display: block; padding: 10px 14px 4px; }
 [data-searching] .settings-key-groups { display: none; }

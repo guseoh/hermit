@@ -583,3 +583,13 @@ S1 S2 S8: ff2215b, 5e56a68(zz-2-frame, zz-2-details). S3~S7 S9~S11 S15~S17: 5953
 - 흐름 그래프(views/run-graph.mjs): 갈라지거나 합쳐지는 실행의 카드에서 단계 칩 줄을 대신한다. 자리는 `buildExecutionMapModel`, 상태는 카드의 단계 목록을 그대로 쓴다. 막힌 단계를 먼저 고르고, 방향키로 옮기고, 좁으면 같은 단추가 세로 목록이 된다.
 - 함께 고친 것: 가려진 대화의 높이 0을 맨 끝으로 읽던 것, 실행 기록을 다시 그릴 때 카드의 포커스가 사라지던 것.
 - 시험: 단위 `read-place`·`pull-needs`·`run-graph`(새로), 화면 `t25-continue`(새로).
+
+### 9단계 · 빠른 이동, 꾸미기의 적용 범위, 디자인 규칙 시험
+
+- 빠른 이동(palette.js, core/palette-groups.mjs): 글자를 치기 전에는 기다리는 일 → 최근 작업 → 프로젝트 → 최근 명령 순서다. 기다리는 일은 왼쪽 목록의 `needEntries`를 그대로 읽어, 열고 Enter를 누르면 그 첫 일로 간다. 보고 있는 것과 위에 이미 있는 것은 최근 작업에서 뺀다. 프로젝트는 마지막에 쓰던 것을 열고, 열린 것이 없으면 무엇을 열지 고르는 창만 띄운다. 글자를 치면 예전 순서다.
+- 꾸미기(core/settings-pages.mjs `scope`): 테마와 색·CLI 테마·Hermit TUI 화면에 적용 범위를 적는다.
+- `hermit runs`: 창보다 긴 줄은 둘로 나누고 ID는 자르지 않는다. 너비는 hermit.ps1이 화면에 바로 쓸 때만 넘긴다. 도움말에 `status`는 터미널만, `runs`는 대화까지라고 적었다.
+- 디자인 규칙 시험(test/design-rules.test.cjs, test/lib/style-scan.cjs): 모든 스타일 파일을 읽는 순서대로 겹쳐 마지막 토큰 값을 풀고, 두 테마 × 면 세트 넷에서 글자·상태색 4.5:1을 잰다. 직접 적은 색 176, 모서리 15종, `!important` 63의 상한은 test/fixtures/style-limits.json이다. 넘으면 파일과 줄을 알려 준다.
+- 이 시험이 찾은 것: 밝은 테마의 작업 중·완료 색이 카드 면 위에서 3.9~4.5:1이었다. 같은 색조로 어둡게 했다(#1a64cd, #147739).
+- 대화 글자의 정본은 `tokens.css`의 14px·줄 높이 23px이다. STYLEGUIDE를 맞췄다. 팔레트의 묶음 이름과 보조 글은 고정폭을 쓰지 않는다.
+- 시험: 단위 `design-rules`(새로), `side-model`·`hermit-cli`에 추가, 화면 `t26-quick-jump`(새로).

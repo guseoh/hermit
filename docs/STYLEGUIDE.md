@@ -61,9 +61,9 @@
 
 - 본문은 `Geist`, 한글은 `Pretendard Variable`(둘 다 `assets/fonts`에 포함). 고정폭은 `--mono`(경로, 코드, 명령, 브랜치에만. 시간·상태·단추에는 쓰지 않는다. 터미널 모양 설정과 Hermit TUI는 예외). 이것이 정본이다(2026-12-21 결정). 어두운 테마의 `tokens.css` `--font-ui`·`--font-code`도 같은 묶음이며, Segoe UI·맑은 고딕은 대체 글꼴로만 둔다.
 - 자간은 `:root`에서 한 번(`0.01em`)만 준다.
-- 크기 단계만 쓴다: `--text-base` 14px(대화상자·설정) · `--text-sm` 13px(본문, 사이드바·메뉴 줄, 채팅) · `--text-xs` 12px(보조 글자·경로·작은 버튼) · `--text-2xs` 11px(캡션·분류 이름) · `--text-3xs` 10px(배지·단축키).
+- 크기 단계만 쓴다: `--text-base` 14px(대화상자·설정) · `--text-chat-size` 14px(대화 본문) · `--text-sm` 13px(본문, 사이드바·메뉴 줄) · `--text-xs` 12px(보조 글자·경로·작은 버튼) · `--text-2xs` 11px(캡션·분류 이름) · `--text-3xs` 10px(배지·단축키).
 - 분류 이름(구역 제목)은 11px, semibold, 대문자, 자간 0.05em.
-- 채팅은 13px 본문에 줄 높이 20px, 코드는 12px.
+- 대화 본문은 14px에 줄 높이 23px(`--text-chat-size`·`--text-chat-lh`), 코드는 12px. 정본은 `tokens.css`다.
 
 ## 모양과 높이
 
