@@ -41,7 +41,8 @@ function numberCell(value) {
   return cell;
 }
 
-function renderDiff(tab) {
+function renderDiff(tab) { drawDiff(tab); tab.syncPosition?.(); }
+function drawDiff(tab) {
   const body = tab.host.querySelector('.diff-tab-body');
   const mode = localStorage.getItem(modeKey) === 'split' ? 'split' : 'unified';
   tab.host.dataset.mode = mode;
@@ -243,6 +244,11 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   previous.dataset.hunkNav = next.dataset.hunkNav = 'true';
   const position = document.createElement('small');
   position.className = 'diff-hunk-position';
+  // 그리자마자 몇 묶음인지 보인다. 옮긴 뒤에만 채우면 빈칸으로 남는다.
+  const syncPosition = () => {
+    const hunks = [...body.querySelectorAll('.diff-line.hunk')], at = hunks.findLastIndex(node => node.offsetTop <= body.scrollTop + 8);
+    position.textContent = hunks.length ? (Math.max(0, at) + 1) + ' / ' + hunks.length : '';
+  };
   position.setAttribute('aria-live', 'polite');
   // G4a: 공백 무시(git diff -w). 탭 상태(diffEntry)에 두어 배치와 함께 저장된다.
   const whitespace = button('공백 무시', () => {
@@ -276,7 +282,22 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
     svgToggle.setAttribute('aria-pressed', String(Boolean(tab.diffEntry?.svgImage)));
   };
   svgToggle.hidden = !/\.svg$/i.test(entry.name);
-  header.append(title, kind, statusBadge, modes, whitespace, svgToggle, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
+  // 좁은 칸에서는 이름·위치 이동·새로고침만 남기고 나머지는 ⋯로 옮긴다(styles.css의 diff-tools).
+  const editor = editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true }));
+  const more = button('', () => {
+    const box = more.getBoundingClientRect();
+    const binary = host.dataset.binary === 'true';
+    showContextMenu([
+      ...(binary ? [] : [...modes.children, whitespace]).map(node => [node.textContent + (node.parentElement === modes ? ' 보기' : ''), () => node.click(), { checked: node.getAttribute('aria-pressed') === 'true' }]),
+      ...(svgToggle.hidden ? [] : [[svgToggle.textContent, () => svgToggle.click()]]),
+      ['편집기에서 열기', () => editor.querySelector('button').click()]
+    ], box.right - 200, box.bottom + 3, 'diff 도구');
+  });
+  more.className = 'icon-button diff-more';
+  more.title = more.ariaLabel = 'diff 도구 더 보기';
+  more.setAttribute('aria-haspopup', 'menu');
+  setPanelIcon(more, 'more');
+  header.append(title, kind, statusBadge, modes, whitespace, svgToggle, previous, position, next, editor, refresh, more);
   host.addEventListener('keydown', event => {
     if (event.key === 'F7') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
     // G4b: Alt+Shift+↓/↑ = 변경 목록의 다음·이전 파일 diff로
@@ -300,6 +321,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   host.append(header, body);
   const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base, ...(target ? { target } : {}), ...(scopeLabel ? { scopeLabel } : {}) } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}),
     ...(saved?.svgImage === true ? { svgImage: true } : {}), ...(['side', 'swipe', 'onion', 'pixels'].includes(saved?.binaryMode) ? { binaryMode: saved.binaryMode } : {}) } };
+  tab.syncPosition = syncPosition;
   syncSvgToggle();
   tab.onClose = () => { diffTabs.delete(key); window.hermitBinaryDiff?.dispose(tab); };
   diffTabs.set(key, tab);

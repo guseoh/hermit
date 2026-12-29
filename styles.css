@@ -1162,6 +1162,14 @@ body.panel-maximized #panel-tree .workspace-split[data-max-path] > * { flex: 1; 
 .source-header > button { min-height: 26px; font-size: var(--text-xs); }
 .source-header > .editor-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .diff-tab .source-header > .editor-open { margin-left: 0; }
+.diff-tab { container: diff-tools / inline-size; }
+.diff-tab .source-header > .diff-more { display: none; }
+@container diff-tools (max-width: 680px) {
+  .diff-tab .source-header { gap: 4px; }
+  .diff-tab .source-header > span:first-child { flex: 1 1 0; }
+  .diff-tab .source-header > :is(.diff-kind, .segmented, .diff-whitespace, .diff-svg-toggle, .editor-open) { display: none; }
+  .diff-tab .source-header > .diff-more { display: inline-flex; }
+}
 /* G4a: 단어 단위 강조(구문 강조 위 배경), 공백 무시 토글, 큰 diff 접기 */
 mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in srgb, var(--diff-added) 38%, transparent); }
 :is(.diff-line, .diff-half, .patch-row).remove mark.diff-word { background: color-mix(in srgb, var(--diff-removed) 42%, transparent); }
