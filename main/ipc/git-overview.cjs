@@ -14,7 +14,7 @@ function expectedEmail(value) {
   return value.trim();
 }
 
-module.exports = ({ handle, app }) => {
+module.exports = ({ handle, app, finishCloses }) => {
   // options: { refresh, expected }. expected는 설정의 '저장소별 기대 이메일'(비면 검사 안 함).
   handle('git-identity', async (cwd, options = {}) => {
     const expected = expectedEmail(options?.expected);
@@ -43,8 +43,9 @@ module.exports = ({ handle, app }) => {
   handle('git-worktree-prune', cwd => worktrees.prune(cwd));
   handle('git-worktree-ff', (cwd, directory, base) => worktrees.fastForward(cwd, directory, base));
   // options: { force, deleteBranch, base }. 예전 호출(세 번째 인자 false)도 받는다.
-  handle('git-worktree-remove', (cwd, directory, options) => {
+  handle('git-worktree-remove', async (cwd, directory, options) => {
     if (options !== undefined && options !== null && typeof options !== 'boolean' && typeof options !== 'object') throw new Error('정리 옵션이 올바르지 않습니다.');
+    await finishCloses?.(); // 방금 닫은 셸이 폴더를 잡고 있지 않게
     return worktrees.remove(cwd, directory, typeof options === 'boolean' ? { force: options } : options ?? {});
   });
 

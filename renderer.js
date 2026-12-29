@@ -1173,7 +1173,7 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
-  if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
+  if (panes.has(pane.id) && !isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
     let pref = { enabled: true, thresholdSec: 30 };
     try { pref = { ...pref, ...JSON.parse(localStorage.getItem('hermit-long-cmd-v1') ?? '{}') }; } catch {}
     if (pref.enabled && record.duration >= (Number(pref.thresholdSec) || 30) * 1000) {
@@ -2099,8 +2099,46 @@ function removeTab(tab) {
   removeWorkAreaTab(tab);
 }
 
+// ── 닫은 셸 되돌리기: 명령이 돌던 셸은 탭만 치우고 10초 동안 살려 둔다(시계는 main/close-grace.cjs).
+// 그동안 panes·tabs에는 없으므로 목록·저장·방송은 닫힌 것으로 본다. 출력만 계속 받는다.
+const parkedTabs = new Map();
+const outputPane = id => panes.get(id) ?? parkedTabs.get(id)?.tab.activePane;
+function canPark(tab) {
+  const pane = tab.activePane;
+  if (tab.task || tab.panes.length !== 1 || !pane?.running || pane.exited || window.hermitTerminalConfig?.runningAgent(pane)) return false;
+  // PowerShell은 도는 명령을 안다. 다른 셸은 알 수 없으므로 도는 것으로 본다.
+  return ['shell', 'pwsh'].includes(pane.launcher) ? Boolean(pane.commandRunning) : pane.launcher !== 'claude-login';
+}
+function parkTab(tab) {
+  const pane = tab.activePane;
+  flushHiddenPaneAll(pane);
+  paneResizeQueue.delete(pane);
+  panes.delete(pane.id);
+  parkedTabs.set(pane.id, { tab, at: tab.workArea?.tabOrder.indexOf(tab) ?? -1 });
+  if (broadcastActive && broadcastTargets.has(pane)) validateBroadcast();
+  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
+  api.closeLater(pane.id).then(ended => { if (ended && parkedTabs.delete(pane.id)) disposePane(pane); }).catch(report);
+}
+/** 닫은 셸을 같은 프로세스로 되돌린다. 이미 끝났으면 null. */
+async function unparkTab(id, area) {
+  const parked = parkedTabs.get(id);
+  if (!parked || !await api.keepTerminal(id) || !parkedTabs.delete(id)) return null;
+  const { tab, at } = parked;
+  panes.set(id, tab.activePane);
+  tabs.set(tab.id, tab);
+  tab.group.tabs.push(tab);
+  if (area) {
+    attachWorkAreaTab(tab, area);
+    if (at >= 0 && at < area.tabOrder.length - 1) { area.tabOrder.splice(at, 0, area.tabOrder.pop()); renderWorkArea(area); }
+  } else byId('terminals').append(tab.host);
+  selectTab(tab);
+  window.scheduleTerminalList?.();
+  return tab.activePane;
+}
+
 // 에이전트가 작업 중이면 확인을 받는다. 대화는 CLI가 세션 파일에 이미 써 두어 다시 열면 이어진다.
-async function closeTab(tab, { confirm = true } = {}) {
+// undo: 사용자가 직접 닫은 것만 되돌릴 수 있게 둔다. 앱이 폴더를 비우거나 바꿔 열려고 닫는 것은 바로 끝낸다. quiet: 알림은 부른 쪽이 낸다.
+async function closeTab(tab, { confirm = true, undo = confirm, quiet = false } = {}) {
   if (!tab.panes) return closeDocumentTab(tab);
   const working = tab.panes.find(pane => !pane.exited && pane.hookState === 'working');
   if (confirm && working && !await confirmAction({
@@ -2114,8 +2152,13 @@ async function closeTab(tab, { confirm = true } = {}) {
   const wasActive = active === tab;
   const wasScratchCurrent = scratchCurrent === tab;
   const neighbor = wasScratchCurrent && !window.scratchNotes?.current ? window.scratchNotes?.neighbor(tab) : null;
-  tab.panes.forEach(disposePane);
+  const snapshot = undo && canPark(tab) ? snapshotClosedTab(tab) : null;
+  if (snapshot) parkTab(tab); else tab.panes.forEach(disposePane);
   removeTab(tab);
+  if (snapshot && !quiet) {
+    const closed = recordClosedTabs([snapshot]);
+    toast('닫음 · ' + tabLabel(tab), { timeout: 10000, eventKey: 'closed:' + snapshot.paneId, action: { label: '되돌리기', title: '10초 안에는 돌던 명령까지 그대로 돌아옵니다 (Ctrl+Shift+T)', run: () => reopenClosedTabs(closed) } });
+  }
   if (wasScratchCurrent) {
     scratchCurrent = neighbor?.panes ? neighbor : dockTabs().at(-1) ?? null;
     if (scratchCurrent && !window.scratchNotes?.current) scratchCurrent.host.hidden = false;
@@ -2276,7 +2319,7 @@ function scheduleBgFlush(delayMs = 0) {
 }
 
 api.onData((id, data) => {
-  const pane = panes.get(id);
+  const pane = outputPane(id);
   // xterm이 다 쓴 뒤 main에 알린다(PTY 흐름 제어, main/pty-pump.cjs). 닫힌 터미널 몫은 바로 갚는다.
   if (!pane) { api.ptyAck?.(id, data.length); return; }
   const visible = isPaneVisible(pane);
@@ -2299,7 +2342,7 @@ api.onData((id, data) => {
   }
 });
 api.onExit((id, code, reason) => {
-  const pane = panes.get(id);
+  const pane = outputPane(id);
   if (!pane) return;
   flushHiddenPaneAll(pane);
   pane.cancelShellStart?.();

@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 299개
+### IPC 채널 301개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -111,6 +111,7 @@
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
 |`close-terminal`|invoke|close|main.cjs|—|renderer.js|
 |`close-terminal-confirmed`|invoke|closeConfirmed|main.cjs|—|renderer/views/area-view.mjs|
+|`close-terminal-later`|invoke|closeLater|main.cjs|—|renderer.js|
 |`close-to-tray`|invoke|setCloseToTray|main.cjs|—|renderer/workspace/menus.js|
 |`codex-models`|invoke|codexModels|main.cjs|—|—|
 |`codex-rate-limits`|event|onCodexRateLimits|—|main.cjs|—|
@@ -214,6 +215,7 @@
 |`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/start-dialog.mjs 외 3|
 |`hook-refused`|event|onHookRefused|—|main.cjs|renderer/workspace/sessions.js|
 |`instruction-trace`|invoke|instructionTrace|main/ipc/transcripts.cjs|—|renderer/views/instruction-box.mjs|
+|`keep-terminal`|invoke|keepTerminal|main.cjs|—|renderer.js|
 |`knowledge-search`|invoke|knowledgeSearch|main/ipc/knowledge.cjs|—|renderer/views/knowledge.mjs|
 |`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js, renderer/core/work-store.mjs|
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|

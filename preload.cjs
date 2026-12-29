@@ -177,6 +177,8 @@ contextBridge.exposeInMainWorld('workbench', {
   ptyAck: (id, count) => ipcRenderer.send('pty-ack', id, count),
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),
+  closeLater: id => ipcRenderer.invoke('close-terminal-later', id),
+  keepTerminal: id => ipcRenderer.invoke('keep-terminal', id),
   closeConfirmed: id => ipcRenderer.invoke('close-terminal-confirmed', id),
   // T22 실행 서비스: 살아 있는 터미널 목록·다시 붙기·상태·켜고 끄기.
   serviceLive: () => ipcRenderer.invoke('service-live'),

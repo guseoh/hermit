@@ -7,6 +7,7 @@
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
 import { tune } from './xterm-tuning.mjs';
 import { schemeTheme, colorKeys, colorPattern, builtinSchemeIds, normalizeCustomSchemes, setCustomSchemes } from './terminal-schemes.mjs';
+import { pasteQuestion } from './paste-guard.mjs';
 import { wheelAction, wheelLines, altPageSequence } from './terminal-scroll.mjs';
 
 export const configKey = 'hermit-terminal-config-v1';
@@ -23,7 +24,7 @@ export const defaults = Object.freeze({
   // WebGL이 약 50% 느렸다(글리프 아틀라스). rendererPolicy 2: 이 기본값을 정한 뒤의 설정이라는 표시(아래 normalizeConfig).
   // directAgent: 에이전트를 PowerShell 없이 띄운다. directPolicy 2: 기본을 켠 뒤의 설정이라는 표시(아래 normalizeConfig).
   padding: 'normal', scrollback: 10000, webgl: false, rendererPolicy: 2, unicode11: true, skipPowerShellProfile: false, directAgent: true, directPolicy: 2,
-  copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
+  copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, multilinePasteAsk: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // agentWheel: 새 터미널의 Claude·Codex 휠. hermit은 칸마다 약 3줄로 맞추고, cli는 각 CLI 설정을 그대로 둔다(prompt.ps1 WorkbenchHookArgs).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
@@ -79,7 +80,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'unicode11', 'skipPowerShellProfile', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor', 'inlineImages']) {
+  for (const key of ['cursorBlink', 'unicode11', 'skipPowerShellProfile', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'multilinePasteAsk', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor', 'inlineImages']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 예전 설정의 webgl: true는 그때 기본값이 저장된 것이라 새 기본값(끔)으로 한 번 옮긴다. 그 뒤 사용자가 고른 값은 그대로 둔다.
@@ -521,11 +522,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return pane.searchBar;
   }
 
-  async function pasteClipboard(pane) {
-    const text = await api.readClipboard().catch(() => '');
+  // 단축키·메뉴·오른쪽 단추의 붙여넣기는 모두 여기를 지난다.
+  const questionFor = (pane, text) => pasteQuestion({ text, bracketed: pane.terminal.modes.bracketedPasteMode, agent: Boolean(runningAgent(pane)), ask: config.multilinePasteAsk });
+  async function pasteText(pane, text) {
+    const question = text ? questionFor(pane, text) : null;
+    if (question) {
+      const answer = await window.confirmAction({
+        title: question.lines > 1 ? `${question.lines}줄을 붙여넣을까요?` : '줄바꿈이 든 글을 붙여넣을까요?',
+        details: [['내용', question.preview]],
+        note: '이 셸은 줄마다 바로 실행합니다.',
+        confirmLabel: '붙여넣기', secondaryLabel: '붙여넣고 다시 묻지 않기'
+      });
+      if (answer === 'secondary') window.hermitTerminalConfig.update({ multilinePasteAsk: false });
+      if (!answer || !panes.has(pane.id) || pane.exited) { if (panes.has(pane.id)) pane.terminal.focus(); return false; }
+    }
     if (text) pane.terminal.paste(text);
     pane.terminal.focus();
+    return Boolean(text);
   }
+  const pasteClipboard = async pane => pasteText(pane, await api.readClipboard().catch(() => ''));
 
   async function copySelection(pane) {
     const text = pane.terminal.getSelection();
@@ -769,6 +784,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           enabled: typeof appPreferences === 'undefined' || appPreferences.notifications }).catch(() => {});
       }
     });
+    // xterm이 붙여넣기 전에(capture) 물을 것이 있는지 본다. 찾기 칸 같은 다른 입력칸의 붙여넣기는 건드리지 않는다.
+    pane.section.addEventListener('paste', event => {
+      const text = event.target === pane.terminal.textarea ? event.clipboardData?.getData('text/plain') : '';
+      if (!text || !questionFor(pane, text)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pasteText(pane, text).catch(report);
+    }, true);
     pane.section.addEventListener('contextmenu', event => {
       // 마우스를 쓰는 TUI(마우스 추적을 켠 앱)에는 오른쪽 단추를 넘긴다. Shift를 누르면 언제나 앱 메뉴.
       if (pane.terminal.modes.mouseTrackingMode !== 'none' && !event.shiftKey) return;
