@@ -56,14 +56,13 @@
   --primary-foreground: #111113;
   /* --pane-border-active: renderer/styles/tokens.css의 색 세트(강조색)를 따른다 */
   --input: rgb(255 255 255 / 0.12);
-  --ring: #e6e6ea;
   --destructive: #ef8a90;
   --destructive-foreground: #450a0a;
 
   /* State colors: globally unified (working=blue, waiting=amber, done=mint, failed=coral). */
   --unread: #f0b866;
-  --agent-question: #f0b866;
-  --agent-question-text: #f0b866;
+  --agent-question: var(--state-waiting);
+  --agent-question-text: var(--state-waiting);
   --agent-working: #7db4ff;
   --success: #63d6aa;
   --warning: #f0b866;
@@ -98,7 +97,7 @@
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18), 0 0 0 1px var(--border-strong);
   --shadow-notice: 0 16px 40px -8px rgb(0 0 0 / 0.28), 0 3px 8px rgb(0 0 0 / 0.12);
-  --notice-surface: #2e2e2e;
+  --notice-surface: var(--surface-float);
   --notice-border: color-mix(in srgb, var(--foreground) 22%, transparent);
   --dialog-surface: rgb(36 36 36 / 0.98);
   --overlay: rgb(0 0 0 / 0.6);
@@ -221,7 +220,7 @@ button {
 }
 /* 자기 모양이 따로 있는 부품(next-shell.css 등)에는 기본 단추의 호버·포커스가 걸리지 않는다. */
 button:where(:not(.nx-btn, .nx-icon, .sd-row, .status-attention, .pane-tab-hidden)):hover:not(:disabled) { background: var(--surface-hover); }
-button:where(:not(.nx-btn, .nx-icon, .sd-row)):focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); border-color: var(--ring); }
+button:where(:not(.nx-btn, .nx-icon, .sd-row)):focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 button:disabled, button[aria-disabled=true] { opacity: .5; cursor: default; }
 button .workbench-icon { width: 16px; height: 16px; }
 
@@ -259,7 +258,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea
 }
 input::placeholder, textarea::placeholder { color: var(--faint-foreground); }
 input:not([type=checkbox]):not([type=radio]):not([type=range]):focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
+  outline: none; border-color: var(--ring); box-shadow: 0 0 0 1px var(--ring);
 }
 input[aria-invalid=true], textarea[aria-invalid=true] { border-color: var(--destructive); }
 select { padding-right: 26px; cursor: pointer; }
@@ -278,7 +277,7 @@ input[type=checkbox][role=switch]::after {
 }
 input[type=checkbox][role=switch]:checked { background: var(--primary); }
 input[type=checkbox][role=switch]:checked::after { transform: translateX(14px); background: var(--primary-foreground); }
-input[type=checkbox][role=switch]:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+input[type=checkbox][role=switch]:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
 /* Keyboard shortcut chip */
 kbd {
@@ -675,7 +674,8 @@ body.painting-results { user-select: none; }
 .workspace-split[data-axis=vertical] > .workspace-divider::before { inset: -3px 0; }
 .workspace-split[data-axis=horizontal] > .workspace-divider { cursor: col-resize; }
 .workspace-split[data-axis=vertical] > .workspace-divider { cursor: row-resize; }
-.workspace-divider:hover, .workspace-divider:focus-visible, .workspace-divider[data-resizing] { background: var(--divider-active); outline: 0; }
+.workspace-divider:hover, .workspace-divider[data-resizing] { background: var(--divider-active); outline: 0; }
+.workspace-divider:focus-visible { background: var(--ring); outline: 0; }
 .workspace-panel { position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--canvas); }
 .workspace-panel > :is(.terminal-tab, .work-document) { position: relative; flex: 1; min-height: 0; min-width: 0; }
 .workspace-panel[data-drop-edge]::after {
@@ -2027,12 +2027,9 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   --primary-foreground: #fafafa;
   /* --pane-border-active: renderer/styles/tokens.css의 색 세트(강조색)를 따른다 */
   --input: rgb(0 0 0 / 0.18);
-  --ring: #525252;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --unread: #2563eb;
-  --agent-question: #ea580c;
-  --agent-question-text: #c2410c;
   /* 밝은 면 위 글자로도 쓰므로 4.5:1을 넘는 상태색을 따른다(예전 #ca8a04·#16a34a는 2.9~3.3:1). */
   --agent-working: var(--state-working);
   --success: var(--state-done);
@@ -2042,7 +2039,6 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   --diff-removed: #b91c1c;
   --diff-added-background: color-mix(in srgb, var(--diff-added) 12%, transparent);
   --diff-removed-background: color-mix(in srgb, var(--diff-removed) 12%, transparent);
-  --notice-surface: #ffffff;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.06);
   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.12), 0 0 0 1px var(--border-strong);
   --shadow-notice: 0 16px 40px -8px rgb(0 0 0 / 0.16), 0 3px 8px rgb(0 0 0 / 0.08);

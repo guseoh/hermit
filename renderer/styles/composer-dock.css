@@ -83,7 +83,6 @@
 .composer-queue-bar[hidden],
 .composer-attach-bar[hidden] { display: none; }
 .composer-queue-head {
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--pane-border-active);
@@ -105,7 +104,6 @@
   border: 1px solid var(--border);
   background: var(--canvas);
   color: var(--foreground);
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   max-width: 240px;
   overflow: hidden;

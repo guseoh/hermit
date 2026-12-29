@@ -30,6 +30,8 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures }) 
     await waitFor(() => evaluate(`document.querySelector('.ct-run')?.closest('.workspace-content, body').innerText.includes('끊긴 로그인 수정')`), 'interrupted run in control');
     await shot('zz-run-attention-control');
 
+    await evaluate(`hermitControl.close(); 0`); // 관제가 열려 있는 동안 왼쪽은 한 줄이다
+    await waitFor(() => evaluate(`!!${row('끊긴 로그인 수정')}`), 'rows back');
     await evaluate(`[...${row('끊긴 로그인 수정')}.querySelectorAll('button')].find(button => button.textContent.trim() === '닫기').click(); 0`);
     await waitFor(() => evaluate(`!${row('끊긴 로그인 수정')}`), 'dismissed row gone');
     await waitFor(() => evaluate(`api.pipelineList().then(list => { const run = list.find(item => item.id === ${JSON.stringify(cut)}); return run?.status === 'interrupted' && Boolean(run.dismissed); })`), 'dismissal saved, status kept');

@@ -161,7 +161,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const shape = kind || (current ? 'selected' : plain ? 'plain' : 'normal');
     const needsReply = ['waiting', 'failed'].includes(info.state);
     const repeated = info.state === 'waiting' && shownRequests.get(item.id) === now;
-    const picked = needsReply ? { now: repeated ? info.name : now || info.name, lines: 2, strip: null, meta: null } : item.hookTrouble ? { now: item.hookTrouble.text, lines: 2, strip: null, meta: null } : current ? selectedParts(item) : null;
+    const covered = needsReply && boxShown.has(item.id); // 까닭과 단추는 '기다리는 일'(또는 관제)이 맡는다
+    const picked = covered ? { now: '', lines: 1, strip: null, meta: null } : needsReply ? { now: repeated ? info.name : now || info.name, lines: 2, strip: null, meta: null } : item.hookTrouble ? { now: item.hookTrouble.text, lines: 2, strip: null, meta: null } : current ? selectedParts(item) : null;
     const text = picked ? picked.now : project ? [item.project, item.branch].filter(Boolean).join(' · ') : '';
     const main = el('button', { class: 'sn-row-main', data: { act: 'go' }, 'aria-current': current ? 'true' : null, title: [name, now && now !== name ? now : '', item.cwd].filter(Boolean).join('\n'),
       'aria-label': [name, info.name, info.time, item.project].filter(Boolean).join(', ') },
@@ -173,11 +174,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         picked?.meta),
       whenEl(item));
     const node = el('div', { class: 'sn-row', role: 'listitem', draggable: prefs.view === 'project' ? 'true' : null, data: { key, state: info.state, shape, lines: picked?.lines ?? null, current: current || null, unseen: item.unseen || null, terminalRow: item.id } }, main);
-    if (item.hookTrouble && info.state !== 'failed') {
+    if (item.hookTrouble && !needsReply) {
       node.dataset.restart = 'true';
       node.append(el('button', { class: 'nx-btn sn-inline', data: { act: 'hook-why' }, title: item.hookTrouble.why }, '까닭 보기'));
     }
-    if (info.state === 'failed' && canRestart(item)) {
+    if (info.state === 'failed' && !covered && canRestart(item)) {
       node.dataset.restart = 'true';
       node.append(el('button', { class: 'nx-btn sn-inline', data: { act: 'restart' } }, '다시 시작'));
     }
@@ -547,19 +548,56 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       why ? el('p', { class: 'sn-why', title: [why, item.hookTrouble?.why].filter(Boolean).join('\n') }, why) : null,
       el('div', { class: 'sn-need-actions', data: { live } }, actions));
   }
+  // 답한 항목은 160ms 동안 접으며 사라진다. 동작 줄이기를 켰으면 바로 없앤다.
+  const FOLD_MS = 160;
+  const still = () => document.hidden || document.documentElement.dataset.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let folding = null;
+  function foldAway(node, done) {
+    const run = node.animate([{ height: node.offsetHeight + 'px', opacity: 1 }, { height: 0, opacity: 0, paddingBlock: 0, marginBlock: 0 }], { duration: FOLD_MS, easing: 'ease-out' });
+    node.inert = true;
+    node.style.overflow = 'hidden';
+    run.onfinish = done;
+    return run;
+  }
+  const shownNeeds = entries => (needAll || entries.length <= 2 ? entries : entries.slice(0, 2));
+  let boxShown = new Set(); // 까닭과 단추를 이미 보인 작업
+  /** 이 작업의 까닭과 단추가 왼쪽 '기다리는 일'이나 관제에 지금 보이는가. 접힌 레일의 숫자는 보인 것이 아니다. */
+  function showsNeed(id) {
+    const entries = needEntries(terminalItems());
+    if (window.hermitControl?.isOpen()) return entries.some(entry => entry.item?.id === id);
+    return list.checkVisibility() && shownNeeds(entries).some(entry => entry.item?.id === id);
+  }
   function renderNeed(all) {
     needRows = new Map();
     shownRequests.clear();
-    const entries = needEntries(all);
-    need.hidden = !entries.length;
-    if (!entries.length) { needAll = false; need.replaceChildren(); return entries; }
-    const shown = needAll || entries.length <= 2 ? entries : entries.slice(0, 2);
+    const entries = needEntries(all), brief = window.hermitControl?.isOpen() ?? false;
+    if (!entries.length) {
+      needAll = false;
+      boxShown = new Set();
+      if (folding || need.hidden) return entries;
+      const clear = () => { folding = null; need.inert = false; need.style.overflow = ''; need.hidden = true; need.replaceChildren(); };
+      if (still() || !need.offsetHeight) clear(); else folding = foldAway(need, clear);
+      return entries;
+    }
+    if (folding) { folding.onfinish = null; folding.cancel(); folding = null; need.inert = false; need.style.overflow = ''; }
+    need.hidden = false;
+    const shown = brief ? [] : shownNeeds(entries), keys = new Set(entries.map(entry => entry.key));
+    boxShown = new Set((brief ? entries : shown).map(entry => entry.item?.id).filter(Boolean));
+    const gone = brief || still() ? [] : [...need.querySelectorAll('.sn-need-row')].filter(node => !keys.has(node.dataset.key))
+      .map(node => ({ copy: node.cloneNode(true), at: [...need.children].indexOf(node) }));
     need.dataset.tone = entries.every(entry => entry.kind === 'failed') ? 'failed' : 'waiting';
     morphChildren(need, [
       el('h2', { data: { key: 'title' } }, icon(need.dataset.tone === 'failed' ? 'alert' : 'shield-alert'), `기다리는 일 ${entries.length}`),
       ...shown.map(needRow),
-      ...(entries.length > 2 ? [el('button', { class: 'sn-need-more', data: { key: 'more', act: 'need-more' }, 'aria-expanded': String(needAll) }, needAll ? '접기' : `${entries.length - 2}건 더 보기`)] : [])
+      ...(entries.length > 2 && !brief ? [el('button', { class: 'sn-need-more', data: { key: 'more', act: 'need-more' }, 'aria-expanded': String(needAll) }, needAll ? '접기' : `${entries.length - 2}건 더 보기`)] : [])
     ]);
+    for (const { copy, at } of gone) {
+      copy.className = 'sn-need-ghost';
+      delete copy.dataset.key;
+      copy.setAttribute('aria-hidden', 'true');
+      need.insertBefore(copy, need.children[at] ?? null);
+      foldAway(copy, () => copy.remove());
+    }
     return entries;
   }
 
@@ -917,7 +955,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   window.hermitSidePanel = {
-    openNeed,
+    openNeed, showsNeed,
     paneTitle: id => titles.get(id),
     showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, putOff: () => putOff, bringBack: () => { laterMarks.clear(); redrawNeeds(); }, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
 }

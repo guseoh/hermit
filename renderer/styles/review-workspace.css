@@ -7,7 +7,7 @@
 :is(#app-settings,#launch-dialog) button.primary { min-height:32px; font-weight:600; }
 :is(#app-settings,#launch-dialog) [aria-pressed=true] { box-shadow:inset 0 -2px var(--foreground); }
 :is(.work-tab,.context-menu,#results-panel,#launch-dialog,#app-settings,#right-dock-rail) button:focus-visible {
-  outline:2px solid var(--foreground); outline-offset:-2px;
+  outline:var(--focus-ring); outline-offset:-2px;
 }
 @media (forced-colors:active) {
   :is(.work-tab,.review-tab-btn):is([data-current=true],[data-active=true],[aria-pressed=true]) { border-bottom:2px solid Highlight; }

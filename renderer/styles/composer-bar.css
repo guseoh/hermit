@@ -233,7 +233,6 @@
   height: 14px;
 }
 .composer-sel-chip.run-ctx {
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
@@ -265,7 +264,6 @@
 }
 
 .composer-switch-status {
-  font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted-foreground);
   padding: 0 4px;

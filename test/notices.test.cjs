@@ -23,7 +23,10 @@ test('포커스 정책: 창을 안 보면 Windows 알림, 대상을 보고 있�
   assert.deepEqual(noticePolicy({ focused: false }), { native: true, toast: false });
   assert.deepEqual(noticePolicy({ focused: true, hidden: true }), { native: true, toast: false });
   assert.deepEqual(noticePolicy({ focused: true, looking: true }), { native: false, toast: false });
-  assert.deepEqual(noticePolicy({ focused: true, looking: true, kind: 'error' }), { native: false, toast: true }, '오류는 보고 있어도 토스트');
+  assert.deepEqual(noticePolicy({ focused: true, looking: true, kind: 'error' }), { native: false, toast: false }, '보고 있는 칸의 머리에 까닭과 단추가 있다');
+  assert.deepEqual(noticePolicy({ focused: true, listed: true, kind: 'error' }), { native: false, toast: false }, '왼쪽 목록에 이미 보인다');
+  assert.deepEqual(noticePolicy({ focused: true, kind: 'error' }), { native: false, toast: true }, '둘 다 가려지면 반드시 뜬다');
+  assert.deepEqual(noticePolicy({ focused: false, listed: true, looking: true, kind: 'error' }), { native: true, toast: false }, '창이 뒤에 있으면 줄이지 않는다');
   assert.deepEqual(noticePolicy({ focused: true, looking: false }), { native: false, toast: true });
   assert.deepEqual(noticePolicy({ focused: false, enabled: false }), { native: false, toast: false }, '알림을 끄면 이력만');
   assert.deepEqual(noticePolicy({ focused: false, enabled: false, kind: 'error' }), { native: false, toast: true });

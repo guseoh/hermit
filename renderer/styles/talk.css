@@ -20,7 +20,7 @@
 .talk-line[data-state="stopped"] .talk-line-text b, .talk-line[data-state="failed"] .talk-line-text b { font-weight:500; }
 .talk-badge { flex:none; color:var(--muted-foreground); font-size:var(--text-xs); }
 .talk-badge[data-bad="true"] { color:var(--state-failed); }
-.talk-ms, .talk-stat { flex:none; color:var(--faint-foreground); font:var(--text-xs) var(--mono); font-variant-numeric:tabular-nums; }
+.talk-ms, .talk-stat { flex:none; color:var(--faint-foreground); font-size:var(--text-xs); font-variant-numeric:tabular-nums; }
 .talk-stat { display:inline-flex; gap:6px; }
 .talk-stat b { font-weight:500; color:var(--state-done); }
 .talk-stat i { font-style:normal; color:var(--state-failed); }

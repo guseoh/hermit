@@ -78,7 +78,7 @@
   --t-select: 120ms;
   --t-panel: 160ms;
   --t-popover: 180ms;
-  --focus-ring: 2px solid #8cc6ff;
+  --focus-ring: 2px solid var(--accent-line);
 
   /* ── Diff Tints ──────────────────────────────────────────────────────── */
   --diff-add-bg: #17332c;
@@ -113,7 +113,6 @@
   --faint-foreground: var(--ink-muted);
   --primary: var(--accent-indicator);
   --primary-foreground: #101112;
-  --ring: var(--accent-indicator);
 
   /* Unified state aliases */
   --agent-working: var(--state-working);
@@ -150,7 +149,6 @@
   --ink-muted: #525968;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
   --diff-add-bg: #e6f7ee;
   --diff-del-bg: #fdecef;
-  --focus-ring: 2px solid #1d6fe2;
 }
 
 /* 밝게의 상태색은 크롬 동기화(data-sync-chrome, 기본 면 세트 '스킴 따르기')와 상관없이 적용한다.
@@ -304,6 +302,7 @@
 :root[data-theme=light] [data-palette=rose] { --accent-1: #ad2b5f; --accent-2: #b93a6f; --accent-3: #b8507b; }
 :root {
   --accent-line: var(--accent-1);
+  --ring: var(--accent-line); /* 포커스는 어느 테마·면 세트에서나 한 색이다 */
   --accent-fill: var(--accent-1);
   --accent-gradient: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
   --accent-soft: color-mix(in srgb, var(--accent-1) 14%, transparent);
