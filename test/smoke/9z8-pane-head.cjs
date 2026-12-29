@@ -46,6 +46,7 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, shot, assert, f
       window.hermitSessions?.setForTest?.(p.id, {
         provider: 'claude',
         model: 'claude-opus-5-5',
+        effort: 'xhigh', // 머리는 고른 값이 아니라 마지막 답에서 본 추론만 보인다
         contextTokens: 84000,
         contextWindow: 200000,
         turns: 23,

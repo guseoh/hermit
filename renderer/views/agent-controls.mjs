@@ -1,4 +1,5 @@
 // 터미널 하나의 모델·강도·권한을 읽고 바꾸는 조작. 패널 머리가 쓴다. 화면은 그리지 않는다.
+import { saidModel, seenModel } from '../core/model-facts.mjs';
 import { effortShortLabel, isModelMismatch, openPermissionMenu } from './composer-bar.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -82,7 +83,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const parts = [kept.model && (window.hermitAgents?.displayModel?.(provider, kept.model) || kept.model), kept.effort && effortShortLabel(kept.effort)];
       return { text: '예약 · ' + parts.filter(Boolean).join(' · '), kind: 'info', openModel: true };
     }
-    return isModelMismatch(provider, ctx.model, ctx.session?.model) ? { text: '다음 시작 때 적용', kind: 'info', openModel: true } : null;
+    const said = saidModel(ctx.session), seen = seenModel(ctx.session), nameOf = id => window.hermitAgents?.displayModel?.(provider, id) || id;
+    if (said && (!seen || window.hermitAgents?.sameModel?.(provider, said, seen.model) !== true)) return { text: '다음 요청부터 ' + nameOf(said), kind: 'info', openModel: true };
+    if (isModelMismatch(provider, ctx.model, said ?? seen?.model)) return { text: '다음 시작 때 적용', kind: 'info', openModel: true };
+    if (seen) return seen.screen ? { text: '화면 기준', kind: 'info' } : null;
+    const started = pane.launchConfig?.model;
+    return started ? { text: nameOf(started) + '(으)로 시작함', kind: 'info' } : null;
   }
 
   window.hermitAgentControls = {

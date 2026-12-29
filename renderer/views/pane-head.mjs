@@ -3,6 +3,7 @@
 import { el, icon } from '../ui/morph.mjs';
 import { paneHeadModel, touchesTop, widthStep } from '../core/pane-head-model.mjs';
 import { createModelPopoverController, ensureCapabilities, ensureCliConfig, modelDisplayLabel, effortShortLabel } from './composer-bar.mjs';
+import { seenModel } from '../core/model-facts.mjs';
 import { formatStripContext } from '../core/session-format.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 
@@ -197,19 +198,21 @@ function sync(area) {
   view.context.hidden = true;
   if (live2) {
     const context = strip()?.buildContext(pane) ?? {};
-    const caps = ensureCapabilities(agent, () => schedule()), config = ensureCliConfig(agent, () => schedule());
-    const unsupported = caps?.model?.supported === false;
-    setText(view.modelName, modelDisplayLabel(agent, unsupported ? null : context.model, context.session, config).replace(/^기본 · (?=.+)/, ''));
-    const level = context.session?.effort || context.effort;
+    // 머리는 마지막 답에서 본 모델과 추론만 말한다. 고른 값은 옆의 말(pendingNote)과 모델 창에 있다.
+    ensureCapabilities(agent, () => schedule()); ensureCliConfig(agent, () => schedule());
+    const seen = seenModel(context.session);
+    setText(view.modelName, seen ? modelDisplayLabel(agent, null, context.session) : '모델 확인 전');
+    const level = seen?.effort;
     setText(view.effort, level ? effortShortLabel(level) : '');
     const who = window.hermitAgents?.name?.(agent) ?? agent;
+    const picked = [context.model && window.hermitAgents.displayModel(agent, context.model), context.effort && '추론 ' + effortShortLabel(context.effort)].filter(Boolean).join(' · ');
     // 고른 모델이 아직 적용되지 않았으면 적용된 것처럼 보이지 않게 그 말을 붙인다.
     const waiting = strip()?.pendingNote(pane) ?? null;
     view.pending.hidden = !waiting;
     setText(view.pending, waiting?.text ?? '');
     view.pending.dataset.kind = waiting?.kind ?? '';
-    view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}` + (waiting ? '\n' + waiting.text : '');
-    view.model.setAttribute('aria-label', who + ' 모델 변경, 지금 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : '') + (waiting ? ', ' + waiting.text : ''));
+    view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}` + (picked ? '\n고른 값 · ' + picked : '') + (waiting ? '\n' + waiting.text : '');
+    view.model.setAttribute('aria-label', who + ' 모델 변경, 마지막 응답 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : '') + (waiting ? ', ' + waiting.text : ''));
     const used = formatStripContext(context.session);
     view.context.hidden = !used;
     if (used) {

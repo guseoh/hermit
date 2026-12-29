@@ -51,6 +51,8 @@ export function createChatInput(chat) {
       permission: chat.permissionMode,
       modelLocked: modelLock(provider, Boolean(chat.talk)),
       session: window.hermitSessions?.get?.(chatId) ?? null,
+      tui: chat.hermitTui,
+      sentModel: chat.streaming ? chat.sentModel : undefined,
       streaming: chat.streaming,
       busy: chat.streaming,
       disabled: false,

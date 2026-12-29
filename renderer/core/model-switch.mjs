@@ -50,7 +50,7 @@ export function switchEvidence({ targetModel = null, targetEffort = null, sentAt
 // 근거를 화면의 말로. 받았다는 것과 응답에서 확인한 것을 같은 말로 적지 않는다.
 export function switchStatusText({ stage, model, same, effort }, { targetEffort = null } = {}, nameOf = value => value) {
   if (same === false) return { text: '요청과 다름 · 실제 ' + nameOf(model), kind: 'warn' };
-  if (stage === 'accepted') return { text: same ? '변경됨 · 다음 요청부터' : nameOf(model) + '(으)로 변경됨 · 다음 요청부터', kind: 'info' };
+  if (stage === 'accepted') return { text: '다음 요청부터 ' + nameOf(model), kind: 'info' };
   if (effort === false) return { text: '추론이 요청과 다름', kind: 'warn' };
   if (same === null) return { text: '응답 모델 ' + nameOf(model), kind: 'info' };
   if (targetEffort && effort === null) return { text: '모델 확인됨 · 추론은 기록에 없음', kind: 'info' };

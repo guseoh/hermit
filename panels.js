@@ -485,9 +485,8 @@ function tabTooltip(item) {
   const session = sessionKey ? window.hermitSessions?.get?.(sessionKey) : null;
   const effectiveAgent = item.isAgentChat ? item.provider : (running || item.task?.provider || (hermitAgents.isAgent(item.activePane?.launcher) ? item.activePane.launcher : null));
   const modelRaw = session?.model ?? item.task?.model ?? item.activePane?.nextModel ?? null;
-  const resolvedAlias = effectiveAgent && modelRaw ? (window.hermitSessions?.resolveAlias?.(effectiveAgent, modelRaw) ?? null) : null;
   const modelLabel = effectiveAgent && modelRaw
-    ? (window.hermitAgents?.displayModel?.(effectiveAgent, modelRaw, { resolved: resolvedAlias }) || modelRaw)
+    ? (window.hermitAgents?.displayModel?.(effectiveAgent, modelRaw) || modelRaw)
     : '';
   const env = tabEnvironmentInfo(item);
   const kind = item.isAgentChat
