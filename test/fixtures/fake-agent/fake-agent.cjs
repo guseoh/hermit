@@ -1,4 +1,4 @@
-// 시험용 가짜 에이전트 CLI(T01). 실제 Claude·Codex·agy 대신 PTY 안에서 돌며, 앱의 훅 파이프로
+// 시험용 가짜 에이전트 CLI(T01). 실제 Claude·Codex·agy 대신 PTY 안에서 돌며, 앱의 훅 파이프(Claude는 설정에 적힌 HTTP 훅)로
 // 실제 CLI와 같은 이벤트(claude-prompt/claude-stop, codex-turn, agy-start/agy-stop)를 보낸다.
 // 받은 입력과 사건은 같은 폴더의 log.jsonl에 한 줄씩 남겨 시험이 "실제로 몇 번 입력됐는지"를 대조한다.
 //
@@ -27,9 +27,24 @@ if (args.includes('--version') || args.includes('-v')) { console.log('9.9.9 (fak
 const sessionArg = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
 const session = tool === 'claude' ? (sessionArg('--session-id') ?? sessionArg('--resume')) : (args[0] === 'resume' ? args[1] : args.includes('fork') ? require('node:crypto').randomUUID() : undefined); // 복사하면 번호가 새로 정해진다
 
-function hook(event) {
+// 실제 Claude처럼 --settings에 적힌 HTTP 훅으로 보낸다. 주소와 토큰의 짝이 틀리면 여기서 드러난다(403 → sent: false).
+function httpHook(event) {
+  try {
+    const { hooks } = JSON.parse(fs.readFileSync(sessionArg('--settings'), 'utf8'));
+    return Object.values(hooks).flat().flatMap(group => group.hooks).find(item => item.type === 'http' && item.url.endsWith('/' + event)) ?? null;
+  } catch { return null; }
+}
+
+async function hook(event) {
+  const web = tool === 'claude' ? httpHook(event) : null;
+  if (web) {
+    const headers = Object.fromEntries(Object.entries(web.headers).map(([key, value]) => [key, value.replace(/\$(\w+)/g, (_, name) => web.allowedEnvVars.includes(name) ? process.env[name] ?? '' : '')]));
+    const status = await fetch(web.url, { method: 'POST', headers, body: JSON.stringify({ session_id: session }) }).then(answer => answer.status, () => 0);
+    log({ event: 'hook', hook: event, sent: status === 204, status });
+    return status === 204;
+  }
   const name = process.env.WORKBENCH_HOOK_PIPE;
-  if (!name) return Promise.resolve(false);
+  if (!name) return false;
   const message = { token: process.env.WORKBENCH_HOOK_TOKEN, pane: process.env.WORKBENCH_PANE, event };
   if (process.env.HERMIT_RUN_ID) message.run = process.env.HERMIT_RUN_ID;
   if (session) message.session = session;

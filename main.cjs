@@ -1080,7 +1080,8 @@ app.whenReady().then(() => {
     if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells(), { noProfile: launchOptions?.noProfile === true });
       if (!args.includes('-NoProfile')) skipProfile(args);
-      if (launcher === 'pwsh' && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
+      const settingsFile = launcher === 'pwsh' ? await hookSettings() : null;
+      if (settingsFile) args.push('-WorkbenchHookSettings', settingsFile);
       return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {}, meta);
     }
     // 사용자 정의 프로필: executable 자리에 { file, args, env }. main/shells.cjs의 customSpec이 확인한 것만 실행한다.
@@ -1093,8 +1094,9 @@ app.whenReady().then(() => {
     // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
     const size = { cwd, cols, rows };
     const hookEnv = !login && agentHooks ? agentHooks.env(id) : {};
+    const hookSettingsFile = login ? null : await hookSettings();
     const psArgs = agentArgs => skipProfile(terminalLaunch.promptArgs({ launcher, promptScript: script('prompt.ps1'),
-      hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable,
+      hookSettingsFile, executable: login ? null : executable,
       noProfile: launcher === 'shell' && launchOptions?.noProfile === true, agentArgs }));
     if (login) {
       const args = psArgs();
@@ -1110,7 +1112,7 @@ app.whenReady().then(() => {
       return { permission: null, model: null, effort: null };
     }
     const launch = await agentLaunchValues(launcher, launchOptions);
-    const agentArgs = terminalLaunch.agentArgs(launcher, { ...launch, hookPipe: !!agentHooks, hookSettingsFile: agentHooks?.settingsFile ?? null,
+    const agentArgs = terminalLaunch.agentArgs(launcher, { ...launch, hookPipe: !!hookSettingsFile, hookSettingsFile,
       statusDir: path.join(app.getPath('userData'), 'cli-status'), wheel: windowChrome.getAgentWheel?.() || 'hermit', scriptDir: path.dirname(script('prompt.ps1')),
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       sessionId: session?.id ?? null, fork: session?.fork === true, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
@@ -1139,6 +1141,13 @@ app.whenReady().then(() => {
     markAgentTerminal(id);
     return { ...launch, ...(directReason ? { directReason } : {}) };
   });
+  // 터미널을 띄우는 쪽(서비스 또는 이 창)의 훅 설정 파일. 토큰은 띄우는 쪽이 환경 변수로 주므로 짝이 맞아야 한다.
+  async function hookSettings() {
+    const own = agentHooks?.settingsFile ?? null;
+    if (!serviceHost?.usable()) return own;
+    try { return await serviceHost.hookSettings() ?? own; }
+    catch (error) { if (serviceHost.usable()) throw error; return own; } // 기다리는 사이 맞지 않는 서비스로 드러나면 창이 직접 띄운다
+  }
   // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
   function markAgentTerminal(id) { const started = sessions.get(id); if (started) started.hermitAgent = true; }
   const agentLaunchValues = (launcher, options) => launchValues(launcher, options,

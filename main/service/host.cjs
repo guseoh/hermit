@@ -3,6 +3,7 @@
 //  - 서비스 세대(epoch)가 바뀌었으면(서비스 장애·재시작) 붙어 있던 터미널은 끝난 것으로 알린다(자동 재실행 없음).
 //  - 버퍼에서 잘린 구간(gap)은 터미널에 '출력 누락' 줄로 보인다(G4 출력 누락 구간 표시).
 //  - 서비스 버전이 창과 다르면: 실행이 없으면 옛 서비스를 끝내고 새로 띄우고, 있으면 그대로 붙어 알린다.
+const path = require('node:path');
 const client = require('./client.cjs');
 const protocol = require('./protocol.cjs');
 
@@ -183,6 +184,12 @@ function createServiceHost({
       return { ptys: live.executions.length, chats: live.chats ?? 0, jobs: !!live.jobs, executions: live.executions };
     },
     maybeUpgrade,
+    // 서비스가 띄울 터미널에 붙일 Claude 훅 설정 파일. 포트와 토큰이 창의 것과 달라 창의 파일을 주면 403이 된다.
+    // 서비스가 훅을 열지 못했으면 null. 알려 주지 않는 옛 서비스는 늘 이 자리에 쓴다.
+    async hookSettings() {
+      const { hookSettings } = (await ready()).hello;
+      return hookSettings === undefined ? path.join(root, 'service', 'agent-hooks', 'claude-hooks.json') : hookSettings;
+    },
     async spawn({ id, file, args, cwd, cols, rows, env: spawnEnv, meta }) {
       const c = await ready();
       attached.set(id, { cwd, generation: null, offset: 0 });
