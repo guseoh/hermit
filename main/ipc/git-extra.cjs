@@ -6,22 +6,17 @@ const changes = require('../../changes.cjs');
 const discardGuard = require('../discard-guard.cjs');
 const files = require('../files.cjs');
 
-const { git, gh, githubRepository } = changes;
+const { git, gh, githubRepository, locate } = changes;
 const STASH_REF = /^stash@\{\d+\}$/;
 
 async function repoRoot(cwd) {
   if (!cwd) return null;
-  try {
-    return (await git(cwd, ['rev-parse', '--show-toplevel'])).trim();
-  } catch {
-    return null;
-  }
+  try { return (await locate(cwd)).root; } catch { return null; }
 }
 
 async function detectInProgress(root) {
   try {
-    const gitDirRaw = (await git(root, ['rev-parse', '--git-dir'])).trim();
-    const gitDir = path.isAbsolute(gitDirRaw) ? gitDirRaw : path.resolve(root, gitDirRaw);
+    const { gitDir } = await locate(root);
     for (const [marker, kind] of [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge']]) {
       try { await fs.access(path.join(gitDir, marker)); return kind; } catch {}
     }

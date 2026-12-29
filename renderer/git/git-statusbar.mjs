@@ -407,7 +407,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     placePopover(syncPopover, syncBtn);
   };
 
-  let askedAt = 0, generation = 0;
+  let askedAt = 0, generation = 0, loading = false;
   const changesShown = () => {
     const panel = document.getElementById('results-panel');
     return panel?.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
@@ -415,12 +415,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function refresh(force = false) {
     const cwd = activeCwd();
     if (!cwd) { generation++; info = null; currentCwd = null; if (!chip.hidden) renderChip(); return; }
-    if (!force && cwd === currentCwd && info) return;
+    if (!force && cwd === currentCwd && (info || loading)) return;
     const request = ++generation;
     // 다른 폴더로 옮겼으면 조회가 끝날 때까지 이전 작업의 브랜치를 지금 값처럼 보이지 않는다.
     if (cwd !== currentCwd) { info = null; renderChip(); }
     currentCwd = cwd;
     askedAt = Date.now();
+    loading = true;
     if (!changesShown()) ensureGitWatch(cwd); // 변경 패널이 보이면 그쪽이 감시를 정한다
     try {
       const next = await api.gitBranches(cwd);
@@ -431,7 +432,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (request !== generation || cwd !== activeCwd()) return;
       info = null;
       renderChip();
-    }
+    } finally { if (request === generation) loading = false; }
   }
 
   // 창이 숨은 동안에는 읽지 않는다(보이면 아래에서 한 번 읽는다). 변경 패널이 접혀 있으면 파일이 계속 바뀌어도 QUIET_MS에 한 번만 읽는다.
@@ -460,7 +461,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }, 60 * 1000);
 
-  setTimeout(() => refresh(true), 1200);
+  setTimeout(() => refresh(), 1200); // 그사이 읽었으면 다시 읽지 않는다
 
   window.hermitGitStatusbar = {
     changesPollMs,
