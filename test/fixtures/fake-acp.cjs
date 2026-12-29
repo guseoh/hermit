@@ -25,6 +25,11 @@ const TURNS = {
   답(id) { say(id, '네'); state(id, 'idle', { stopReason: 'end_turn' }); },
   줄(id) { say(id, '앞\u2028뒤'); state(id, 'idle', { stopReason: 'end_turn' }); },
   묻기(id) { state(id, 'requires_action'); const ask = asks++; waiting.set(ask, id); send({ id: ask, method: 'session/request_permission', params: { sessionId: id, title: 'Run command?', description: '확인', subject: { type: 'tool_call', toolCall: { toolCallId: 't' + ask, kind: 'execute', title: 'git status', rawInput: { command: 'git status', cwd: 'C:\\work' } } }, options: [{ optionId: 'allow_once', name: 'Yes', kind: 'allow_once' }, { optionId: 'cancel', name: 'No', kind: 'reject_once' }] } }); },
+  위험(id) { state(id, 'requires_action'); const ask = asks++; waiting.set(ask, id); send({ id: ask, method: 'session/request_permission', params: { sessionId: id, title: 'Run command?', description: '확인', subject: { type: 'tool_call', toolCall: { toolCallId: 't' + ask, kind: 'execute', title: 'git push --force', rawInput: { command: 'git push --force', cwd: 'C:\\work' } } }, options: [{ optionId: 'allow_once', name: 'Yes', kind: 'allow_once' }, { optionId: 'cancel', name: 'No', kind: 'reject_once' }] } }); },
+  멈춰묻기(id) { // 답할 때까지 멈추는 질문
+    state(id, 'requires_action'); const ask = asks++; waiting.set(ask, id);
+    send({ id: ask, method: 'elicitation/create', params: { sessionId: id, mode: 'form', message: '어느 쪽으로 할까요?', requestedSchema: { type: 'object', required: ['pick'], properties: { pick: { type: 'string', title: '고르기', oneOf: [{ const: '가', title: '가' }, { const: '나', title: '나' }] } } } } });
+  },
   일하기(id) { // 읽고, 물어보고 돌리고(실패), 고치고, 답한다. 진짜 Codex를 녹화한 것(fixtures/conversation)과 같은 모양이다
     const cwd = 'C:\\work\\demo', call = (toolCallId, more) => update(id, { sessionUpdate: 'tool_call_update', toolCallId, ...more });
     const command = '"pwsh.exe" -Command \'npm test\'', rawInput = { command, cwd }, run = 'run' + ++serial, edit = 'edit' + serial;

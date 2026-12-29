@@ -149,7 +149,7 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
       return;
     }
     if (after === 'input') chat.input.composerBar.focus();
-    else if (inside) { if (!focusAsk()) chat.input.composerBar.focus(); }
+    else if (inside && after !== 'stay') { if (!focusAsk()) chat.input.composerBar.focus(); }
   }
   const actButton = (label, className, onclick, key = '') => el('button', { class: className, onclick, 'aria-keyshortcuts': key || null }, label, key ? el('kbd', { 'aria-hidden': 'true' }, key) : null);
 
@@ -220,6 +220,7 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     node.prepend(compact);
     card.review = () => review();
     card.resize = () => {
+      if (!timeline.clientHeight) return; // 숨은 탭의 높이 0은 좁은 것이 아니다
       const small = timeline.clientHeight < 245;
       if (small === card.compact) return;
       card.compact = small;
@@ -321,16 +322,24 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     else if (added) { jumpBtn.hidden = false; jumpBtn.textContent = '아래로 ↓ 답할 것이 있습니다'; }
     if (!cards.size) jumpBtn.textContent = '아래로 ↓ 새 내용';
   }
-  /** 가장 먼저 답할 카드로 간다. 없으면 false. */
-  function focusAsk() {
-    const card = [...cards.values()].find(item => !item.busy);
+  /** 목록에서 누른 답. 카드의 단추와 같은 길로 보내므로 둘을 거의 동시에 눌러도 한 번만 간다. 이미 답한 요청이면 false. */
+  function press(id, role) {
+    const card = cards.get(id), open = chat.talk.openAsk();
+    if (!card || card.busy || open?.id !== id || !open[role]) return false;
+    reply(card, { optionId: askCard(chat.talk.state, card.ask).buttons.find(item => item.role === role).id }, 'stay');
+    return true;
+  }
+  /** 답할 카드로 간다. id가 없으면 가장 먼저 답할 것. 없으면 false. */
+  function focusAsk(id = null) {
+    const card = (id && cards.get(id)) || [...cards.values()].find(item => !item.busy);
     if (!card) return false;
+    card.resize?.(); // 막 앞으로 온 탭은 크기를 아직 다시 재지 않았다
     if (card.review && (card.compact || card.node.offsetHeight > timeline.clientHeight)) {
       card.review();
       return true;
     }
     card.node.scrollIntoView({ block: 'nearest' });
-    card.node.focus();
+    (id && card.ask.kind === 'question' && card.node.querySelector('input,textarea') || card.node).focus();
     return true;
   }
   function showStuck() {
@@ -338,5 +347,5 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
     stuck.hidden = false;
     tail.append(stuck);
   }
-  return { tail, draw, drawAsks, focusAsk, showStuck, close: () => { fit.disconnect(); for (const card of cards.values()) card.dismiss?.(); } };
+  return { tail, draw, drawAsks, press, focusAsk, showStuck, close: () => { fit.disconnect(); for (const card of cards.values()) card.dismiss?.(); } };
 }

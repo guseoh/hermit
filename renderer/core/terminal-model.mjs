@@ -221,20 +221,6 @@ export function activityCounts(items = [], pipelines = []) {
   return { working, waiting, busy };
 }
 
-// 다음 주의 터미널(재분석 V2 "다음 실패"): 실패 → 입력 대기 → 확인하지 않은 완료 순, 같은 상태는 목록 순서.
-// 지금 터미널(currentId) 다음 것을 돌려주고 끝이면 처음으로 돈다. direction이 -1이면 거꾸로. 없으면 null.
-const attentionRank = { failed: 0, waiting: 1, done: 2 };
-export function nextAttention(items, currentId, direction = 1) {
-  const list = (items ?? []).map((item, index) => ({ item, index }))
-    .filter(({ item }) => item?.state in attentionRank)
-    .sort((a, b) => attentionRank[a.item.state] - attentionRank[b.item.state] || a.index - b.index)
-    .map(({ item }) => item);
-  if (!list.length) return null;
-  const at = list.findIndex(item => item.id === currentId);
-  if (at < 0) return direction < 0 ? list.at(-1) : list[0];
-  return list[(at + (direction < 0 ? -1 : 1) + list.length) % list.length];
-}
-
 // 짧은 시간: 방금, 5m, 3h, 2d, 6w.
 export const shortAge = compactAge;
 
@@ -284,6 +270,5 @@ if (typeof window !== 'undefined') {
     onChange: listener => motionListeners.add(listener)
   };
   window.hermitTerminalModel = { agentStartMs, agentFailure, stateOrder, stateLabels, classify, sortTerminals, createFixedOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
-    motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
-    nextAttention };
+    motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs };
 }

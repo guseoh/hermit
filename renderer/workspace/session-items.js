@@ -116,7 +116,9 @@ function chatItems() {
     const cwd = info.cwd || tab.cwd || '';
     const head = cwd ? gitHeadFor(cwd) : null;
     const projectFolder = cwd ? folderProject(cwd, head) : '';
+    const ask = status.state === 'waiting' ? ctl.ask?.() ?? null : null;
     out.push({
+      ask, detectedSummary: ask?.text ?? '', doing: status.state === 'working' ? ctl.doing?.() ?? null : null,
       id: 'chat:' + ctl.chatId, isChat: true, pane: null, tab, task: null, cwd,
       agent: info.provider || tab.provider || 'custom',
       project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
@@ -236,7 +238,11 @@ function readPaneItem(pane) {
   const view = model.classify(raw);
   if (pane.agentState === 'missing' && task?.handoffGroup) view.state = 'failed';
   const session = window.hermitSessions?.get?.(pane.id) ?? null;
-  return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
+  // 훅 없이 일하는 것을 처음 본 때. 훅이 오거나 멈추면 지운다.
+  const quietWork = (pane.screenBusy || (signalled && tui === 'working')) && (pane.hookAt ?? 0) < (run?.startedAt ?? 0);
+  pane.quietWorkAt = quietWork ? pane.quietWorkAt || Date.now() : 0;
+  const hookTrouble = pane.running ? window.hermitHookHealth?.hookHealth({ agent: raw.agent, refusedAt: pane.hookRefused?.at, refusedCount: pane.hookRefused?.count, hookAt: pane.hookAt, startedAt: run?.startedAt, workSeenAt: pane.quietWorkAt }) ?? null : null;
+  return { ...raw, ...view, session, hookTrouble, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
 
 // 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.

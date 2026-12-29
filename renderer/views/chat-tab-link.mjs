@@ -10,6 +10,7 @@ import { hasLiveTalk, modelLock } from './talk-link.mjs';
 import { terminalOf } from './area-view.mjs';
 import { enterWorktree, needsWorktree } from './chat-worktree.mjs';
 import { waitName } from '../core/state-names.mjs';
+import { toolOf } from '../core/side-model.mjs';
 import { savedRun } from '../core/talk-run.mjs';
 import { detectQuotaLimit } from '../agents/quota-watch.mjs';
 
@@ -129,6 +130,22 @@ export function createChatLink(chat) {
     if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
     return { state: 'idle', since: resultAt || last?.startedAt || null };
   }
+  /** 답을 기다리는 요청 하나 { id, kind, text, allow, deny }. 외부 공급자의 도구 승인은 내용을 다 본 자리에서만 허락한다. */
+  function openAsk() {
+    if (chat.talk) return chat.talk.openAsk();
+    const card = chat.streaming ? chat.view.waitingApproval() : null;
+    return card ? { id: card.dataset.requestId, kind: 'approval', text: card.querySelector('pre').textContent || card.querySelector('strong').textContent, code: true, allow: false, deny: true, ends: false } : null;
+  }
+  /** 카드의 단추와 같은 함수로 답한다. 번호가 다르거나 이미 답했으면 보내지 않고 false. */
+  function replyAsk(id, role) {
+    const open = openAsk();
+    if (open?.id !== id || !open[role]) return false;
+    if (chat.talk) return chat.view.talk.press(id, role);
+    chat.view.waitingApproval().querySelector('button.primary').click(); // 거절
+    return true;
+  }
+  /** 지금 하는 일(도는 도구). 도구를 쓰지 않으면 null. */
+  const doing = () => !chat.streaming ? null : chat.talk ? chat.talk.doing() : toolOf(turns.at(-1)?.tools?.findLast(tool => !tool.done));
   function notifyChatState() {
     window.scheduleTerminalList?.();
     if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
@@ -500,5 +517,5 @@ export function createChatLink(chat) {
     notifyChatState();
   }
 
-  return { start, restore, seen, close, dispatchTurn, stopPreparing, heldByTerminal, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
+  return { start, restore, seen, close, dispatchTurn, stopPreparing, heldByTerminal, onEvent, talkHooks, addSystemTurn, chatStatus, openAsk, replyAsk, doing, handoffSource, saveConversationNow, scheduleConversationSave };
 }

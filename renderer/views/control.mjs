@@ -112,7 +112,7 @@ function runCard({ run, dag }, items, asked) {
 function needCard(need) {
   const { item } = need, key = 'need:' + need.key;
   entries.set(key, { need });
-  const { actions, live, command, code } = side().needParts(need, { shown: button => button.closest('.ct-need')?.querySelector('.ct-cmd'), recovery: true });
+  const { actions, live, command, code, why } = side().needParts(need, { shown: button => button.closest('.ct-need')?.querySelector('.ct-cmd'), recovery: true });
   const failed = need.kind === 'failed', state = item ? workStateName(item) : need.badge;
   // 상태 이름이 이미 말한 것은 되풀이하지 않는다.
   const text = [command || need.summary, need.badge === '승인' ? '' : need.next].filter(line => line && line !== state).join('\n');
@@ -121,6 +121,7 @@ function needCard(need) {
     el('header', { class: 'ct-need-head' }, item ? side().mark(item.agent, { chat: Boolean(item.isChat) }) : icon('workflow'), el('strong', {}, item ? side().title(item) : need.title),
       el('span', { class: 'ct-need-state' }, state), el('small', {}, [item?.project, time].filter(Boolean).join(' · '))),
     text ? el(code ? 'code' : 'p', { class: code ? 'ct-cmd' : 'ct-ask', title: text }, text) : null,
+    why ? el('p', { class: 'ct-why' }, why) : null,
     el('div', { class: 'ct-need-acts', data: { live } }, actions, el('button', { class: 'nx-btn quiet', data: { act: 'need-later' }, title: '답할 것과 왼쪽 목록에서 10분 동안 뺍니다. 작업은 그대로 기다립니다' }, '10분 뒤에')));
 }
 let batch = null;

@@ -185,6 +185,7 @@ contextBridge.exposeInMainWorld('workbench', {
   serviceConfig: value => ipcRenderer.invoke('service-config', value),
   serviceStopAll: options => ipcRenderer.invoke('service-stop-all', options),
   onServiceState: callback => ipcRenderer.on('service-state', (_, value) => callback(value)),
+  onHookRefused: callback => ipcRenderer.on('hook-refused', (_, value) => callback(value)),
   onServiceWarning: callback => ipcRenderer.on('service-warning', (_, value) => callback(value)),
   onServiceRecovered: callback => ipcRenderer.on('service-recovered', (_, value) => callback(value)),
   onServiceAdopt: callback => ipcRenderer.on('service-adopt', (_, value) => callback(value)),

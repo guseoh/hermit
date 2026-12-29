@@ -165,6 +165,14 @@ export function askSummary(state, ask) {
   const card = askCard(state, ask);
   return ask.kind === 'question' ? firstLine(card.message || card.fields[0]?.label) : firstLine(card.command) || card.files.map(file => file.name).concat(card.others.map(baseName)).join(', ') || card.title;
 }
+/** 목록에 보일 요청 하나. 허락은 짧고 위험하지 않은 명령만 목록에서 할 수 있다. @param {Conversation} state @param {Ask} ask */
+export function askBrief(state, ask) {
+  if (ask.kind === 'question') return { id: ask.id, kind: 'question', text: askSummary(state, ask), code: false, allow: false, deny: false, ends: false };
+  const card = askCard(state, ask), has = role => card.buttons.some(button => button.role === role);
+  const short = Boolean(card.command) && !card.command.includes('\n') && card.command.length <= 100;
+  return { id: ask.id, kind: 'approval', text: card.command || askSummary(state, ask), code: Boolean(card.command),
+    allow: short && !card.plan && card.complete && !card.careful && !card.danger && has('allow'), deny: !card.plan && has('deny'), ends: Boolean(card.ends) };
+}
 /** 질문 카드에 적은 것을 보낼 값으로. 빈 칸은 뺀다. 숫자가 아닌 글은 NaN이 되어 보내기 전에 막힌다. */
 export function questionContent(fields, draft) {
   const value = field => { const raw = draft[field.id]; return field.kind === 'number' && typeof raw === 'string' && raw.trim() ? Number(raw) : raw; };

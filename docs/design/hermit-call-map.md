@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 298개
+### IPC 채널 299개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -212,6 +212,7 @@
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
 |`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/start-dialog.mjs 외 3|
+|`hook-refused`|event|onHookRefused|—|main.cjs|renderer/workspace/sessions.js|
 |`instruction-trace`|invoke|instructionTrace|main/ipc/transcripts.cjs|—|renderer/views/instruction-box.mjs|
 |`knowledge-search`|invoke|knowledgeSearch|main/ipc/knowledge.cjs|—|renderer/views/knowledge.mjs|
 |`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js, renderer/core/work-store.mjs|

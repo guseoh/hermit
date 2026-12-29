@@ -66,6 +66,7 @@ function verdict(row) {
   if (!row.installed) return { state: 'missing', label: '설치 안 됨', detail: 'PATH와 알려진 설치 위치에서 찾지 못함' };
   if (row.hook && row.hook.connected === false) return { state: 'hook', label: '훅 미연결', detail: row.hook.detail ?? '상태 알림이 연결되지 않음' };
   if (row.hook && row.hook.runs >= 2 && !row.hook.received) return { state: 'silent', label: '훅 미수신', detail: `이번 실행에서 ${row.hook.runs}번 돌렸지만 상태 알림을 받지 못함` };
+  if (row.hook?.troubled?.length) return { state: 'hook', label: '일부 터미널 알림 끊김', detail: row.hook.troubled.map(item => `${item.name}: ${item.why}`).join(' · ') };
   if (row.auth && row.auth.ok === false) return { state: 'auth', label: '로그인 필요', detail: row.auth.detail };
   return { state: 'ok', label: '정상', detail: '' };
 }
@@ -99,7 +100,8 @@ async function diagnose({ probe = undefined, shellExe = undefined, home = os.hom
       else row.auth = { ok: null, detail: '따로 확인할 수 없음' };
     }
     const seen = activity[id] ?? {};
-    const hook = { runs: Number(seen.runs) || 0, received: Number(seen.hooks) || 0, lastAt: Number(seen.lastHookAt) || 0 };
+    const hook = { runs: Number(seen.runs) || 0, received: Number(seen.hooks) || 0, lastAt: Number(seen.lastHookAt) || 0,
+      troubled: (Array.isArray(seen.troubled) ? seen.troubled : []).slice(0, 8).map(item => ({ name: String(item?.name ?? '').slice(0, 60) || '터미널', why: String(item?.why ?? '').slice(0, 200) })) };
     if (!hookServer) Object.assign(hook, { connected: false, detail: 'Hermit의 상태 알림 파이프를 열지 못함(앱을 다시 시작)' });
     else if (id === 'agy') {
       const status = agyHooksStatus ? agyHooksStatus() : { installed: false };

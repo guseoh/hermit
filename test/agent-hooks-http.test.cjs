@@ -61,6 +61,20 @@ test('틀린 토큰, 닫힌 터미널, 모르는 사건, POST가 아닌 것은 �
   assert.deepEqual(received, []);
 });
 
+test('거절한 알림은 터미널별 횟수와 시각만 알린다(HTTP와 파이프 모두)', async t => {
+  const refused = [], { server, received } = await open(t, { onRefused: (...args) => refused.push(args) });
+  await send(server, 'UserPromptSubmit', { session_id: SESSION, prompt: '비밀 요청' }, { env: { WORKBENCH_HOOK_TOKEN: 'wrong-token' } });
+  await send(server, 'Stop', {}, { env: { WORKBENCH_HOOK_TOKEN: 'wrong-token', WORKBENCH_PANE: 'pane-closed' } });
+  assert.equal(refused.length, 1, '닫힌 터미널은 세지 않는다');
+  assert.deepEqual([refused[0][0], Object.keys(refused[0][1]), refused[0][1].count], ['pane-1', ['count', 'at'], 1]);
+  assert.doesNotMatch(JSON.stringify(refused), /wrong-token|비밀/);
+  await new Promise(done => setTimeout(done, 1050)); // 한 터미널은 1초에 한 번만 알린다
+  await new Promise((done, fail) => { const socket = require('node:net').connect(server.env('pane-1').WORKBENCH_HOOK_PIPE.replace(/^(?!\\\\)/, '\\\\.\\pipe\\'), () => socket.end(JSON.stringify({ token: 'wrong-token', pane: 'pane-1', event: 'claude-stop' }) + '\n')); socket.on('close', done); socket.on('error', fail); });
+  for (let i = 0; i < 50 && refused.length < 2; i++) await new Promise(done => setTimeout(done, 20));
+  assert.equal(refused[1]?.[1].count, 2);
+  assert.deepEqual(received, []);
+});
+
 test('요청 글이 아주 길어도 받고, 깨진 글이면 상태만 받는다', async t => {
   const { server, received } = await open(t);
   assert.equal((await send(server, 'UserPromptSubmit', { session_id: SESSION, prompt: '가'.repeat(400000) })).status, 204);

@@ -36,6 +36,7 @@ body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overla
 .ct-need[data-kind=failed] .ct-need-state { color: var(--state-failed); }
 .ct-need-head small { flex: none; max-width: 45%; margin-left: auto; overflow: hidden; color: var(--ink-muted); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .ct-cmd { display: block; padding: 5px 8px; overflow-wrap: anywhere; border-radius: 5px; background: var(--surface-canvas); color: var(--ink-primary); font: 400 var(--text-xs)/1.45 var(--mono); white-space: pre-wrap; }
+.ct-why { margin: 0; color: var(--ink-muted); font-size: var(--text-2xs); }
 .ct-ask { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: pre-line; }
 .ct-need-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
 .ct-need-acts [data-decision^=choice-], #side-next .sn-need-actions [data-decision^=choice-] { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

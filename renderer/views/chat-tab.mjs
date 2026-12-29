@@ -167,7 +167,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const controller = {
       chatId, conversationId: chatId, tab, onEvent: link.onEvent, turns: chat.turns, dispatchTurn: link.dispatchTurn, renderTurnDom: view.renderTurnDom, composerBar,
       stop: () => input.stop(),
-      answer: () => { if (!view.talk?.focusAsk()) composerBar.focus(); }, // 머리줄의 '답하기'
+      // 머리줄·목록의 '답하기'. id를 주면 그 요청의 카드로 간다.
+      answer: (id = null) => { if (!view.talk?.focusAsk(id) && !view.focusApproval()) composerBar.focus(); },
+      ask: link.openAsk, replyAsk: link.replyAsk, doing: link.doing,
       isLead: () => Boolean(chat.leadState),
       lead: () => chat.leadState,
       issue: () => chat.issueState,

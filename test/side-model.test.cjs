@@ -280,3 +280,12 @@ test('승인할 명령을 모르면 상태 이름을 명령처럼 꾸미지 않�
   assert.deepEqual([bare.kind, bare.text, bare.code], ['approval', '승인 대기', false]);
   assert.equal(paneHeadModel({ item: { ...base, detectedSummary: 'npm test' } }).code, true);
 });
+
+test('대화의 도구 기록에서 하는 일을 읽는다', async () => {
+  const { toolOf, toolText } = await load('renderer/core/side-model.mjs');
+  assert.equal(toolText(toolOf({ name: 'Bash', input: '{"command":"npm test"}' })), 'npm test 실행 중');
+  assert.equal(toolText(toolOf({ name: 'command_execution', input: 'npm run lint' })), 'npm run lint 실행 중');
+  assert.equal(toolText(toolOf({ name: 'Edit', input: '{"file_path":"C:\\\\w\\\\login.ts"}' })), 'login.ts 고치는 중');
+  assert.equal(toolText(toolOf({ name: 'file_change', input: 'C:\\w\\login.ts' })), 'login.ts 고치는 중');
+  assert.equal(toolOf(null), null);
+});

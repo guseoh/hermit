@@ -74,7 +74,7 @@ function claudePayload(event, raw) {
 
 // isPane(id): 지금 열려 있는 터미널인지, onEvent(paneId, state, event, session, run): 받은 상태를 넘길 곳
 // statusDir: 상태줄 설정이 있는 폴더(없으면 상태줄용 파일을 만들지 않는다)
-function createHookServer({ directory, script, isPane, onEvent, statusDir = null, createHttp = http.createServer }) {
+function createHookServer({ directory, script, isPane, onEvent, onRefused = () => {}, statusDir = null, createHttp = http.createServer }) {
   const token = randomBytes(24).toString('hex');
   const name = 'agent-workbench-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -103,6 +103,18 @@ function createHookServer({ directory, script, isPane, onEvent, statusDir = null
   }
   const expected = Buffer.from(token);
   const known = value => { const given = Buffer.from(String(value ?? '')); return given.length === expected.length && timingSafeEqual(given, expected); };
+  // 토큰이 달라 거절한 알림. 터미널마다 횟수와 마지막 시각만 센다. 토큰과 내용은 남기지 않는다.
+  const refusals = new Map();
+  function refuse(pane) {
+    if (typeof pane !== 'string' || !isPane(pane)) return;
+    const seen = refusals.get(pane) ?? { count: 0, at: 0, told: 0 }, now = Date.now();
+    refusals.set(pane, seen);
+    seen.count++;
+    seen.at = now;
+    if (now - seen.told < 1000) return;
+    seen.told = now;
+    onRefused(pane, { count: seen.count, at: now });
+  }
   const server = net.createServer(socket => {
     let buffer = '';
     socket.setEncoding('utf8');
@@ -123,7 +135,7 @@ function createHookServer({ directory, script, isPane, onEvent, statusDir = null
   function handle(line) {
     let message;
     try { message = JSON.parse(line.replace(/^﻿/, '')); } catch { return; }
-    if (known(message?.token)) accept(message);
+    if (known(message?.token)) accept(message); else refuse(message?.pane);
   }
   function accept(message) {
     const state = events.get(message.event);
@@ -142,7 +154,7 @@ function createHookServer({ directory, script, isPane, onEvent, statusDir = null
     const reply = code => { response.writeHead(code, { Connection: 'close' }); response.end(); };
     const event = String(request.url).slice(1);
     if (request.method !== 'POST' || !event.startsWith('claude-') || !events.has(event)) { request.resume(); return reply(404); }
-    if (!known(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1])) { request.resume(); return reply(403); }
+    if (!known(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1])) { request.resume(); refuse(request.headers['x-hermit-pane']); return reply(403); }
     const chunks = [];
     let size = 0;
     request.on('data', chunk => { if (size < 65536) chunks.push(chunk); size += chunk.length; }); // 긴 요청 글은 앞부분만 둔다

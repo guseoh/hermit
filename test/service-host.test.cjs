@@ -279,12 +279,12 @@ test('상태 신호(OSC 7501)는 이 창이 붙은 터미널의 것만 오고, �
 
 // 창과 서비스는 훅 서버(포트·토큰)를 따로 연다. 서비스가 띄운 터미널의 토큰은 서비스 것이라, 설정 파일도 서비스 것이어야 한다(아니면 403).
 test('서비스 터미널의 Claude 훅: 알려 준 설정 파일의 주소가 터미널의 토큰을 받는다', async () => {
-  const w = world(), received = [], open = [];
-  const hookServer = (directory, onEvent, isPane = () => true) => { const s = createHookServer({ directory, script: 'C:\\app\\agent-hook.ps1', isPane, onEvent }); open.push(s); return s; };
+  const w = world(), received = [], refused = [], open = [];
+  const hookServer = (directory, onEvent, isPane = () => true, onRefused = undefined) => { const s = createHookServer({ directory, script: 'C:\\app\\agent-hook.ps1', isPane, onEvent, onRefused }); open.push(s); return s; };
   const ensureImpl = async ({ root, appVersion }) => {
     if (!w.services.length) {
       const service = createService({ root, appVersion, ptyFactory: w.pty.factory, checkpointDelay: 5,
-        hookFactory: ({ directory, isPane, onEvent }) => hookServer(directory, onEvent, isPane) });
+        hookFactory: ({ directory, isPane, onEvent, onRefused }) => hookServer(directory, onEvent, isPane, onRefused) });
       w.services.push(service);
       await service.start();
     }
@@ -292,21 +292,24 @@ test('서비스 터미널의 Claude 훅: 알려 준 설정 파일의 주소가 �
   };
   try {
     const gui = hookServer(path.join(w.root, 'agent-hooks'), () => {});
-    const { h } = w.host({ ensureImpl, onHook: data => received.push(data) });
+    const { h } = w.host({ ensureImpl, onHook: data => received.push(data), onHookRefused: data => refused.push(data) });
     await h.start();
     const file = await h.hookSettings();
     assert.equal(file, path.join(w.root, 'service', 'agent-hooks', 'claude-hooks.json'));
     await Promise.all(open.map(s => s.ready));
     await h.spawn({ id: 'p1', file: 'claude.exe', args: ['--settings', file], cwd: repo, cols: 80, rows: 24, env: gui.env('p1') });
     const { env } = w.pty.made[0].opts;
-    const post = settings => {
+    const post = (settings, token = env.WORKBENCH_HOOK_TOKEN) => {
       const { url } = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
-      return fetch(url, { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + env.WORKBENCH_HOOK_TOKEN, 'x-hermit-pane': env.WORKBENCH_PANE } });
+      return fetch(url, { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + token, 'x-hermit-pane': env.WORKBENCH_PANE } });
     };
     assert.equal((await post(gui.settingsFile)).status, 403, '창의 설정 파일로는 거절된다');
     assert.equal((await post(file)).status, 204);
     await wait(() => received.length === 1);
     assert.equal(received[0].state, 'working');
+    assert.equal((await post(file, 'wrong')).status, 403);
+    await wait(() => refused.length === 1);
+    assert.deepEqual([refused[0].pane, refused[0].count], ['p1', 1], '서비스가 거절한 것도 창에 알린다');
   } finally { w.cleanup(); for (const s of open) s.close(); }
 });
 
