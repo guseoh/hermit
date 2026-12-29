@@ -1014,7 +1014,7 @@ function showPage(page) {
     node.toggleAttribute('data-page-off', head || pageOf(tab, node.dataset.settingsPage) !== page);
   }
   const head = dialog.querySelector('.settings-page-head');
-  if (head) { head.querySelector('h3').textContent = page.label; head.querySelector('p').textContent = page.hint; }
+  if (head) { head.querySelector('h3').textContent = page.label; head.querySelector('p').textContent = page.hint; head.querySelector('.settings-scope').textContent = page.scope ? '적용 범위: ' + page.scope : ''; }
 }
 function selectPage(pageId, focus = false) {
   const page = pageById(pageId);
@@ -1119,7 +1119,7 @@ function initSettingsHub() {
   const body = el('div', 'settings-hub-body');
   body.setAttribute('role', 'tabpanel');
   const pageHead = el('div', 'settings-page-head');
-  pageHead.append(el('h3'), el('p', 'settings-hub-muted'));
+  pageHead.append(el('h3'), el('p', 'settings-hub-muted'), el('p', 'settings-scope'));
   const results = el('p', 'settings-search-summary');
   results.setAttribute('role', 'status');
   results.hidden = true;

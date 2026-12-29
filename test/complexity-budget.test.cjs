@@ -10,18 +10,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const walk = (dir, ext) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap(entry =>
   entry.isDirectory() ? walk(dir + '/' + entry.name, ext) : ext.test(entry.name) ? [dir + '/' + entry.name] : []);
 
-test('색은 tokens.css에 적는다: 다른 스타일 파일의 hex 색은 늘지 않는다', () => {
-  // next-shell.css는 화면 틀의 색 토큰을 정하는 곳이다.
-  const limit = { 'next-shell.css': 20, 'glyphs.css': 10, 'chat-tab.css': 8, 'file-view.css': 8, 'shell.css': 4, 'dock.css': 3, 'composer-bar.css': 2,
-    'dock-rail.css': 2, 'workspace.css': 1, 'composer-dock.css': 1, 'review-workspace.css': 1 };
-  for (const file of walk('renderer/styles', /\.css$/)) {
-    const name = path.basename(file);
-    if (name === 'tokens.css') continue;
-    const found = (read(file).replace(/\/\*[\s\S]*?\*\//g, '').match(/#[0-9a-f]{3,8}\b(?=[^{}]*[;}])/gi) ?? []).length;
-    assert.ok(found <= (limit[name] ?? 0), `${name}: hex 색을 쓴 값 ${found}개(상한 ${limit[name] ?? 0}). 색은 토큰으로 쓰세요.`);
-  }
-});
-
+// 색·모서리·!important의 상한은 test/design-rules.test.cjs가 본다.
 test('세션 상태의 이름은 state-names.mjs에서만 정한다', () => {
   // 세션 상태 이름을 직접 적은 표. 아래 파일들은 다른 것(위임 결과·단계 결과)의 이름이거나 옛 화면이다. 더하지 않는다.
   const known = new Set(['renderer/core/state-names.mjs', 'renderer/agents/return-flow.mjs', 'renderer/views/resources.mjs', 'renderer/views/dag-view.mjs', 'renderer/views/remote-ui.mjs']);

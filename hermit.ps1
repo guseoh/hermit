@@ -9,7 +9,7 @@
 #   hermit control [show] | control set <항목> on|off [-Json]   외부 제어 설정(창이 없어도 적용, userData\control.json)
 #   hermit doctor [-Json]                       연결·실행 서비스·제어·버전 진단
 #   hermit api schema [명령] [-Json]            로컬 API 요청·응답 스키마
-#   hermit runs [-Json]                         실행 목록(실행 서비스·창·독립 작업 합침)
+#   hermit runs [-Json]                         실행 목록: 터미널·실행 중인 대화·독립 작업(실행 서비스와 창을 합침)
 #   hermit run <ID> | run result <ID> | run wait <ID> [-Until exit,done,waiting] [-Timeout 초]
 #   hermit run output <ID> [-After n] [-Follow]  출력(실행 서비스 고리 버퍼·작업 출력). -Follow는 끝날 때까지 이어 받음
 #   hermit run input <ID> <글> [-NoSubmit]       입력(외부 제어 input, 에이전트 터미널은 agentPanes도). 세션 보호 적용
@@ -22,7 +22,7 @@
 #   hermit pipeline cancel|approve|resume <ID> [-Node 노드]   파이프라인·DAG 제어(외부 제어 pipelines, 창 필요)
 #   hermit focus <대상> -Open                    창이 없으면 Hermit을 띄우고 대상을 보임
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.
-#   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
+#   hermit status [-Watch] [-Interval 2] [-Json]   터미널의 상태만 본다. 대화는 hermit runs에 있다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
 #   hermit close <터미널 ID>                      터미널 닫기(같은 조건).
 #   hermit pipelines [-Json]                      진행 중·최근 파이프라인 목록(읽기만).
@@ -132,14 +132,16 @@ function Invoke-HermitCli([string[]]$CliArgs) {
     if (-not $exe -or -not (Test-Path -LiteralPath $entry)) { Write-Host 'Hermit CLI 실행 파일을 찾지 못했습니다(Hermit.exe 또는 node.exe).' -ForegroundColor Yellow; exit 4 }
     $all = @('--root', (Get-HermitRoot)) + $CliArgs
     if ($Json) { $all += '--json' }
-    $prevNode = $env:ELECTRON_RUN_AS_NODE; $prevEncoding = [Console]::OutputEncoding
+    $prevNode = $env:ELECTRON_RUN_AS_NODE; $prevColumns = $env:HERMIT_COLUMNS; $prevEncoding = [Console]::OutputEncoding
     try {
         if ($asNode) { $env:ELECTRON_RUN_AS_NODE = '1' }
+        # 화면에 바로 쓸 때만 창 너비를 알린다. 파일로 보내면 넓은 한 줄 그대로다.
+        if (-not [Console]::IsOutputRedirected) { try { $env:HERMIT_COLUMNS = [string]$Host.UI.RawUI.WindowSize.Width } catch {} }
         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
         # 출력을 파이프로 받아야 PowerShell이 창 프로그램(Hermit.exe)이 끝날 때까지 기다린다.
         & $exe $entry @all | ForEach-Object { $_ }
         $code = $LASTEXITCODE
-    } finally { $env:ELECTRON_RUN_AS_NODE = $prevNode; [Console]::OutputEncoding = $prevEncoding }
+    } finally { $env:ELECTRON_RUN_AS_NODE = $prevNode; $env:HERMIT_COLUMNS = $prevColumns; [Console]::OutputEncoding = $prevEncoding }
     exit $code
 }
 
@@ -591,7 +593,7 @@ layout {
         if (-not (Get-Command zellij -ErrorAction SilentlyContinue)) { Write-Host 'zellij를 찾지 못했습니다(0.44 이상을 설치하세요: winget install zellij 등).' -ForegroundColor DarkGray }
     }
     default {
-        Write-Host '사용: hermit status [-Watch] [-Json] · hermit spaces · hermit agent <start|prompt|send-keys|wait|read|rename> · hermit pipelines · hermit send <대상> <글> · hermit close <대상>' -ForegroundColor Yellow
+        Write-Host '사용: hermit status [-Watch] [-Json](터미널) · hermit runs [-Json](터미널·대화·독립 작업) · hermit spaces · hermit agent <start|prompt|send-keys|wait|read|rename> · hermit pipelines · hermit send <대상> <글> · hermit close <대상>' -ForegroundColor Yellow
         exit 2
     }
 }

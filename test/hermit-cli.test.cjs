@@ -117,3 +117,24 @@ test('PowerShell이 -- 를 지우는 입력은 보내지 않고 멈춘다', { sk
   const quoted = await command("hermit run input abc 'git checkout -- a.txt' -External -Json");
   assert.equal(quoted.code, 5, '따옴표로 묶으면 글로 받는다(외부 제어가 꺼져 거절): ' + quoted.out);
 });
+
+test('runs: 창보다 긴 줄은 꺾지 않고 두 줄로 나눈다. ID는 자르지 않고, 너비를 모르면 넓은 한 줄이다', () => {
+  const id = '11111111-2222-4333-8444-555555555555';
+  const value = { ok: true, via: 'gui', executions: [{ id, kind: 'pty', state: 'running', owner: 'gui', label: '로그인 화면의 문구와 오류 처리를 함께 고치기', cwd: 'C:\\work\\hermit' }] };
+  const wide = cli.human('runs', value).split('\n');
+  assert.equal(wide.length, 2);
+  assert.ok(wide[0].startsWith(id) && wide[0].endsWith('hermit'));
+  assert.deepEqual(cli.human('runs', value, 200).split('\n'), wide, '들어가면 한 줄');
+  const narrow = cli.human('runs', value, 44).split('\n');
+  assert.equal(narrow.length, 3);
+  assert.equal(narrow[1], '  ' + id);
+  assert.match(narrow[0], /^running · pty · 로그인 .*…$/);
+  const cells = [...narrow[0]].reduce((sum, ch) => sum + (/[가-힣]/.test(ch) ? 2 : 1), 0);
+  assert.ok(cells < 44, '한글을 두 칸으로 세어도 창 안에 든다: ' + cells);
+});
+
+test('도움말: status는 터미널만, runs는 대화까지 보인다고 적는다', () => {
+  const help = fs.readFileSync(path.join(repo, 'hermit.ps1'), 'utf8');
+  assert.match(help, /#   hermit runs .*터미널·실행 중인 대화·독립 작업/);
+  assert.match(help, /#   hermit status .*터미널의 상태만.*대화는 hermit runs/);
+});

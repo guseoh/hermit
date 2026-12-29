@@ -155,8 +155,8 @@
  * 동기화는 면·글자 토큰만 스킴에서 뽑고 상태색은 건드리지 않아서, 예전처럼 위 블록(:not(sync))에만 두면
  * 기본 설정의 밝게에서 다크 값(#ff99a3·#ffd08a)이 남아 대비가 1.4~2:1까지 떨어졌다(2026-12-20 점검). */
 :root[data-theme=light] {
-  --state-working: #1d6fe2;
-  --state-done: #15803d;
+  --state-working: #1a64cd;
+  --state-done: #147739;
   /* 옅게 물든 면(대기·실패 머리, 기다리는 일) 위에서도 글자 대비 4.5:1을 지킨다(zz-6-looks). */
   --state-waiting: #9f4a07;
   --state-failed: #b91c1c;

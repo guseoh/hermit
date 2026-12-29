@@ -2,7 +2,7 @@
 // 상태와 항목은 terminalItems() 하나에서 읽고, 셈은 core/side-model.mjs가 한다. 여기는 그리기와 누름만 맡는다.
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
-import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
+import { applyOrder, askText, groupByStatus, itemAt, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
 import { attentionLabel, orderNeeds, runNeeds, runSummary, splitLater, stepGlyph } from '../core/run-attention.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler, distinctTitles } from '../core/sidebar-model.mjs';
@@ -430,7 +430,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         !filtering && foldedSections.has('state:' + group.id) ? null : group.items.map(item => row(item, { project: true, dense: group.id === 'idle' }))));
     }
     if (prefs.view === 'recent') {
-      const open = shown.map(item => ({ item, at: Math.max(item.signalAt || 0, item.lastActivityAt || 0, item.since || 0) || now }));
+      const open = shown.map(item => ({ item, at: itemAt(item) || now }));
       const closed = tasks.filter(task => closedTasks.has(task.id) && !openTasks.has(task.id))
         .map(task => ({ task, at: task.closedAt ?? task.activeAt ?? task.createdAt ?? 0, item: { id: 'closed:' + task.id, name: task.name, agent: task.provider, cwd: task.cwd, project: projectNameOf(taskProjectFolder(task)), branch: task.worktree?.branch ?? '' } }))
         .filter(entry => !filtering || matches(entry.item, null, query, label));
@@ -965,5 +965,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitSidePanel = {
     openNeed, showsNeed,
     paneTitle: id => titles.get(id),
-    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, putOff: () => putOff, bringBack: () => { laterMarks.clear(); redrawNeeds(); }, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
+    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, putOff: () => putOff, bringBack: () => { laterMarks.clear(); redrawNeeds(); }, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), projects: items => projectGroups(items, false), itemAt, diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
 }

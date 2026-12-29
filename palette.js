@@ -181,6 +181,34 @@ function paletteCommands() {
   return commands;
 }
 
+// 글자를 치기 전의 갈 곳: 기다리는 일(왼쪽 목록과 같은 순서) → 최근 작업 → 프로젝트. 실행 기록에는 남기지 않는다.
+function paletteJumps() {
+  const side = window.hermitSidePanel;
+  if (!side) return [];
+  const items = terminalItems(), needs = side.needEntries(items);
+  const jump = (group, label, detail, run, item) => ({ group, label, detail, keys: '', words: '', jump: true, previewPane: item?.pane ?? null, run });
+  // 열리지 않은 작업도 이어서 할 수 있으니 함께 견준다.
+  const opened = new Set(items.map(item => item.task?.id).filter(Boolean));
+  const all = [...items.map(item => ({ id: item.id, item, at: side.itemAt(item) || item.task?.activeAt })),
+    ...tasks.filter(task => !closedTasks.has(task.id) && !opened.has(task.id)).map(task => ({ id: task.id, task, at: task.activeAt }))];
+  return [
+    ...needs.map(entry => jump('기다리는 일', entry.item ? side.title(entry.item) : entry.title, [entry.badge, entry.item ? entry.item.project : entry.summary].filter(Boolean).join(' · '), () => side.openNeed(entry), entry.item)),
+    ...window.hermitPaletteGroups.recentJumps(all, needs, viewedItemId()).map(({ item, task }) => (item
+      ? jump('최근 작업', side.title(item), [item.project, item.branch].filter(Boolean).join(' · '), () => goToTerminal(item), item)
+      : jump('최근 작업', task.name, task.cwd, () => chooseTask(task)))),
+    ...paletteProjects('프로젝트').slice(0, 8)
+  ];
+}
+// 프로젝트로 가면 거기서 마지막에 쓰던 것을 연다. 열린 것이 없으면 무엇을 열지 고르는 창만 띄운다.
+function paletteProjects(group) {
+  const side = window.hermitSidePanel;
+  return (side?.projects(terminalItems()) ?? []).filter(project => project.items.length || project.folder).map(project => {
+    const last = [...project.items].sort((a, b) => side.itemAt(b) - side.itemAt(a))[0];
+    return { group, label: project.label, keys: '', jump: true, words: 'project 프로젝트 ' + (project.folder ?? ''), detail: [last ? project.items.length + '개 열림' : '열린 것 없음', project.folder].filter(Boolean).join(' · '),
+      run: () => (last ? goToTerminal(last) : openLaunchDialog(workAreaFor(), project.folder)) };
+  });
+}
+
 let paletteItems = [];
 let paletteIndex = 0;
 let presetPreview = null;
@@ -243,7 +271,7 @@ function commandIdentity(command) {
   return target ? JSON.stringify([id, target]) : id;
 }
 function rememberPaletteCommand(command) {
-  if (command.taskId || !command.label || command.group === '열린 탭') return;
+  if (command.jump || command.taskId || !command.label || command.group === '열린 탭') return;
   const key = commandIdentity(command);
   localStorage.setItem(paletteRecentKey, JSON.stringify([key, ...paletteRecent().filter(item => item !== key)].slice(0, 8)));
 }
@@ -360,7 +388,7 @@ function renderPalette() {
   const terms = paletteInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const source = paletteMode === 'tabs' ? openTabCommands()
     : paletteMode === 'launch' ? launchCommands()
-      : paletteCommands();
+      : [...paletteCommands(), ...(paletteMode === 'all' && terms.length ? paletteProjects('열기') : [])];
   paletteItems = source.filter(command => paletteMode !== 'tasks' || command.group === '작업으로 이동').filter(command => {
     const haystack = (command.group + ' ' + command.label + ' ' + command.words).toLowerCase();
     return terms.every(term => haystack.includes(term));
@@ -375,15 +403,14 @@ function renderPalette() {
     if (previousIndex > 0) paletteItems.unshift(...paletteItems.splice(previousIndex, 1));
   }
   if (paletteMode === 'all' && !terms.length) {
-    // 글자를 치기 전에는 최근 작업 다섯 개만. 나머지는 이름을 치거나 Ctrl+K로 찾는다.
-    const shown = new Set(tasks.filter(task => !closedTasks.has(task.id)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, 5).map(task => task.id));
-    paletteItems = paletteItems.filter(command => !command.taskId || shown.has(command.taskId));
-    const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [commandIdentity(command), command]));
-    const oldKeys = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
+    // 글자를 치기 전에는 갈 곳을 먼저 보인다. 나머지 작업은 이름을 치거나 Ctrl+K로 찾는다.
+    paletteItems = paletteItems.filter(command => !command.taskId);
+    const byKey = new Map(paletteItems.map(command => [commandIdentity(command), command]));
+    const oldKeys = new Map(paletteItems.map(command => [command.group + '\u0000' + command.label, command]));
     const recent = [...new Set(paletteRecent().map(key => byKey.get(key) ?? oldKeys.get(key)).filter(Boolean))]
       .map(command => ({ ...command, group: '최근', recentOf: command }));
     const promoted = new Set(recent.map(command => commandIdentity(command.recentOf)));
-    paletteItems = [...recent, ...paletteItems.filter(command => !promoted.has(commandIdentity(command)))];
+    paletteItems = [...paletteJumps(), ...recent, ...paletteItems.filter(command => !promoted.has(commandIdentity(command)))];
   }
   if (paletteMode === 'all') paletteItems = window.hermitPaletteGroups.groupPalette(paletteItems);
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
@@ -400,7 +427,7 @@ function renderPalette() {
       group = command.group;
       const heading = document.createElement('div');
       heading.className = 'palette-group';
-      heading.textContent = group;
+      heading.textContent = group === '최근' ? '최근 명령' : group;
       paletteList.append(heading);
     }
     const item = document.createElement('div');
