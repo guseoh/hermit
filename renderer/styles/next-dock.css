@@ -146,13 +146,11 @@
 /* 좁은 탭 줄: 여섯 자리의 폭을 같게 두어 탭을 바꿔도 단추가 포인터 밑에서 움직이지 않는다. 고른 탭의 수는 본문 머리에 있다(U12). */
 #results-panel .review-tabs:is([data-label-mode=active], [data-label-mode=icons]) .review-tab-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
 #results-panel .review-tabs[data-label-mode=active] .review-tab-btn[aria-pressed=true] .review-tab-count { display: none; }
-/* 이름이 모두 들어갈 때도 고른 탭만 넓어지지 않게 여백을 같게 둔다. */
-#results-panel .review-tabs[data-label-mode=all] .review-tab-btn { padding-inline: 4px; }
+/* 이름이 모두 들어갈 때도 여섯 자리의 폭이 같다. 55px은 이름 옆에 두 자리 숫자가 와도 옆 탭을 밀지 않는 폭이다. 모자라면 고른 탭만 이름을 보인다(dock-rail.mjs). */
+#results-panel .review-tabs[data-label-mode=all] .review-tab-btn { flex: 1 1 0; min-width: 55px; padding-inline: 4px; }
 @container (max-width: 390px) {
-  #results-panel .review-tabs[data-label-mode=all] .review-tab-btn { gap: 2px; padding-inline: 2px; }
+  #results-panel .review-tabs[data-label-mode=all] .review-tab-btn { gap: 1px; padding-inline: 0; }
 }
-/* 숫자가 자주 붙는 두 탭은 자리를 미리 잡는다. 늦게 온 숫자가 옆 탭을 밀지 않는다. */
-#results-panel .review-tabs[data-label-mode=all] :is(#review-results, #review-changes) { flex: 1 0 72px; min-width: auto; }
 /* 320px 변경 줄: 비교 대상·파일 수·조작이 한 줄에 온전히 남게 검토 수를 뺀다(S8). 검토 표시는 파일 줄에 있다. */
 @container (max-width: 359px) { #changes-view .changes-toolbar > #review-progress { display: none; } }
 

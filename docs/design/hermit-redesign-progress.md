@@ -529,3 +529,11 @@ S1 S2 S8: ff2215b, 5e56a68(zz-2-frame, zz-2-details). S3~S7 S9~S11 S15~S17: 5953
 - hermit 명령: 받지 않는 옵션은 사용 오류(2)로 멈춘다. `run input`의 글은 base64로 넘겨 따옴표와 `--json` 같은 말이 바뀌지 않는다. PowerShell이 지우는 `--`는 보내지 않고 알린다.
 - 하지 않은 것: `hermit run start`에 모델을 넘기는 옵션(지금은 오류로 알린다). 실제 유료 요청.
 - 시험: 단위(새 `model-id`, `hermit-cli` 보강), 린트·타입, 화면 `t10`·`t15`·`t17`(새로 만듦)·`zz-2-start`·`9f-talk-agy`·`9f-chat-permission`·`9f-handoff-target`·`9n`·`zz-model-note`·`zz-deep-charcoal`·`60` 통과.
+
+### 3단계 · 기본 크기의 깨짐
+
+- next-side.css: 왼쪽 아래 '설정'의 26px 고정 폭을 뺐다(글자 폭 37px).
+- diff-tabs.mjs·styles.css: 칸이 680px보다 좁으면 보기 방식·공백 무시·편집기를 `⋯`로 옮긴다. 변경 위치는 열자마자 `1 / 3`으로 보인다.
+- next-pane.css: 현재 탭 이름이 사라지던 원인은 좁은 줄에서 프로젝트 표시를 숨기는 규칙이 없는 클래스(`.agent-tile[data-project]`)를 가리킨 것이다. `.nx-tile`로 고치고, 고른 탭은 이름을 끝까지 남긴다.
+- next-dock.css: 오른쪽 탭 여섯 자리의 폭을 같게 했다. 두 자리 숫자가 늦게 와도 옆 탭이 움직이지 않는다.
+- 시험: 화면 `t18-default-size`(새로 만듦: 1320·1600px, 밀도 셋, 글자 폭까지)·`zz-2-details`·`fe-g4a`·`9z1-u4`, 단위 전체, 린트·타입 통과.

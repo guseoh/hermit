@@ -29,10 +29,12 @@
 .pane-tabs:has(.work-tab:nth-child(2)) { min-width: min(55%, 280px); }
 .pane-tabbar[data-tight=true] .pane-tabs { flex: 0 1 auto; min-width: 0; }
 .workspace-panel .pane-tabbar[data-tight=true] .pane-tabs .work-tab { min-width: 64px; }
-.workspace-panel .pane-tabbar[data-tight=true] .pane-tabs .work-tab[data-active=true] { flex-shrink: 1; min-width: 80px; }
+.workspace-panel .pane-tabbar[data-tight=true] .pane-tabs .work-tab[data-active=true] { flex-shrink: 0; min-width: min(104px, 100%); }
 .pane-tabbar[data-tight=true] .pane-add-more { display: none; }
 /* 좁은 줄에서는 프로젝트 표시와 보조 글을 빼고 이름을 남긴다. 프로젝트는 왼쪽 목록과 말풍선에 있다. */
-.pane-tabbar[data-tight=true] .work-tab :is(.agent-tile[data-project], .work-tab-hint) { display: none; }
+.pane-tabbar[data-tight=true] .work-tab :is(.nx-tile, .work-tab-hint) { display: none; }
+/* 고른 탭의 이름은 마지막까지 남긴다. 상태는 바로 아래 패널 머리에 있다. */
+.pane-tabbar[data-tight=true] .work-tab[data-active=true] .work-tab-select > .work-tab-label ~ * { display: none; }
 .work-tab .work-tab-select { gap: 6px; padding: 0 4px 0 8px; }
 .work-tab .work-tab-label { min-width: 0; font-size: var(--text-xs); }
 .work-tab .work-tab-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
