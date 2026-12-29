@@ -25,6 +25,7 @@ const nonNeg = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 function emptyAccumulator() {
   return {
     model: null,
+    modelAt: null, // 그 모델이 적힌 응답의 시각. 파일이 바뀐 시각(updatedAt)은 새 응답의 증거가 아니다
     effort: null,
     contextTokens: null,
     contextWindow: null,
@@ -73,8 +74,8 @@ function applyClaudeLine(acc, text) {
     if (typeof content === 'string') {
       const m = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i.exec(content);
       if (m) {
-        const setModel = /Set model to\s+([^\r\n]+)/i.exec(m[1]);
-        if (setModel) pushModelSwitch(acc, acc.model, setModel[1].trim(), Date.parse(rec.timestamp) || Date.now());
+        const setModel = parseSetModel(m[1]);
+        if (setModel) pushModelSwitch(acc, acc.model, setModel, Date.parse(rec.timestamp) || Date.now());
         return;
       }
       if (!rec.isMeta && content.trim()) acc.turns++;
@@ -90,11 +91,13 @@ function applyClaudeLine(acc, text) {
   }
 
   if (rec.type === 'assistant' && rec.message) {
-    if (typeof rec.message.model === 'string' && rec.message.model) {
+    // CLI가 만든 안내('<synthetic>')와 하위 에이전트의 모델은 이 대화의 모델이 아니다.
+    if (typeof rec.message.model === 'string' && rec.message.model && rec.message.model !== '<synthetic>' && !rec.isSidechain) {
       if (acc.model && acc.model !== rec.message.model) {
         pushModelSwitch(acc, acc.model, rec.message.model, Date.parse(rec.timestamp) || Date.now(), { updateLast: false });
       }
       acc.model = rec.message.model;
+      acc.modelAt = Date.parse(rec.timestamp) || null;
     }
     const usage = rec.message.usage;
     if (!usage) return;
@@ -136,6 +139,7 @@ function applyCodexLine(acc, text) {
         pushModelSwitch(acc, acc.model, payload.model, Date.parse(rec.timestamp ?? payload.timestamp) || Date.now());
       }
       acc.model = payload.model;
+      acc.modelAt = Date.parse(rec.timestamp ?? payload.timestamp) || null;
     }
     if (typeof payload.effort === 'string' && payload.effort) acc.effort = payload.effort;
     const tid = payload.turn_id;
@@ -248,6 +252,7 @@ function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined,
       sessionGuess,
       file,
       model: acc.model,
+      modelAt: acc.modelAt ?? null,
       effort: acc.effort,
       contextTokens: acc.contextTokens,
       contextWindow: contextWindow ?? null,

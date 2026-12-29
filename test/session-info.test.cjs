@@ -201,3 +201,19 @@ test('B4: 세션 ID 없이 찾은 Codex 기록도 rollout 파일 이름 끝에�
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Claude 기록: 전환 문구에서 이름만 읽고, 모델을 본 응답의 시각을 남긴다', () => {
+  const { applyClaudeLine } = require('../main/session-info.cjs');
+  const acc = { model: null, modelAt: null, modelSwitches: [], seenIds: new Set(), turns: 0 };
+  const answer = (model, at, extra = {}) => applyClaudeLine(acc, JSON.stringify({ type: 'assistant', timestamp: at, message: { model }, ...extra }));
+  answer('claude-opus-5-5', '2026-12-07T01:00:00Z');
+  applyClaudeLine(acc, JSON.stringify({ type: 'user', timestamp: '2026-12-07T01:01:00Z',
+    message: { content: '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>' } }));
+  assert.equal(acc.lastModelSwitch.model, 'Sonnet 5.5');
+  assert.equal(acc.modelAt, Date.parse('2026-12-07T01:00:00Z'), '전환 문구는 응답이 아니다');
+  answer('<synthetic>', '2026-12-07T01:02:00Z');
+  answer('claude-haiku-4-5', '2026-12-07T01:02:30Z', { isSidechain: true });
+  assert.equal(acc.model, 'claude-opus-5-5', 'CLI가 만든 안내와 하위 에이전트의 모델은 이 대화의 모델이 아니다');
+  answer('claude-sonnet-5-5', '2026-12-07T01:03:00Z');
+  assert.deepEqual([acc.model, acc.modelAt], ['claude-sonnet-5-5', Date.parse('2026-12-07T01:03:00Z')]);
+});

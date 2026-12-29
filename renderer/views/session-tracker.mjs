@@ -25,7 +25,9 @@ export function computeQuotaDelta(quotaAtStart, quotaNow, { concurrent = false }
   };
 }
 
-export function normalizeAliasCache(raw) {
+// familyOf: 모델 이름의 계열(agents.js inferAliasFromModel). 계열이 별칭과 다른 값은 잘못 배운 것이라 버린다.
+export function normalizeAliasCache(raw, familyOf = null) {
+  const fits = (provider, alias, modelId) => !familyOf || familyOf(provider, modelId) === alias;
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const out = {};
   for (const [provider, entry] of Object.entries(src)) {
@@ -35,7 +37,7 @@ export function normalizeAliasCache(raw) {
       const alias = entry.alias.trim().toLowerCase();
       const modelId = entry.modelId.trim();
       const at = Number(entry.at);
-      if (alias && modelId) out[provider] = { [alias]: { modelId, at: Number.isFinite(at) ? at : 0 } };
+      if (alias && modelId && fits(provider, alias, modelId)) out[provider] = { [alias]: { modelId, at: Number.isFinite(at) ? at : 0 } };
       continue;
     }
     const perAlias = {};
@@ -44,7 +46,7 @@ export function normalizeAliasCache(raw) {
       const alias = String(k).trim().toLowerCase();
       const modelId = String(v.modelId ?? '').trim();
       const at = Number(v.at);
-      if (alias && modelId) perAlias[alias] = { modelId, at: Number.isFinite(at) ? at : 0 };
+      if (alias && modelId && fits(provider, alias, modelId)) perAlias[alias] = { modelId, at: Number.isFinite(at) ? at : 0 };
     }
     if (Object.keys(perAlias).length) out[provider] = perAlias;
   }
@@ -58,7 +60,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const watchedKeys = new Set();
   const listeners = new Set();
   let aliasCache = {};
-  try { aliasCache = normalizeAliasCache(JSON.parse(localStorage.getItem(ALIAS_CACHE_KEY) ?? '{}')); } catch {}
+  try { aliasCache = normalizeAliasCache(JSON.parse(localStorage.getItem(ALIAS_CACHE_KEY) ?? '{}'), window.hermitAgents?.inferAliasFromModel); } catch {}
 
   function ensureQuotaBaseline(key, provider, startedAt = Date.now()) {
     if (!key || !provider) return null;
@@ -104,7 +106,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const a = String(alias ?? '').trim().toLowerCase();
     const m = String(modelId ?? '').trim();
     if (!p || !a || !m) return;
-    if (window.hermitAgents?.isModelAlias?.(p, m)) return;
+    // 별칭과 계열이 같은 이름만 배운다. 다른 모델로 바꾼 출력이 'opus'의 뜻으로 남으면 다른 대화까지 틀린 이름을 보인다.
+    if (window.hermitAgents?.inferAliasFromModel?.(p, m) !== a) return;
     if (!aliasCache[p] || typeof aliasCache[p] !== 'object') aliasCache[p] = {};
     aliasCache[p][a] = { modelId: m, at: Date.now() };
     saveAliasCache();
@@ -163,16 +166,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     emit(k, next);
   }
 
-  function recordLiveModel(key, provider, modelId, requestedAlias = null) {
+  // 터미널에 찍힌 전환 문구. CLI가 받았다는 뜻이고 응답에서 본 모델(modelAt)은 아니다.
+  function recordLiveModel(key, provider, modelId) {
     const k = String(key ?? '').trim();
     const m = String(modelId ?? '').trim();
     if (!k || !m) return;
     const existing = sessions.get(k) ?? { provider };
-    const next = { ...existing, provider: existing.provider || provider, model: m, updatedAt: Date.now() };
+    const next = { ...existing, provider: existing.provider || provider, model: m, lastModelSwitch: { model: m, at: Date.now() }, updatedAt: Date.now() };
     sessions.set(k, next);
-    const alias = (requestedAlias && window.hermitAgents?.isModelAlias?.(provider, requestedAlias) ? requestedAlias : null)
-      ?? window.hermitAgents?.inferAliasFromModel?.(provider, m);
-    if (alias) rememberAlias(provider, alias, m);
     emit(k, next);
   }
 

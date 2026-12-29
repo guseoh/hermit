@@ -1,7 +1,7 @@
 // U4-B·E3: 터미널 모델·추론·권한 전환 및 재개 재시작 컨트롤러(window.hermitModelSwitch).
-// Claude 모델은 가드 통과 시 /model 전송 + 10초 확인, Codex 모델·추론·권한 및 Claude 추론·권한은
+// Claude 모델은 가드 통과 시 /model 전송 + 기록에서 확인, Codex 모델·추론·권한 및 Claude 추론·권한은
 // 동작 표(E2)와 사전 조건(UUID 세션·기록·유휴·도구 미실행)이 맞을 때 확인 대화상자(T-D11) 후 재개 재시작(E3)을 수행한다.
-import { canSendModelSwitch, nextInputDirty, didModelSwitchConfirm, didConfigSwitchConfirm, VALID_MODEL_RE } from '../core/model-switch.mjs';
+import { canSendModelSwitch, nextInputDirty, switchEvidence, switchStatusText, VALID_MODEL_RE } from '../core/model-switch.mjs';
 import { initialPromptBlock } from '../agents/initial-prompt.mjs';
 import { queueOwnerForPane } from '../core/composer-queue.mjs';
 import { resolveAgentAction, formatRestartConfirm } from '../core/agent-actions.mjs';
@@ -64,12 +64,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       executionId:pane.runId, provider, sessionId:pane.session?.id ?? curSession?.sessionId,
       targetModel: targetModel || null,
       targetEffort: targetEffort || null,
-      baselineModel: curSession?.model ?? null,
-      baselineSwitchAt: curSession?.lastModelSwitch?.at ?? Date.now(),
       sentAt: Date.now(),
       isRestart
     };
-    setStatus(paneId, { text: '적용 중…', kind: 'pending' });
+    // 재시작은 새 설정을 인수로 넘겨 이미 떴다. 모델은 다음 응답에 적히므로 그때 확인한다.
+    if (isRestart) setStatus(paneId, { text: '새 설정으로 시작함 · 응답 오면 확인', kind: 'info', openSession: true }, 8000);
+    else setStatus(paneId, { text: '적용 중…', kind: 'pending' });
     if (pane.session?.id || pane.cwd) {
       window.hermitSessions?.watch?.({
         paneId,
@@ -80,13 +80,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         active: true
       });
     }
+    if (isRestart) return;
     entry.timer = setTimeout(() => {
       entry.timer = null;
-      if (entry.pending) {
-        const wasRestart = entry.pending.isRestart;
-        entry.pending = null;
-        setStatus(paneId, { text: wasRestart ? '확인 대기 · 세션 기록 열기' : '확인 대기', kind: 'warn', openSession: wasRestart }, 8000);
-      }
+      if (entry.pending) setStatus(paneId, { text: '확인 대기', kind: 'warn' }, 8000);
     }, 10000);
   }
 
@@ -95,26 +92,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!entry?.pending || (entry.pending.executionId && panes.get(paneId)?.runId !== entry.pending.executionId)) return;
     if ((session.provider && session.provider!==entry.pending.provider) ||
         (entry.pending.sessionId && session.sessionId && session.sessionId!==entry.pending.sessionId)) return;
-    const ok = entry.pending.isRestart
-      ? didConfigSwitchConfirm({
-        targetModel: entry.pending.targetModel,
-        targetEffort: entry.pending.targetEffort,
-        baselineModel: entry.pending.baselineModel,
-        baselineSwitchAt: entry.pending.baselineSwitchAt,
-        session
-      })
-      : didModelSwitchConfirm({
-        targetModel: entry.pending.targetModel,
-        baselineModel: entry.pending.baselineModel,
-        baselineSwitchAt: entry.pending.baselineSwitchAt,
-        session
-      });
-    if (ok) {
-      const label = entry.pending.isRestart ? '적용됨' : '✓ 적용 확인됨';
-      clearTimers(entry);
-      entry.pending = null;
-      setStatus(paneId, { text: label, kind: 'ok' }, 3000);
-    }
+    const { pending } = entry;
+    const seen = switchEvidence({ ...pending, session }, (a, b) => window.hermitAgents.sameModel(pending.provider, a, b));
+    if (!seen || (seen.stage === 'accepted' && pending.accepted)) return;
+    clearTimers(entry);
+    // CLI가 받았다는 말 뒤에도 응답을 기다린다. 응답을 보면 끝난다.
+    if (seen.stage === 'accepted') pending.accepted = true; else entry.pending = null;
+    const status = switchStatusText(seen, pending, model => window.hermitAgents.displayModel(pending.provider, model));
+    setStatus(paneId, status, status.kind === 'ok' ? 3000 : status.kind === 'warn' ? 15000 : 8000);
   }
 
   function paneRunGuardInfo(pane) {
@@ -207,7 +192,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       for (const entry of migratedQueue) queue.enqueue(newPane.id, entry);
     }
 
-    // 4) 10초 세션 기록 확인 감시 시작(자동 재시도 없음)
+    // 4) 다음 응답에서 모델을 확인한다(자동 재시도 없음)
     startConfirmationWatch(newPane, model, { provider, targetEffort: effort, isRestart: true });
     sync?.();
     return { ok: true, pane: newPane };
