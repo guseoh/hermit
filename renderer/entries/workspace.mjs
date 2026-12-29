@@ -18,6 +18,7 @@ import '../agents/session-sleep.mjs';
 import '../agents/orchestrator.mjs';
 import '../agents/dag-runner.mjs';
 import '../views/run-card.mjs';
+import '../views/run-graph.mjs';
 import '../views/dag-view.mjs';
 import '../views/pane-head.mjs';
 import '../views/pane-ended.mjs';

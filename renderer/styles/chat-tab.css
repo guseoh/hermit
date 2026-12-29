@@ -104,6 +104,8 @@
 }
 .chat-scroll-jump:hover { background: var(--accent); }
 .chat-scroll-jump[hidden] { display: none; }
+/* 떠난 사이 온 첫 글 위의 선(views/chat-reading.mjs) */
+[data-new-from]::before { content: '여기부터 새 내용'; display: block; margin: 0 0 8px; padding-top: 6px; border-top: 1px solid var(--border-strong); color: var(--muted-foreground); font-size: var(--text-2xs); }
 .chat-empty {
   margin: auto;
   max-width: 660px;

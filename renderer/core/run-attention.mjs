@@ -84,10 +84,10 @@ export function runNeeds(runs) {
   return out;
 }
 
-/** 답할 것의 순서(왼쪽 '기다리는 일'과 관제가 같다): 오래 기다린 것부터, 기다린 때를 모르는 것은 그 뒤에, 실패는 맨 뒤에 최근 것부터. */
+/** 답할 것의 순서(왼쪽 '기다리는 일'과 관제가 같다): 오래 기다린 것부터, 기다린 때를 모르는 것은 그 뒤에, 실패는 그 뒤에 최근 것부터, 검사에 실패한 PR은 맨 뒤에. */
 export function orderNeeds(entries) {
   const failed = entry => entry.kind === 'failed';
-  return [...entries].sort((a, b) => Number(failed(a)) - Number(failed(b)) || (failed(a) ? (b.at || 0) - (a.at || 0) : (a.at || Infinity) - (b.at || Infinity) || 0));
+  return [...entries].sort((a, b) => Number(failed(a)) - Number(failed(b)) || Number(Boolean(a.pull)) - Number(Boolean(b.pull)) || (failed(a) ? (b.at || 0) - (a.at || 0) : (a.at || Infinity) - (b.at || Infinity) || 0));
 }
 
 /** '다음 요청'이 도는 순서: 목록에 보이는 것(needs, 이미 orderNeeds 순서) 뒤에 확인하지 않은 완료. 미룬 것(skip)은 넣지 않는다. */

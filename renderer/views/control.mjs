@@ -118,7 +118,7 @@ function needCard(need) {
   const text = [command || need.summary, need.badge === '승인' ? '' : need.next].filter(line => line && line !== state).join('\n');
   const time = need.at > 0 ? spanText(Date.now() - need.at, { ago: failed }) : '';
   return el('article', { class: 'ct-need', role: 'listitem', data: { key, kind: failed ? 'failed' : 'waiting' } },
-    el('header', { class: 'ct-need-head' }, item ? side().mark(item.agent, { chat: Boolean(item.isChat) }) : icon('workflow'), el('strong', {}, item ? side().title(item) : need.title),
+    el('header', { class: 'ct-need-head' }, item ? side().mark(item.agent, { chat: Boolean(item.isChat) }) : icon(need.pull ? 'pull-request' : 'workflow'), el('strong', {}, item ? side().title(item) : need.title),
       el('span', { class: 'ct-need-state' }, state), el('small', {}, [item?.project, time].filter(Boolean).join(' · '))),
     text ? el(code ? 'code' : 'p', { class: code ? 'ct-cmd' : 'ct-ask', title: text }, text) : null,
     why ? el('p', { class: 'ct-why' }, why) : null,

@@ -2,6 +2,8 @@
 // 턴을 보내고 받는 일은 chat-tab-link.mjs, 입력칸과 대기열은 chat-tab-input.mjs가 맡는다. 둘은 이 파일보다 나중에 만들어지므로 부를 때 chat에서 찾는다.
 import { distinctTitles } from '../core/sidebar-model.mjs';
 import { isNearBottom } from '../core/chat-markdown.mjs';
+import { toolText } from '../core/side-model.mjs';
+import { createReading } from './chat-reading.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { chatBlock, copyQuestion, moveWay } from '../core/move-rules.mjs';
@@ -325,13 +327,13 @@ export function createChatView(chat) {
   jumpBtn.className = 'chat-scroll-jump';
   jumpBtn.textContent = '아래로 ↓ 새 내용';
   jumpBtn.hidden = true;
-  jumpBtn.onclick = () => {
-    timeline.scrollTop = timeline.scrollHeight;
-    jumpBtn.hidden = true;
-  };
-  timeline.addEventListener('scroll', () => {
-    if (isNearBottom(timeline, 40)) jumpBtn.hidden = true;
-  }, { passive: true });
+  // 읽던 자리, 새 내용 선, 단추의 글(chat-reading.mjs)
+  let lastNews = 0;
+  const reading = createReading({ timeline, jumpBtn, id: chatId, nearEnd: () => isNearBottom(timeline, 40), facts: () => {
+    const last = turns.findLast(turn => turn.role !== 'system'), tool = chat.streaming ? chat.link?.doing() : null;
+    return { asking: Boolean(chat.link?.openAsk()), busy: Boolean(chat.streaming), doing: tool ? toolText(tool) : '', startedAt: last?.startedAt ?? 0, lastAt: lastNews,
+      end: last && last.status !== 'streaming' ? { status: last.status, ms: last.durationMs ?? 0 } : null };
+  } });
   timelineWrap.append(timeline, jumpBtn);
 
   // 계획 진행 한 줄. 입력칸 위에 놓인다(chat-tab-input.mjs).
@@ -412,6 +414,7 @@ export function createChatView(chat) {
   const pendingRenderTurns = new Set();
 
   function scheduleTurnRender(turn) {
+    lastNews = Date.now();
     pendingRenderTurns.add(turn);
     if (renderRafId !== null) return;
     renderRafId = requestAnimationFrame(() => {
@@ -423,6 +426,7 @@ export function createChatView(chat) {
   }
 
   function flushTurnRender(turn, opts = {}) {
+    lastNews = Date.now();
     if (renderRafId !== null) {
       cancelAnimationFrame(renderRafId);
       renderRafId = null;
@@ -461,7 +465,7 @@ export function createChatView(chat) {
 
   // 대화 연결로 도는 채팅의 그리기(talk-view.mjs). 쓰는 탭에서만 만든다.
   let talk = null;
-  function openTalk() { talk ??= createTalkView({ chat, timeline, jumpBtn, nearEnd: () => isNearBottom(timeline, 40) }); }
+  function openTalk() { talk ??= createTalkView({ chat, timeline, reading, nearEnd: reading.following }); }
 
   // 턴 하나의 그리기는 chat-turn-view.mjs. 리드 상태는 도중에 바뀌므로 부를 때 읽는다.
   const turnView = {
@@ -469,7 +473,7 @@ export function createChatView(chat) {
     get leadState() { return chat.leadState; },
     get tail() { return talk?.tail ?? null; },
     drawTalk: turn => talk.draw(turn),
-    syncPlanCard, turns, restoreTurnCheckpoint, handoffBtn, jumpBtn
+    syncPlanCard, turns, restoreTurnCheckpoint, handoffBtn, reading
   };
   const renderAll = (list, options) => renderTurns(turnView, list, options);
   function renderTurnDom(turn, options) { renderAll([turn], options); }
@@ -616,6 +620,7 @@ export function createChatView(chat) {
   }
 
   function close() {
+    reading.close();
     placeVersion++;
     if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
     pendingRenderTurns.clear();
@@ -630,7 +635,7 @@ export function createChatView(chat) {
     get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,
     renderTurnDom, renderAll, scheduleTurnRender, flushTurnRender,
-    addApproval, expireApproval, waitingApproval, focusApproval, scrollToEnd,
+    addApproval, expireApproval, waitingApproval, focusApproval, scrollToEnd, reading,
     planContext, refreshPlanCards, close
   };
 }

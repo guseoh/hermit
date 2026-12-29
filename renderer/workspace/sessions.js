@@ -567,7 +567,7 @@ document.addEventListener('workbench-terminal-input', event => {
 // 메인 프로세스가 창이 포커스되지 않았을 때만 띄운다.
 const notifiedEvents = new Set();
 // task: 실제 작업이거나 { name, paneId }(작업 없는 셸 터미널). failure: 실패면 그 종류(launch·process·turn) — 복구 동작을 고른다.
-async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null, group} = {}) {
+async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null, group, listed = false} = {}) {
   if (!label || notifiedEvents.has(eventKey)) return;
   notifiedEvents.add(eventKey);
   if (notifiedEvents.size>500) notifiedEvents.delete(notifiedEvents.values().next().value);
@@ -579,7 +579,7 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
   if (kind !== 'info') await new Promise(resolve => setTimeout(resolve)); // 상태가 목록에 들어간 뒤에 본다
   await notifyEvent({
-    listed: kind !== 'info' && Boolean(targetPane && window.hermitSidePanel?.showsNeed(targetPane.id)),
+    listed: listed || kind !== 'info' && Boolean(targetPane && window.hermitSidePanel?.showsNeed(targetPane.id)),
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
     // 보이는 패널마다 머리에 상태가 있다. 화면에 있는 세션의 일은 토스트를 띄우지 않는다.
     looking: !!targetPane && (paneInView(targetPane) || Boolean(!document.hidden && document.hasFocus() && targetPane.host?.getClientRects?.().length)),
@@ -636,9 +636,11 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   state.prFeedback = { feedback, items: prFeedback.mergeItems(pending, items) };
   updateTaskStatus(task);
   if (quiet) return;
-  notifyTask(task, 'PR #' + feedback.number + ' 피드백', prFeedback.summary(items));
+  notifyTask(task, 'PR #' + feedback.number + ' 피드백', prFeedback.summary(items), undefined, { listed: true }); // 앱 안에서는 단추가 있는 아래 알림 하나만 띄운다
+  const onlyChecks = prFeedback.count(items) === items.failedChecks?.length;
   toast(task.name + ' · PR #' + feedback.number + ' · ' + prFeedback.summary(items), {
     kind: items.failedChecks?.length ? 'warn' : 'info',
+    historyOnly: onlyChecks && !document.hidden && Boolean(window.hermitSidePanel?.showsNeed(window.hermitPullModel.failedPullKey(state.pullRequest))), // 왼쪽에 이미 보인다
     action: { label: '터미널에 붙여넣기', run: () => sendPullRequestFeedback(task) }
   });
 }
@@ -719,6 +721,7 @@ async function watchPullRequests({ force = false } = {}) {
         state.pullRequest = null;
         state.prSig = '';
         updateTaskStatus(task);
+        window.scheduleTerminalList?.();
       }
     }
   } finally { prWatchRunning = false; }

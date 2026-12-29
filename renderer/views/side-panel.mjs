@@ -475,8 +475,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const provider = item.agent !== 'shell' ? item.agent : item.pane.launcher;
     return window.hermitRestartResumePane?.(item.pane, { provider, sessionId: item.session?.sessionId ?? item.pane.session?.id ?? null });
   }
+  // 열린 작업의 PR. 이미 읽어 둔 상태만 쓴다. 여기서 새로 묻지 않는다.
+  const openPulls = () => tasks.filter(task => openTasks.has(task.id) && runtime(task).pullRequest).map(task => {
+    const pr = runtime(task).pullRequest;
+    return { pr, task, hidden: task.prHidden, sent: (task.feedbackHistory ?? []).some(entry => entry.number === pr.number && entry.repository === pr.repository && entry.head === pr.head) };
+  });
   function needEntries(all) {
-    const found = window.hermitSidebarModel.collectNeedsYouItems(all, window.hermitDag?.runs?.() ?? window.hermitDag?.getRuns?.() ?? []).items;
+    const found = window.hermitSidebarModel.collectNeedsYouItems(all, window.hermitDag?.runs?.() ?? window.hermitDag?.getRuns?.() ?? [], openPulls()).items;
     const runs = [...(window.hermitOrchestrator?.getRuns?.() ?? []), ...(window.hermitDag?.getRuns?.() ?? [])];
     // 실행 단위로 기다리는 일: 승인·고르기·끊김·합친 결과. DAG의 막힌 단계는 found에 단계마다 있다.
     const flows = runNeeds(runs).map(entry => (entry.dag ? { ...entry, dagRun: entry.run } : { ...entry, flow: entry.run }));
@@ -509,6 +514,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (entry.flow) {
       use(window.hermitOrchestrator.runActions(entry.flow.id).filter(node => node.tagName === 'BUTTON').slice(0, 3));
       live = key;
+    } else if (entry.pull) {
+      actions.push(el('button', { class: 'nx-btn', data: { act: 'need-fix' } }, entry.pull.step.label));
     } else if (entry.dagNode?.status === 'blocked' && entry.dagNode.blockedReason === 'gate') {
       actions.push(el('button', { class: 'nx-btn primary', data: { act: 'need-approve' } }, '시작 승인'));
     } else if (item && entry.kind === 'waiting') {
@@ -521,7 +528,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       actions.push(...(window.hermitHandoff?.actions(item.task) ?? []).slice(0, 2).map(([label, run]) => el('button', { class: 'nx-btn', onclick: run }, label)));
       live = key + ':handoff';
     } else if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
-    actions.push(el('button', { class: actions.length ? 'nx-btn quiet' : 'nx-btn', data: { act: 'need-go' } }, entry.kind === 'failed' && item ? '출력 보기' : item?.ask?.kind === 'question' ? '답하기' : item?.pane && entry.kind === 'waiting' && !actions.length ? '터미널에서 답하기' : entry.kind === 'waiting' ? '요청 보기' : '이동'));
+    actions.push(el('button', { class: actions.length ? 'nx-btn quiet' : 'nx-btn', data: { act: 'need-go' } }, entry.pull ? '실패 보기' : entry.kind === 'failed' && item ? '출력 보기' : item?.ask?.kind === 'question' ? '답하기' : item?.pane && entry.kind === 'waiting' && !actions.length ? '터미널에서 답하기' : entry.kind === 'waiting' ? '요청 보기' : '이동'));
     if (entry.dismiss) actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-dismiss' }, title: '여기서 내립니다. 기록에는 그대로 남습니다' }, '닫기'));
     const command = item && entry.kind === 'waiting' ? askText(item, runOf(item)) : '';
     const why = item?.pane && entry.kind === 'waiting' && !live ? item.hookTrouble?.text ?? window.hermitApprovals?.blockReason?.(item) ?? '' : '';
@@ -529,9 +536,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
   const needActs = {
     'need-later': entry => putOffNeed(entry),
-    'need-go': entry => { if (entry.item) { go(entry.item); return entry.item.ask && window.hermitAgentChat?.activeChats.get(entry.item.id.slice(5))?.answer(entry.item.ask.id); } if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
+    'need-fix': ({ pull }, button) => { button.disabled = true; return fixPullRequest(pull.task).finally(() => { button.disabled = false; redrawNeeds(); }); },
+    'need-go': entry => { if (entry.pull) return window.hermitReviewHeader.goPullRequest(entry.pull.task); if (entry.item) { go(entry.item); return entry.item.ask && window.hermitAgentChat?.activeChats.get(entry.item.id.slice(5))?.answer(entry.item.ask.id); } if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
     'need-approve': ({ dagRun, dagNode }, button) => { button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
-    'need-dismiss': ({ run, dag }) => { (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
+    'need-dismiss': ({ run, dag, pull, key }) => { if (pull) { pull.task.prHidden = key; persist(); return redrawNeeds(); } (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
     'need-restart': (entry, button) => { button.disabled = true; return restart(entry.item); }
   };
   /** '다음 요청'으로 간 것도 목록에서 누른 것과 같다. 확인하지 않은 완료는 그 화면만 연다. */
@@ -543,8 +551,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (item && command) shownRequests.set(item.id, command);
     const right = entry.kind === 'failed' ? entry.summary : Number.isFinite(entry.at) && entry.at > 0 ? spanText(Date.now() - entry.at) : '';
     return el('div', { class: 'sn-need-row', data: { key, kind: entry.kind } },
-      el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon('workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
-      command ? el(code ? 'code' : 'p', { class: code ? 'sn-cmd' : 'sn-ask', title: command }, command) : !item && entry.kind !== 'failed' ? el('p', { class: 'sn-ask', title: [entry.summary, entry.next].filter(Boolean).join('\n') }, entry.summary, entry.next && entry.badge !== '승인' ? el('small', {}, entry.next) : null) : null,
+      el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon(entry.pull ? 'pull-request' : 'workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
+      command ? el(code ? 'code' : 'p', { class: code ? 'sn-cmd' : 'sn-ask', title: command }, command) : entry.pull ? el('p', { class: 'sn-ask', title: entry.next }, entry.next) : !item && entry.kind !== 'failed' ? el('p', { class: 'sn-ask', title: [entry.summary, entry.next].filter(Boolean).join('\n') }, entry.summary, entry.next && entry.badge !== '승인' ? el('small', {}, entry.next) : null) : null,
       why ? el('p', { class: 'sn-why', title: [why, item.hookTrouble?.why].filter(Boolean).join('\n') }, why) : null,
       el('div', { class: 'sn-need-actions', data: { live } }, actions));
   }
@@ -564,8 +572,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   /** 이 작업의 까닭과 단추가 왼쪽 '기다리는 일'이나 관제에 지금 보이는가. 접힌 레일의 숫자는 보인 것이 아니다. */
   function showsNeed(id) {
     const entries = needEntries(terminalItems());
-    if (window.hermitControl?.isOpen()) return entries.some(entry => entry.item?.id === id);
-    return list.checkVisibility() && shownNeeds(entries).some(entry => entry.item?.id === id);
+    if (window.hermitControl?.isOpen()) return entries.some(entry => entry.key === id || entry.item?.id === id);
+    return list.checkVisibility() && shownNeeds(entries).some(entry => entry.key === id || entry.item?.id === id);
   }
   function renderNeed(all) {
     needRows = new Map();

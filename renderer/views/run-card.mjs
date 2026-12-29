@@ -301,7 +301,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // options: { primary: { label, run, action } | null, menu: [[label, fn, disabled?] | null], extra: Node[], className }
-  function renderRunCard(model, { primary = null, menu = [], extra = [], className = '' } = {}) {
+  // graph: 갈라지는 실행의 흐름 그래프(run-graph.mjs). 있으면 단계 칩 줄을 대신한다.
+  function renderRunCard(model, { primary = null, menu = [], extra = [], className = '', graph = null } = {}) {
     const card = el('article', ['orch-run', 'run-card', className].filter(Boolean).join(' '));
     card.dataset.runId = model.id;
     card.dataset.status = model.status;
@@ -349,7 +350,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       steps.append(group);
     });
 
-    const parts = [head, steps];
+    const parts = [head, graph ?? steps];
     if (model.reason) {
       const reason = el('p', 'run-card-reason');
       reason.dataset.tone = model.reason.tone;
@@ -388,6 +389,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   window.hermitRunCard = {
     renderRunCard,
+    chipNode,
     stateIcon,
     cardAriaLabel,
     pipelineCardModel,

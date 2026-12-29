@@ -1,6 +1,6 @@
 // 채팅 턴 하나를 그린다: 내 요청, 도구 작업 묶음, 답(Markdown), 아래 동작 단추. chat-tab.mjs의 openAgentChatTab에서 떼어 냈다.
 // view: 탭의 상태를 읽는 창구. 값이 도중에 바뀌므로(예: 리드 상태) 복사하지 않고 부를 때마다 읽는다.
-import { answerFileTarget, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
+import { answerFileTarget, computeBlockPatch } from '../core/chat-markdown.mjs';
 import { blockElement, parseBlocks } from '../core/markdown.mjs';
 import { createWebActivator } from '../core/terminal-config.mjs';
 import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
@@ -424,7 +424,7 @@ export function renderTurns(view, list, { forceScroll = false, fromStream = fals
     const sel = window.getSelection?.();
     return Boolean(sel && !sel.isCollapsed && view.timeline.contains(sel.anchorNode));
   })();
-  const stickToBottom = forceScroll || (!hasSelection && isNearBottom(view.timeline, 40));
+  const stickToBottom = forceScroll || (!hasSelection && view.reading.following());
   const history = list === view.turns && list.length > 40 && typeof IntersectionObserver === 'function';
   for (const [i, turn] of list.entries()) {
     const defer = history && i < list.length - 12 && turn.status === 'done' && !turn.talk && !view.leadState;
@@ -432,9 +432,9 @@ export function renderTurns(view, list, { forceScroll = false, fromStream = fals
   }
   if (stickToBottom) {
     view.timeline.scrollTop = view.timeline.scrollHeight;
-    view.jumpBtn.hidden = true;
+    view.reading.sync();
   } else if (fromStream || list.some(turn => turn.role !== 'system' && turn.status === 'streaming')) {
-    view.jumpBtn.hidden = false;
+    view.reading.news();
   }
 }
 

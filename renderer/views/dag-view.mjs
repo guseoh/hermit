@@ -193,7 +193,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       extra.push(box);
     }
-    return cards.renderRunCard(model, { primary, menu, extra, className: 'dag-run' });
+    return cards.renderRunCard(model, { primary, menu, extra, className: 'dag-run', graph: window.hermitRunGraph?.render(run, model) });
   }
 
   async function mergeBase(run, anchor) {

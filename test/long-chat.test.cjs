@@ -15,12 +15,16 @@ test('G-1 여러 턴은 스크롤을 한 번만 읽고 맞춘다', async () => {
   let top = 0;
   const timeline = Object.defineProperties(link, { scrollHeight: { get() { reads.push('높이'); return 900; } }, scrollTop: { get: () => top, set(value) { top = value; } }, clientHeight: { get: () => 900 } });
   const node = () => ({ dataset: {}, append() {}, set className(_) {}, set textContent(_) {} });
-  const kept = { window: globalThis.window, document: globalThis.document };
-  Object.assign(globalThis, { window: { getSelection: () => null, addEventListener() {} }, document: { createElement: node, createTextNode: text => text, addEventListener() {}, querySelector: () => null } });
+  const kept = { window: globalThis.window, document: globalThis.document, ResizeObserver: globalThis.ResizeObserver };
+  Object.assign(globalThis, { ResizeObserver: class { observe() {} }, window: { getSelection: () => null, addEventListener() {} }, document: { createElement: node, createTextNode: text => text, addEventListener() {}, querySelector: () => null } });
   try {
     const { renderTurns } = await import('../renderer/views/chat-turn-view.mjs');
+    const { isNearBottom } = await import('../renderer/core/chat-markdown.mjs');
+    const { createReading } = await import('../renderer/views/chat-reading.mjs');
     const turns = Array.from({ length: 50 }, (_, n) => ({ id: 't-' + n, role: 'system', assistantText: 'x', at: 1 }));
-    renderTurns({ timeline, tail: null, emptyState: {}, jumpBtn: {}, turns }, turns);
+    timeline.addEventListener = () => {};
+    const reading = createReading({ timeline, jumpBtn: {}, id: 'x', facts: () => ({}), nearEnd: () => isNearBottom(timeline, 40) });
+    renderTurns({ timeline, tail: null, emptyState: {}, reading, turns }, turns);
     assert.ok(reads.length <= 2, `읽은 횟수 ${reads.length}: 줄마다 읽으면 그때마다 대화 전체를 다시 배치한다`);
     assert.equal(top, 900);
   } finally { Object.assign(globalThis, kept); }
