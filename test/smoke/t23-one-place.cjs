@@ -105,6 +105,26 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
       assert.ok(odd.seen > 15, name + ' ' + odd.seen);
       assert.deepEqual(odd.bad, {}, name);
     }
+
+    // 강조색 세트를 무엇으로 바꾸어도 포커스 선이 바탕에서 보인다(3:1).
+    const faint = await evaluate(`(() => {
+      const root = document.documentElement, before = root.dataset.palette, probe = document.createElement('i'), pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      document.body.append(probe);
+      const light = value => { probe.style.color = ''; probe.style.color = value; pen.clearRect(0, 0, 1, 1); pen.fillStyle = getComputedStyle(probe).color; pen.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const low = [];
+      for (const theme of ['dark', 'light']) for (const palette of ['nacre', 'graphite', 'ocean', 'forest', 'sunset', 'rose']) {
+        root.dataset.theme = theme; root.dataset.palette = palette;
+        for (const face of ['--background', '--sidebar', '--surface-float']) {
+          const [a, b] = [light('var(--ring)'), light('var(' + face + ')')].sort((x, y) => y - x), ratio = (a + 0.05) / (b + 0.05);
+          if (!(ratio >= 3)) low.push([theme, palette, face, ratio.toFixed(2)].join(' '));
+        }
+      }
+      if (before) root.dataset.palette = before; else delete root.dataset.palette;
+      probe.remove();
+      return low;
+    })()`);
+    assert.deepEqual(faint, []);
   } finally {
     await command('Emulation.setFocusEmulationEnabled', { enabled: false });
     await evaluate(`(async () => {

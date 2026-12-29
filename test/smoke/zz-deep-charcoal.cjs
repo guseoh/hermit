@@ -411,7 +411,8 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
     })()`);
     assert.ok(s1s2Check.faintOnPopover >= 4.5, 'S1: --faint-foreground on --popover >= 4.5:1 (' + s1s2Check.faintOnPopover + ')');
     assert.ok(s1s2Check.faintOnCanvas >= 4.5, 'S1: --faint-foreground on --canvas >= 4.5:1 (' + s1s2Check.faintOnCanvas + ')');
-    assert.ok(s1s2Check.ringOnSidebar >= 10, 'S1: --ring focus contrast (' + s1s2Check.ringOnSidebar + ')');
+    // 포커스가 회백색에서 강조색으로 바뀌었다(2026-12-29). 선이 지켜야 할 값은 3:1이고, 모든 색 세트는 t23-one-place가 잰다.
+    assert.ok(s1s2Check.ringOnSidebar >= 4.5, 'S1: --ring focus contrast (' + s1s2Check.ringOnSidebar + ')');
     assert.equal(s1s2Check.envTitleHasStart, true, 'S2: 탭 툴팁에 시작 환경 복구');
     assert.ok(s1s2Check.envAriaDesc.startsWith('시작 환경 · '), 'S2: 탭 aria-description에 시작 환경 복구: ' + s1s2Check.envAriaDesc);
     assert.equal(s1s2Check.selPreserved, true, 'S2 V05: 승인 세대 교체 중 Peek 원문 선택 유지');
