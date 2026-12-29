@@ -82,6 +82,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await waitFor(async () => (await evaluate('leaves().indexOf(workAreaFor().panel)')) === right, 'moved back');
 
     // 좁은 창: 왼쪽은 좁은 줄로, 더 좁으면 숨고, 넓히면 돌아온다.
+    // 오른쪽을 열어 두면 나란한 칸에서는 왼쪽 목록이 띠로 줄어든다(panel-fit.mjs). 왼쪽만 보려고 닫는다.
+    await evaluate('toggleSidebar("results-panel", true); 0');
     for (const [width, height, left] of [[1000, 700, 'rail'], [700, 600, 'hidden'], [1440, 900, 'open']]) {
       await size(width, height);
       await waitFor(async () => (await evaluate('document.body.dataset.left')) === left, width + 'px → ' + left);

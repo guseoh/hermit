@@ -158,6 +158,25 @@ test('옆 패널: 접힌 쪽은 더 넓어져야 펴서 경계에서 되풀이�
   assert.equal(at(width(64)).right, true);
 });
 
+test('옆 패널 여러 열: 직접 연 오른쪽은 칸을 덮지 않고 자리를 차지한다', async () => {
+  const { fitNextPanels, columnCells, SPLIT_GOALS } = await panelFit();
+  const wide = { ...both, right: 397, width: 1856, columns: 3, cell: 9 };
+  assert.equal(fitNextPanels(wide).right, false, '저절로는 펴지 않는다');
+  const opened = fitNextPanels({ ...wide, forced: 'right' });
+  assert.deepEqual(opened, { left: 'rail', right: true, dock: true }, '60셀이 안 돼도 왼쪽을 줄여 나란히 둔다');
+  assert.equal(columnCells(1856 - 48 - 397, 3, 9), 48);
+  // 닫으면 왼쪽이 열기 전으로 돌아온다. 되돌릴 때의 여유(54셀)는 오른쪽이 그대로일 때만 본다.
+  const at52 = { ...both, width: 320 + 36 + 6 + 2 * (52 * 8 + 28), columns: 2, cell: 8, wantRight: false };
+  assert.equal(fitNextPanels(at52).left, 'open');
+  assert.equal(fitNextPanels({ ...at52, previous: { left: 'rail', right: true } }).left, 'open');
+  assert.equal(fitNextPanels({ ...at52, previous: { left: 'rail', right: false } }).left, 'rail');
+  // 왼쪽을 줄여도 칸이 40셀에 못 미칠 때만 예전처럼 겹쳐 편다.
+  const width = cells => 48 + 360 + 6 + 2 * (cells * 8 + 28);
+  assert.equal(SPLIT_GOALS.forcedRight, 40);
+  assert.deepEqual(fitNextPanels({ ...both, width: width(40), columns: 2, cell: 8, forced: 'right' }), { left: 'rail', right: true, dock: true });
+  assert.equal(fitNextPanels({ ...both, width: width(40) - 2, columns: 2, cell: 8, forced: 'right' }).right, false);
+});
+
 test('나란한 칸 수: 위아래로 나눈 것은 넓은 쪽만 센다', async () => {
   const { columnsOf } = await panelFit();
   const split = (axis, ...children) => ({ axis, children });

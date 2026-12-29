@@ -2744,7 +2744,7 @@ function sidebarWidth(id) {
   return id === 'workspaces-panel' ? 320 : 360; // next-shell.css와 같다
 }
 // 옆 패널(H-12): 넓으면 자리를 차지해 펼치고, 좁으면 왼쪽은 48px 좁은 줄, 오른쪽은 접힌다.
-// 좁을 때 연 패널은 터미널 위에 겹쳐 편다. 터미널의 칸 수는 바뀌지 않는다. Esc나 바깥을 누르면 닫힌다.
+// 나란한 칸이 있을 때 직접 연 오른쪽은 왼쪽을 줄이고 자리를 차지한다(panel-fit.mjs). 그래도 좁으면 터미널 위에 겹쳐 편다. 겹치면 터미널의 칸 수는 바뀌지 않는다. Esc나 바깥을 누르면 닫힌다.
 let panelOverlay = null;
 let autoMaximized = null; // 창이 좁아 한 칸만 크게 보이게 한 패널(넓어지면 되돌린다)
 let lastCellWidth = 0;
