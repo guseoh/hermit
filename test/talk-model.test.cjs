@@ -111,6 +111,18 @@ test('위험하거나 다 알지 못하는 요청: 넓게 허락하는 단추를
   assert.deepEqual([odd.command, odd.shell], [`pwsh -File a.ps1; pwsh -Command 'x'`, ''], '껍질을 확실히 알 때만 벗긴다');
 });
 
+test('목록의 승인: 짧고 위험하지 않은 명령만 바로 허락할 수 있다', async () => {
+  const options = [{ id: 'y', allow: true, scope: 'once', label: 'Yes' }, { id: 's', allow: true, scope: 'session', label: 'Yes always' }, { id: 'n', allow: false, scope: 'once', label: 'No' }];
+  const { askBrief } = await import('../renderer/core/talk-model.mjs');
+  const brief = async more => { const { state } = await build([{ type: 'approval', askId: '1:0', title: 'x', options, ...more }]); const { id, text, allow, deny } = askBrief(state, state.asks[0]); return [id, text, allow, deny]; };
+  assert.deepEqual(await brief({ command: 'npm test' }), ['1:0', 'npm test', true, true]);
+  assert.deepEqual((await brief({ command: 'git push --force' })).slice(2), [false, true]);
+  assert.deepEqual((await brief({ command: 'npm test ' + 'a'.repeat(100) })).slice(2), [false, true], '긴 명령');
+  assert.deepEqual((await brief({ command: 'npm test\nnpm run lint' })).slice(2), [false, true], '여러 줄');
+  assert.deepEqual((await brief({ files: ['C:\\w\\a.ts'] })).slice(2), [false, true], '파일은 내용을 보고 허락한다');
+  assert.deepEqual((await brief({ plan: '# 계획' })).slice(2), [false, false]);
+});
+
 test('질문의 답: 적은 것을 규격의 값으로 바꾸고, 빈 칸은 보내지 않는다', async () => {
   const { questionContent } = await load;
   const fields = [{ id: 'c', kind: 'choice', label: '' }, { id: 'm', kind: 'multi', label: '' }, { id: 'n', kind: 'number', label: '' }, { id: 'f', kind: 'flag', label: '' }, { id: 't', kind: 'text', label: '' }];

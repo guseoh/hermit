@@ -45,6 +45,15 @@ export function canSendApproval({
   return { ok: true };
 }
 
+// 단추를 내지 못하는 까닭. 모르는 채로 비워 두면 고장으로 보인다.
+const NO_BUTTON = {
+  'inferred-only': '화면에서 읽은 상태라 여기서 답을 보내지 않습니다.',
+  'signal-only': 'CLI의 확인 알림이 아직 오지 않아 여기서 답을 보내지 않습니다.',
+  'no-keys': '이 CLI에는 여기서 보낼 수 있는 답이 없습니다.',
+  'not-permission': '고르거나 적어야 하는 질문입니다.'
+};
+export const noButtonReason = reason => NO_BUTTON[reason] ?? '요청의 내용을 확인하지 못해 여기서 답을 보내지 않습니다.';
+
 /** 터미널 화면에 이 질문과 항목이 지금 보이는가. 다른 창(명령 승인)이나 입력칸에 숫자를 보내지 않으려고 누르는 순간에 본다. */
 export function choiceOnScreen(screen, ask) {
   const bare = text => String(text ?? '').replace(/\s+/g, ''), shown = bare(screen);

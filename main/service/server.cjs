@@ -719,7 +719,8 @@ function createService({
   function start() {
     if (!claimOwner(files, info)) return false;
     loadRecovered();
-    if (hookFactory) { try { hooks = hookFactory({ directory: path.join(files.folder, 'agent-hooks'), isPane: id => ptys.has(id), onEvent: onHook }); } catch (e) { log('hooks: ' + e.message); hooks = null; } }
+    if (hookFactory) { try { hooks = hookFactory({ directory: path.join(files.folder, 'agent-hooks'), isPane: id => ptys.has(id), onEvent: onHook,
+      onRefused: (pane, seen) => broadcast('hook-refused', { pane, ...seen }, sub => sub.executions) }); } catch (e) { log('hooks: ' + e.message); hooks = null; } }
     return new Promise((resolve, reject) => {
       server = net.createServer(onConnection);
       server.on('error', reject);

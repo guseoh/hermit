@@ -288,7 +288,7 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
     if (!item || (item.state !== 'waiting' && item.state !== 'failed')) continue;
     const key = item.state === 'waiting' && item.pane?.runId
       ? `req:${item.id}:${item.pane.runId}:${item.waitSeq ?? 0}`
-      : `item:${item.id}:${item.state}`;
+      : `item:${item.id}:${item.state}${item.ask ? ':' + item.ask.id : ''}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     if (item.task?.id) seenTaskIds.add(item.task.id);

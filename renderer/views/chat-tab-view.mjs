@@ -489,6 +489,12 @@ export function createChatView(chat) {
   function expireApproval(requestId) {
     expire(timeline.querySelector(`.provider-approval[data-request-id="${CSS.escape(requestId)}"]`));
   }
+  function focusApproval() {
+    const card = waitingApproval();
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.querySelector('button').focus();
+    return Boolean(card);
+  }
   const waitingApproval = () => timeline.querySelector('.provider-approval[data-state="waiting"]');
   const scrollToEnd = () => { timeline.scrollTop = timeline.scrollHeight; };
 
@@ -624,7 +630,7 @@ export function createChatView(chat) {
     get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,
     renderTurnDom, renderAll, scheduleTurnRender, flushTurnRender,
-    addApproval, expireApproval, waitingApproval, scrollToEnd,
+    addApproval, expireApproval, waitingApproval, focusApproval, scrollToEnd,
     planContext, refreshPlanCards, close
   };
 }

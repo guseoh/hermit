@@ -80,6 +80,17 @@ export function toolText(tool, { done = false } = {}) {
   return what ? `${what} ${verb}` : verb;
 }
 
+/** 채팅의 도구 기록({ name, input })에서 무엇을 하는지 읽는다. input은 글이거나 JSON 글이다. */
+export function toolOf(tool) {
+  if (!tool) return null;
+  let input = tool.input;
+  if (typeof input === 'string' && input.trim().startsWith('{')) { try { input = JSON.parse(input); } catch { return { name: tool.name }; } }
+  const name = tool.name === 'file_change' ? 'edit' : tool.name;
+  if (input && typeof input === 'object') return { name, file: input.file_path ?? input.path ?? input.notebook_path, command: input.command, target: input.pattern ?? input.query ?? input.description };
+  const text = String(input ?? '').trim().split(/\r?\n/, 1)[0];
+  return /^(?:bash|shell|exec|run|powershell|command)/i.test(name ?? '') ? { name, command: text } : /^(?:edit|write|read|multiedit|notebook)/i.test(name ?? '') ? { name, file: text } : { name, target: text };
+}
+
 // 무엇을 허용해 달라는지: 화면의 승인 창 → 기록에 남은 도는 도구 → 훅이 준 설명 → 화면의 질문 한 줄.
 export function askText(item, run = null) {
   if (!item) return '';
@@ -98,7 +109,7 @@ export function nowText(item, run = null) {
   if (item.agent === 'shell') return item.commandRunning?.text || (item.lastResult?.command ?? '');
   if (item.state === 'working') {
     const tool = [...(run?.tools ?? [])].reverse().find(entry => !entry.done);
-    return tool ? toolText(tool) : run?.prompt?.text || '답을 쓰는 중';
+    return tool ? toolText(tool) : item.doing ? toolText(item.doing) : run?.prompt?.text || '답을 쓰는 중';
   }
   if (item.state === 'done') return run?.reply?.text || run?.prompt?.text || '';
   return run?.prompt?.text || '';

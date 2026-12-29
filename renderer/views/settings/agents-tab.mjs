@@ -31,7 +31,14 @@ if (typeof api !== 'undefined') {
   });
 }
 if (typeof window !== 'undefined') {
-  window.hermitAgentActivity = () => JSON.parse(JSON.stringify(agentActivity));
+  // 끊김은 터미널마다 다르다. 에이전트별로 합치면 하나만 끊겨도 정상으로 보인다(core/hook-health.mjs).
+  window.hermitAgentActivity = () => {
+    const out = JSON.parse(JSON.stringify(agentActivity));
+    for (const item of typeof terminalItems === 'function' ? terminalItems() : []) {
+      if (item.hookTrouble && window.hermitAgents?.isAgent(item.agent)) ((out[item.agent] ??= { runs: 0, hooks: 0, lastHookAt: 0 }).troubled ??= []).push({ name: window.hermitSidePanel?.title(item) ?? item.name, why: item.hookTrouble.why });
+    }
+    return out;
+  };
 }
 
 function buildInstructionsPane() {

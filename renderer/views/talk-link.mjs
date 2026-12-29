@@ -4,7 +4,7 @@
 // 요소를 만들지 않는다. 그리기는 talk-view.mjs다.
 import { conversationState, emptyConversation, fold } from '../core/conversation-events.mjs';
 import { createTalkSync, pairTurns } from '../core/talk-sync.mjs';
-import { askSummary, talkMode, turnRecord } from '../core/talk-model.mjs';
+import { askBrief, askSummary, talkMode, turnRecord, unwrap } from '../core/talk-model.mjs';
 import { confirmFirstSend, isAgent } from './provider-ui.mjs';
 
 const STUCK_MS = 10000;
@@ -227,6 +227,16 @@ export function createTalk(chat, hooks) {
     stopping: () => stopping,
     /** 요청이 끝난 뒤에도 뒤에서 도는 일이 있는가. */
     background: () => sync.state.background > 0,
+    /** 지금 답을 기다리는 요청(왼쪽 목록·관제가 읽는다). 답은 카드와 같은 함수로 보낸다(talk-view의 press). */
+    openAsk() {
+      const { state, ask } = now();
+      return ask && (state === 'approval' || state === 'input') ? askBrief(sync.state, ask) : null;
+    },
+    /** 지금 도는 도구. 없으면 null. */
+    doing() {
+      const tool = sync.state.items.findLast(item => item.type === 'tool' && item.status === 'running' && item.turn === sync.state.turn?.n);
+      return tool ? { name: tool.kind, command: unwrap(tool.command ?? '').command, file: tool.files?.[0], target: tool.title } : null;
+    },
     /** 답을 기다리는 중이면 그 상태. 아니면 null(채팅의 상태를 쓴다). */
     waiting() {
       const { state, ask } = now();

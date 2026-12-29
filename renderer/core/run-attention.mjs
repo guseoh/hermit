@@ -90,6 +90,31 @@ export function orderNeeds(entries) {
   return [...entries].sort((a, b) => Number(failed(a)) - Number(failed(b)) || (failed(a) ? (b.at || 0) - (a.at || 0) : (a.at || Infinity) - (b.at || Infinity) || 0));
 }
 
+/** '다음 요청'이 도는 순서: 목록에 보이는 것(needs, 이미 orderNeeds 순서) 뒤에 확인하지 않은 완료. 미룬 것(skip)은 넣지 않는다. */
+export function attentionOrder(needs, items, skip = []) {
+  const taken = new Set([...needs, ...skip].map(entry => entry.item?.id).filter(Boolean));
+  return [...needs, ...(items ?? []).filter(item => item?.state === 'done' && !taken.has(item.id)).map(item => ({ key: 'done:' + item.id, kind: 'done', item }))];
+}
+/**
+ * 다음에 볼 것. at: 지금 보는 터미널·대화의 id, walk: 지난번 걸음 { keys, key, at }.
+ * 실패와 완료는 보는 순간 목록에서 빠지므로, 자리를 옮기지 않았으면 지난번 순서에서 이어 간다. 돌려주는 값: { entry, walk } 또는 null.
+ */
+export function stepAttention(order, at = null, walk = null, direction = 1) {
+  if (!order.length) return null;
+  const step = direction < 0 ? -1 : 1, live = new Map(order.map(entry => [entry.key, entry]));
+  const same = walk && walk.at === at;
+  let keys = order.map(entry => entry.key), from = same ? walk.key : at && order.find(entry => entry.item?.id === at)?.key;
+  if (same && !live.has(from)) keys = walk.keys.includes(from) ? [...walk.keys, ...keys.filter(key => !walk.keys.includes(key))] : keys;
+  let index = keys.indexOf(from);
+  if (index < 0) index = step > 0 ? -1 : keys.length;
+  for (let i = 0; i < keys.length; i++) {
+    index = (index + step + keys.length) % keys.length;
+    if (live.has(keys[index])) break;
+  }
+  const entry = live.get(keys[index]);
+  return { entry, walk: { keys, key: entry.key, at: entry.item?.id ?? at } };
+}
+
 /** 미룬 일을 뺀다(관제의 '10분 뒤에'). later: key → { at, until }. 같은 작업이라도 그 뒤에 새로 묻거나 실패한 것은 새 일이라 바로 보인다. */
 export function splitLater(entries, later, now = Date.now()) {
   const put = entry => { const mark = later.get(entry.key); return Boolean(mark) && mark.at === entry.at && now < mark.until; };
@@ -105,4 +130,4 @@ export function attentionLabel(entries) {
   return { tone: 'waiting', text: `${name} ${waiting.length}` };
 }
 
-if (typeof window !== 'undefined') window.hermitRunAttention = { runSummary, canDismiss, isDismissed, blockedInfo };
+if (typeof window !== 'undefined') window.hermitRunAttention = { attentionOrder, stepAttention, runSummary, canDismiss, isDismissed, blockedInfo };

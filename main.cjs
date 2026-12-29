@@ -66,6 +66,7 @@ function onAgentHook(paneId, state, event, session, run, meta) {
   });
   sessionBus.emit('refresh', paneId);
 }
+const onHookRefused = (paneId, { count, at }) => window?.webContents.send('hook-refused', { paneId, count, at });
 // 대화 연결(main/links): 서비스가 있으면 서비스에서, 없으면 이 창에서 돈다. 처음 쓸 때까지 아무것도 띄우지 않는다.
 const talk = require('./main/links/route.cjs').createLinkRoute({
   createLocal: ({ emit }) => require('./main/links/build.cjs').buildLinks({ emit, probe, shellExe, agents: name => require('./main/provider-host.cjs').providerHostFor(app).agent(name) }),
@@ -92,6 +93,7 @@ function startServiceHost() {
     onOutput: (id, text) => remoteTerminals.get(id)?.data(text),
     onExit: (id, info) => remoteTerminals.get(id)?.exit(info),
     onProgram: data => runs?.signal(data.id, data),
+    onHookRefused: data => onHookRefused(data.pane, data),
     onHook: data => onAgentHook(data.pane, data.state, data.event, data.session ?? undefined, data.run ?? undefined, data.meta ?? undefined),
     onChat: payload => {
       window?.webContents.send('chat-event', payload);
@@ -715,7 +717,7 @@ app.whenReady().then(() => {
       script: script('agent-hook.ps1'),
       statusDir: path.join(app.getPath('userData'), 'cli-status'),
       isPane: id => sessions.has(id),
-      onEvent: onAgentHook
+      onEvent: onAgentHook, onRefused: onHookRefused
     });
   } catch (error) { agentHooks = null; appLog().error('agent-hooks', error); }
   if (serviceEnabled()) startServiceHost();

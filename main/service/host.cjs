@@ -17,7 +17,7 @@ function gapLine({ from, to, reason }) {
 function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
-  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onProgram = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {}, onLink = () => {}, onLinkLost = () => {},
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onHookRefused = () => {}, onProgram = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {}, onLink = () => {}, onLinkLost = () => {},
   log = () => {}, retryMs = [300, 600, 1200, 2500, 5000], heartbeatMs = 5000, heartbeatTimeoutMs = 15000
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
@@ -61,6 +61,7 @@ function createServiceHost({
       // T24: 창이 아닌 곳(CLI·MCP)이 연 터미널. 창이 연 것은 meta.initiator가 없다(응답보다 사건이 먼저 와도 구분된다).
       if (!attached.has(data.id) && data.meta?.initiator && data.meta.initiator !== 'gui') onSpawn(data);
     } else if (ev === 'hook') onHook(data);
+    else if (ev === 'hook-refused') { if (attached.has(data.pane)) onHookRefused(data); }
     else if (ev === 'program') { if (attached.has(data.id)) onProgram(data); }
     else if (ev === 'warning') onWarning(data);
     else if (ev === 'gui-request') onGuiRequest(data);

@@ -1,4 +1,4 @@
-import{a as l}from"./chunk-QYQXF27L.js";var m=/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;function f(e){return String(e??"").replace(m,"")}l(f,"stripAnsi");function S(e,n=40){let i=String(e?.command||e?.label||"(\uBA85\uB839 \uC5C6\uC74C)").trim(),r=Number.isFinite(e?.exitCode)?String(e.exitCode):e?.ok===!1?"\uC2E4\uD328":e?.ok?"0":"\uC54C \uC218 \uC5C6\uC74C",t=String(e?.sourceCwd||e?.cwd||"").trim(),s=f(e?.output??"").replace(/\r\n/g,`
+import{a as l}from"./chunk-3E5RVFS7.js";var m=/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;function f(e){return String(e??"").replace(m,"")}l(f,"stripAnsi");function S(e,n=40){let i=String(e?.command||e?.label||"(\uBA85\uB839 \uC5C6\uC74C)").trim(),r=Number.isFinite(e?.exitCode)?String(e.exitCode):e?.ok===!1?"\uC2E4\uD328":e?.ok?"0":"\uC54C \uC218 \uC5C6\uC74C",t=String(e?.sourceCwd||e?.cwd||"").trim(),s=f(e?.output??"").replace(/\r\n/g,`
 `).replace(/\s+$/,""),o=s?s.split(`
 `):[],u=o.length>n?o.slice(-n):o,c=[`\uBA85\uB839: ${i}`,`\uC885\uB8CC \uCF54\uB4DC: ${r}`,...t?[`cwd: ${t}`]:[]].join(`
 `),d=u.length?u.join(`

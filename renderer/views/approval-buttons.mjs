@@ -1,7 +1,7 @@
 // 권한 요청과 고르기 질문에 답하는 단추. 패널 머리·왼쪽 상자·관제·엿보기·실행 탭이 함께 쓴다.
 // 알림 종류(waitKind)와 세대(waitSeq)를 누르는 순간에 다시 확인해, 끝난 요청에 키가 새지 않게 한다.
 import { openApprovalDetail, requestOf } from './approval-detail.mjs';
-import { approvalActions, canSendApproval, choiceOnScreen, createApprovalGuard } from '../core/approval-rules.mjs';
+import { approvalActions, canSendApproval, choiceOnScreen, createApprovalGuard, noButtonReason } from '../core/approval-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const approvalGuard = createApprovalGuard();
@@ -141,5 +141,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
   }
 
-  window.hermitApprovals = { currentRunFor, sendDecision, directApprovalAllowed, decisionButtons, choiceButtons, detailFor };
+  /** 단추가 없는 터미널 요청의 까닭. */
+  function blockReason(item) {
+    const run = currentRunFor(item?.pane);
+    return noButtonReason(canSendApproval({ run, expectedWaitSeq: run?.waitSeq ?? 0, confidence: item?.confidence || null, source: item?.evidenceSource || null, keys: window.hermitAgents?.approvalKeys?.(item?.agent) ?? null }).reason);
+  }
+
+  // 대화의 승인: 대화 안의 카드와 같은 요청 번호와 같은 응답 함수를 쓴다. '계속 허락'은 전체 내용을 본 자리(카드)에만 둔다.
+  function chatButtons(item, { shown } = {}) {
+    const ask = item?.ask, ctl = ask && window.hermitAgentChat?.activeChats.get(item.id.slice(5));
+    if (!ctl || ask.kind !== 'approval') return [];
+    const open = () => { goToTerminal(item); ctl.answer(ask.id); };
+    const make = (label, decision, run, primary = false) => {
+      const btn = button(label, () => run(btn));
+      btn.className = primary ? 'approval-btn primary' : 'approval-btn';
+      btn.dataset.decision = decision;
+      return btn;
+    };
+    const send = role => {
+      if (!ctl.replyAsk(ask.id, role)) toast('이미 답했거나 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
+      window.scheduleTerminalList?.();
+    };
+    const deny = ask.deny ? make('거절', 'deny', () => send('deny')) : null;
+    if (deny && ask.ends) deny.title = '거절하면 이 요청이 끝납니다';
+    return [deny, ask.allow
+      ? make('이번만 허락', 'allow', btn => (shown && !fullyShown(shown(btn), ask.text) ? open() : send('allow')), true)
+      : make('전체 내용 확인', 'review', open, !deny)].filter(Boolean);
+  }
+
+  window.hermitApprovals = { chatButtons, blockReason, currentRunFor, sendDecision, directApprovalAllowed, decisionButtons, choiceButtons, detailFor };
 }

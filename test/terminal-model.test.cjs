@@ -131,21 +131,6 @@ test('트레이·유휴 업데이트 개수: 작업 세션이 아닌 터미널�
   assert.deepEqual(activityCounts([null], [null]), { working: 0, waiting: 0, busy: 0 });
 });
 
-test('다음 주의 터미널: 실패 → 대기 → 안 본 완료 순으로 돌고, 거꾸로도 간다', async () => {
-  const { nextAttention } = await load();
-  const items = [{ id: 'w', state: 'waiting' }, { id: 'f1', state: 'failed' }, { id: 'i', state: 'idle' }, { id: 'd', state: 'done' }, { id: 'f2', state: 'failed' }];
-  assert.equal(nextAttention(items, null).id, 'f1', '지금 터미널이 주의 대상이 아니면 첫 실패');
-  assert.equal(nextAttention(items, 'i').id, 'f1');
-  assert.equal(nextAttention(items, 'f1').id, 'f2');
-  assert.equal(nextAttention(items, 'f2').id, 'w');
-  assert.equal(nextAttention(items, 'w').id, 'd');
-  assert.equal(nextAttention(items, 'd').id, 'f1', '끝에서 처음으로');
-  assert.equal(nextAttention(items, 'f1', -1).id, 'd', '거꾸로');
-  assert.equal(nextAttention(items, null, -1).id, 'd');
-  assert.equal(nextAttention([{ id: 'x', state: 'idle' }], null), null);
-  assert.equal(nextAttention(null, null), null);
-});
-
 test('F-22 createFixedOrder: 상태 여덟 가지를 모두 돌려도 만든 순서 그대로이고, 잠든 작업을 열어도 같은 자리다', async () => {
   const { createFixedOrder } = await load();
   const fixed = createFixedOrder();

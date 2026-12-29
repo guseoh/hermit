@@ -402,6 +402,12 @@ function announceDone(pane, hookState, task, announce) {
 }
 const hookStates = ['working', 'waiting', 'done', 'failed'];
 const SIGNAL_NOTICE_MS = 1500;
+api.onHookRefused?.(({ paneId, count, at }) => {
+  const pane = panes.get(paneId);
+  if (!pane) return;
+  pane.hookRefused = { count, at };
+  window.scheduleTerminalList?.();
+});
 api.onRunUpdate((run, change) => {
   const pane = panes.get(run.paneId);
   if (!pane) { trackRun(run); return; }
@@ -414,6 +420,7 @@ api.onRunUpdate((run, change) => {
   window.hermitWork?.run(pane.id, run, change, { attemptId: pane.workflowAttemptId ?? null });
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
+  if (/^(?:claude|codex|agy)-/.test(change?.event ?? '')) pane.hookAt = Date.now(); // 훅을 실제로 받은 때(hook-health.mjs)
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
   if (window.hermitBroadcast?.isActive()) window.hermitBroadcast.validate();
