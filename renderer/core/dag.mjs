@@ -3,7 +3,7 @@
 // 실제 실행(worktree·merge·터미널)은 오케스트레이터와 main/dag-git.cjs가 하고, 여기는 결정만 한다.
 // DOM 없이 node --test로 검증한다.
 import efforts from './efforts.cjs';
-import { VALID_MODEL_RE } from './model-switch.mjs';
+import modelId from './model-id.cjs';
 import { validGlob, scopesOverlap } from './scope-glob.mjs';
 import { attemptId } from './ids.mjs';
 import { normalizeGoals } from './goal-verification.mjs';
@@ -120,7 +120,7 @@ export function validatePlan(plan, ctx = {}) {
     if (!node.instruction) fail('지시(instruction)가 없습니다.', node.id);
     if (node.provider && !DAG_PROVIDERS.includes(node.provider)) fail(`알 수 없는 CLI '${node.provider.slice(0, 20)}'입니다.`, node.id);
     else if (node.provider && !providers.includes(node.provider)) fail(`${node.provider}를 쓸 수 없습니다(설치·로그인 확인).`, node.id);
-    if (node.model && !VALID_MODEL_RE.test(node.model)) fail('모델 이름 형식이 올바르지 않습니다.', node.id);
+    if (node.model && !modelId.isModelId(node.provider, node.model)) fail('모델 이름 형식이 올바르지 않습니다.', node.id);
     if (node.effort) {
       const allowed = node.provider && Array.isArray(ctx.capabilities?.[node.provider]?.effort?.values) && ctx.capabilities[node.provider].effort.values.length
         ? ctx.capabilities[node.provider].effort.values

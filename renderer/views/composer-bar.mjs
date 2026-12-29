@@ -477,7 +477,7 @@ export function createModelPopoverController({
         form.onsubmit = e => {
           e.preventDefault();
           const val = input.value.trim();
-          if (!isValidModelId(val)) {
+          if (!isValidModelId(val, provider)) {
             customModelError = '영문·숫자·._:- 만 1~64자로 입력하세요.';
             err.textContent = customModelError;
             err.hidden = false;
@@ -1508,7 +1508,12 @@ export function createComposerBar({
     const modelUnsupported = caps?.model?.supported === false;
     const effectiveEffort = ctx.session?.effort || ctx.effort;
     const effPart = effortShortLabel(effectiveEffort);
-    if (modelUnsupported) {
+    if (ctx.modelLocked) {
+      closeModelPopover();
+      renderModelLabel(modelText, 'CLI 기본값', '');
+      modelChip.disabled = true;
+      modelChip.title = ctx.modelLocked;
+    } else if (modelUnsupported) {
       const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, agyLabel, effPart);
       modelChip.disabled = false;
@@ -1540,7 +1545,7 @@ export function createComposerBar({
     const scope = mode === 'terminal' ? '다음 터미널 시작 때 적용' : '이 대화의 다음 요청부터 적용';
     compact.ariaLabel = compact.title = compact.textContent + ' · ' + scope;
     permChip.ariaLabel = permChip.title = '권한 모드 · ' + permText.textContent + ' · ' + scope;
-    modelChip.ariaLabel = modelChip.title = ['모델과 추론', modelChip.title, scope].filter(Boolean).join(' · ');
+    modelChip.ariaLabel = modelChip.title = ['모델과 추론', modelChip.title, ctx.modelLocked ? '' : scope].filter(Boolean).join(' · ');
     folderChip.ariaLabel = '작업 폴더 · ' + folderChip.title;
     branchChip.ariaLabel = branchChip.title;
 

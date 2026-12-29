@@ -1,7 +1,8 @@
 // U4-B·E3: 터미널 모델·추론·권한 전환 및 재개 재시작 컨트롤러(window.hermitModelSwitch).
 // Claude 모델은 가드 통과 시 /model 전송 + 기록에서 확인, Codex 모델·추론·권한 및 Claude 추론·권한은
 // 동작 표(E2)와 사전 조건(UUID 세션·기록·유휴·도구 미실행)이 맞을 때 확인 대화상자(T-D11) 후 재개 재시작(E3)을 수행한다.
-import { canSendModelSwitch, nextInputDirty, switchEvidence, switchStatusText, VALID_MODEL_RE } from '../core/model-switch.mjs';
+import { canSendModelSwitch, nextInputDirty, switchEvidence, switchStatusText } from '../core/model-switch.mjs';
+import modelId from '../core/model-id.cjs';
 import { initialPromptBlock } from '../agents/initial-prompt.mjs';
 import { queueOwnerForPane } from '../core/composer-queue.mjs';
 import { resolveAgentAction, formatRestartConfirm } from '../core/agent-actions.mjs';
@@ -268,7 +269,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return;
     }
 
-    if (!patch.model || !VALID_MODEL_RE.test(patch.model)) {
+    if (!modelId.isModelId(provider, patch.model)) {
       setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
       sync?.();
       return;

@@ -10,19 +10,32 @@
 //     | mcp   (H3: stdio MCP 서버. Claude Code·Codex가 직접 띄운다. stdout에는 JSON-RPC만)
 const path = require('node:path');
 
-const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id', 'name', 'project', 'allow', 'expires', 'last', 'origin', 'node']);
+const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id', 'name', 'project', 'allow', 'expires', 'last', 'origin', 'node', 'text-b64']);
 const FLAG_OPTIONS = new Set(['follow', 'no-submit', 'output', 'open']);
+// 명령마다 받는 옵션. 여기 없으면 무시하지 않고 사용 오류로 멈춘다(고른 모델이 빠진 채 시작하는 일을 막는다).
+const ACCEPTS = {
+  'run output': ['after', 'follow'], 'run wait': ['until', 'timeout'], 'run input': ['no-submit', 'text-b64'], 'run start': ['cwd'],
+  events: ['kinds', 'output', 'id'], 'token create': ['name', 'project', 'allow', 'expires'], audit: ['last', 'origin'], pipeline: ['node'], focus: ['open']
+};
+// '--' 뒤는 옵션이 아니라 글이다. job의 뒤는 그 프로그램의 인수라 그대로 둔다.
 function parse(argv) {
-  const out = { json: false, root: null, rest: [], opts: {} };
+  const out = { json: false, root: null, rest: [], opts: {}, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+    const arg = argv[i], name = arg.slice(2);
+    if (arg === '--' || (arg === 'job' && !out.rest.length)) { out.rest.push(...argv.slice(arg === '--' ? i + 1 : i)); break; }
     if (arg === '--json') out.json = true;
     else if (arg === '--root') out.root = argv[++i] ?? null;
-    else if (arg.startsWith('--') && VALUE_OPTIONS.has(arg.slice(2))) out.opts[arg.slice(2)] = argv[++i] ?? '';
-    else if (arg.startsWith('--') && FLAG_OPTIONS.has(arg.slice(2))) out.opts[arg.slice(2)] = true;
+    else if (arg.startsWith('--') && VALUE_OPTIONS.has(name)) out.opts[name] = argv[++i] ?? '';
+    else if (arg.startsWith('--') && FLAG_OPTIONS.has(name)) out.opts[name] = true;
+    else if (/^-+[A-Za-z]/.test(arg)) out.unknown.push(arg);
     else out.rest.push(arg);
   }
   return out;
+}
+// 이 명령이 받지 않는 옵션들.
+function refused({ rest: [command, sub], opts, unknown }) {
+  const accepts = ACCEPTS[command + ' ' + sub] ?? ACCEPTS[command] ?? [];
+  return [...unknown, ...Object.keys(opts).filter(name => !accepts.includes(name)).map(name => '--' + name)];
 }
 const list = value => typeof value === 'string' && value ? value.split(',').map(x => x.trim()).filter(Boolean) : null;
 const folder = value => value ? String(value).split(/[\\/]/).filter(Boolean).at(-1) ?? value : '-';
@@ -95,6 +108,12 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
     write(opts.json ? JSON.stringify(value) : human(command, value));
     return value.error.exit;
   }
+  const wrong = refused(opts);
+  if (wrong.length) {
+    const value = fail('local', 'usage', '받지 않는 옵션이라 실행하지 않았습니다: ' + wrong.join(' ') + (command === 'run' && sub === 'input' ? ' · 보낼 글이면 전체를 따옴표로 묶으세요.' : ''));
+    write(opts.json ? JSON.stringify(value) : human(command, value));
+    return value.error.exit;
+  }
   if (command === 'job') return require('./main/background.cjs').runCli(root, [sub, ...rest], write);
   if (command === 'mcp') {
     // 권한은 도구를 부를 때마다 control.json의 mcp를 본다(켜고 끄기가 다시 띄우지 않아도 적용).
@@ -137,7 +156,11 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
       value ??= await api.output(target, { after: Number(o.after ?? 0) || 0 });
     } else if (sub === 'result') value = need(target, 'hermit run result <ID>') ?? await api.result(target);
     else if (sub === 'wait') value = need(target, 'hermit run wait <ID> [-Until …] [-Timeout 초]') ?? await api.wait(target, { ...(list(o.until) ? { until: list(o.until) } : {}), timeoutMs: Math.max(0, Number(o.timeout ?? 120)) * 1000 });
-    else if (sub === 'input') value = need(target && rest.length > 1, 'hermit run input <ID> <글> [-NoSubmit]') ?? await api.input(target, rest.slice(1).join(' '), { submit: !o['no-submit'] });
+    else if (sub === 'input') {
+      // hermit.ps1은 따옴표와 '-'로 시작하는 말이 도중에 바뀌지 않게 글을 base64로 넘긴다.
+      const text = o['text-b64'] === undefined ? rest.slice(1).join(' ') : Buffer.from(o['text-b64'], 'base64').toString('utf8');
+      value = need(target && text, 'hermit run input <ID> <글> [-NoSubmit]') ?? await api.input(target, text, { submit: !o['no-submit'] });
+    }
     else if (sub === 'start') value = need(target, 'hermit run start <shell|claude|codex|agy> -Cwd <폴더>') ?? await api.start(target, o.cwd ? path.resolve(o.cwd) : process.cwd());
     else if (sub === 'cancel') value = need(target, 'hermit run cancel <ID>') ?? await api.cancel(target);
     else value = need(sub, 'hermit run <ID> | output | result | wait | input | start | cancel') ?? await api.inspect(sub);

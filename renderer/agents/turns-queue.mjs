@@ -1,4 +1,5 @@
 // 에이전트 2차 기능: 턴 체크포인트·되돌리기(A3), 후속 요청 대기열 "끝나면 보내기"(A4), 다른 에이전트 검토 맡기기(A6).
+import modelId from '../core/model-id.cjs';
 export const queueStorageKey = 'hermit-agent-queue-v1';
 
 export function loadQueueStore(storage) {
@@ -243,8 +244,8 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
           queues[task.id] = items(task.id).filter(row=>row.queueItemId !== head.queueItemId);
           if (!queues[task.id].length) {delete queues[task.id];paused.delete(task.id);}
         },task.id)) {paused.add(task.id);emitQueueChanged(task.id);}
-        const modelCmd = /^\/model\s+([A-Za-z0-9._:-]{1,64})$/.exec(nextPrompt.trim());
-        if (modelCmd) window.hermitModelSwitch?.onModelSwitchDispatched?.(pane, modelCmd[1]);
+        const modelCmd = /^\/model\s+(\S+)$/.exec(nextPrompt.trim());
+        if (modelCmd && modelId.isModelId('claude', modelCmd[1])) window.hermitModelSwitch?.onModelSwitchDispatched?.(pane, modelCmd[1]);
       } catch (error) {
         pending.delete(task.id);
         paused.add(task.id);

@@ -4,31 +4,21 @@ const { chatPermissionArgs } = require('./chat-permission.cjs');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
-const agents = require('../agents.js');
+const { isModelId } = require('../renderer/core/model-id.cjs');
+const { isEffort } = require('../renderer/core/efforts.cjs');
 const { spawnable } = require('./cli-executable.cjs');
 const { cmdShellSpawn } = require('./cmd-shell.cjs');
 const { createAdapter, BUILTIN } = require('./provider-adapter.cjs');
 const { channel } = require('./provider-transports.cjs');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const safeValuePattern = /^[A-Za-z0-9._:-]{1,64}$/;
-
-function validateModel(provider, value) {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed || !safeValuePattern.test(trimmed)) return null;
-  const known = agents.models?.(provider) ?? [];
-  if (known.some(m => m.id === trimmed)) return trimmed;
-  return trimmed;
-}
-
-function validateEffort(value, capabilities) {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed || !safeValuePattern.test(trimmed)) return null;
-  const allowed = capabilities?.effort?.values;
-  if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(trimmed)) return null;
-  return trimmed;
+// 고른 모델과 추론 수준. 넘길 수 없으면 빼고 보내지 않고 까닭을 던진다(다른 모델이 답하고도 고른 대로 된 것처럼 보인다).
+function chosen(kind, value, support, valid) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return null;
+  const why = support?.supported === false ? '이 채팅 방식이 받지 않습니다' : support?.supported !== true ? 'CLI가 받는지 확인하지 못했습니다' : valid(text) ? '' : 'CLI가 받지 않는 값입니다';
+  if (why) throw new Error(`고른 ${kind}(${text.slice(0, 80)})을 넘기지 못해 보내지 않았습니다: ${why}. 다시 고르거나 CLI 기본값으로 바꾸세요.`);
+  return text;
 }
 
 function pickParentId(...sources) {
@@ -213,8 +203,9 @@ function resolveChatExecutable(file) {
 function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode, model = null, effort = null, capabilities = null }) {
   const safeSession = typeof sessionId === 'string' && uuidPattern.test(sessionId) ? sessionId : null;
   const stdin = String(prompt ?? '');
-  const safeModel = capabilities?.model?.supported === true ? validateModel(provider, model) : null;
-  const safeEffort = capabilities?.effort?.supported === true ? validateEffort(effort, capabilities) : null;
+  const can = provider === 'agy' ? { model: { supported: false }, effort: { supported: false } } : capabilities; // agy의 이 방식에는 모델을 넘기지 않는다
+  const safeModel = chosen('모델', model, can?.model, value => isModelId(provider, value));
+  const safeEffort = chosen('추론 수준', effort, can?.effort, value => isEffort(provider, value) && (!can.effort.values?.length || can.effort.values.includes(value)));
 
   if (provider === 'agy') {
     const args = ['--no-server', ...chatPermissionArgs('agy', permissionMode), '--input-format', 'stream-json', '--output-format', 'stream-json'];

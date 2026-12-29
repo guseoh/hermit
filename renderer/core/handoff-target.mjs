@@ -1,7 +1,7 @@
 // 이어받을 대상(에이전트·모델·추론)의 규칙. DOM 없이 node --test로 검사한다.
 // 모델을 앱이 추천하거나 고르지 않는다. 처음 값은 사용자가 그 에이전트로 지난번 이어받을 때 고른 값뿐이다.
 import efforts from './efforts.cjs';
-import { VALID_MODEL_RE } from './model-switch.mjs';
+import modelId from './model-id.cjs';
 
 export const HANDOFF_AGENTS = Object.freeze(['claude', 'codex', 'agy']);
 
@@ -11,7 +11,7 @@ export function normalizeTargets(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const id of HANDOFF_AGENTS) {
     const item = raw[id];
-    if (!item || typeof item !== 'object' || (item.model != null && !(typeof item.model === 'string' && VALID_MODEL_RE.test(item.model)))) continue;
+    if (!item || typeof item !== 'object' || (item.model != null && !modelId.isModelId(id, item.model))) continue;
     out[id] = { model: item.model ?? null, effort: efforts.isEffort(id, item.effort) ? item.effort : null };
   }
   return out;

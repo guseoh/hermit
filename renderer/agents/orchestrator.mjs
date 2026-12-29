@@ -14,6 +14,7 @@ import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
 import { CHECK_REASONS, countText } from '../core/check-report.mjs';
 import { attemptId } from '../core/ids.mjs';
+import modelId from '../core/model-id.cjs';
 import { agentOutcome } from '../core/step-end.mjs';
 import { STEP_NAMES } from '../core/state-names.mjs';
 import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
@@ -198,7 +199,6 @@ function normalizeVerifyEvidence(raw) {
 
 // 단계 틀(프리셋·역할)을 실행용 단계로. 실행 상태 칸은 비운다.
 // 모델 ID와 추론 수준은 CLI 인자로 넘어가므로 글자를 좁게 허용한다(셸을 거치지 않아도 이상한 값은 받지 않는다).
-const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:\-[\]]{0,79}$/;
 const effortPattern = /^[a-z]{2,12}$/;
 export function stepModelFor(step) {
   if (step?.kind !== 'agent' || (step.modelFor ?? step.provider) !== step.provider) return { model: null, effort: null };
@@ -222,7 +222,7 @@ export function normalizeStep(step = {}, index = 0) {
     ...(kind === 'verify' && Number.isInteger(step.retryCount) && step.retryCount > 0 ? { retryCount: Math.min(3, step.retryCount) } : {}),
     gate: typeof step.gate === 'boolean' ? step.gate : null,
     // O5: 단계마다 모델·추론(에이전트 단계만). 모델을 고른 에이전트(modelFor)와 실제로 시작하는 에이전트가 다르면 쓰지 않는다.
-    ...(kind === 'agent' && modelPattern.test(String(step.model ?? '')) ? { model: String(step.model) } : {}),
+    ...(kind === 'agent' && modelId.isModelId(PROVIDERS.includes(step.modelFor) ? step.modelFor : provider, String(step.model ?? '')) ? { model: String(step.model) } : {}),
     ...(kind === 'agent' && effortPattern.test(String(step.effort ?? '')) ? { effort: String(step.effort) } : {}),
     ...(kind === 'agent' && (step.model || step.effort) ? { modelFor: PROVIDERS.includes(step.modelFor) ? step.modelFor : provider } : {}),
     ...(kind === 'verify' ? { command: text(step.command, 500), profileName: text(step.profileName, 80) } : {})

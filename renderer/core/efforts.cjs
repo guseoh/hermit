@@ -22,4 +22,7 @@ function effortChoices(agent, modelEfforts = null) {
   return agent === 'codex' ? COMMON.filter(level => level !== 'max') : effortLevels(agent);
 }
 
-module.exports = { effortLevels, isEffort, effortLabel, isHighEffort, effortChoices };
+// agy는 모델 이름에 수준을 붙여 준다('gemini-4-carbon-low'). 붙은 수준이 없으면 null.
+const joinedEffort = id => LEVELS.agy.find(level => String(id ?? '').endsWith('-' + level)) ?? null;
+
+module.exports = { joinedEffort, effortLevels, isEffort, effortLabel, isHighEffort, effortChoices };

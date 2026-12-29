@@ -2,7 +2,8 @@ const {createHash} = require('node:crypto');
 const {statSync} = require('node:fs');
 const path = require('node:path');
 const agents = require('../agents.js');
-const {isEffort,effortChoices} = require('../renderer/core/efforts.cjs');
+const {isEffort,effortChoices,joinedEffort} = require('../renderer/core/efforts.cjs');
+const {isModelId} = require('../renderer/core/model-id.cjs');
 const {readCliConfig} = require('./cli-config-reader.cjs');
 
 function accountKey(provider, home, executable, env = process.env) {
@@ -26,8 +27,10 @@ function normalize(provider, rows) {
   const models = new Map();
   for (const row of rows) {
     const id = row?.id?.trim?.();
-    if (!id || !/^[a-z0-9._:-]{1,64}$/i.test(id) || models.has(id)) continue;
-    const levels = Array.isArray(row.efforts) ? row.efforts.filter(v=>isEffort(provider,v)) : [];
+    if (!isModelId(provider,id) || models.has(id)) continue;
+    // agy의 'gemini-4-carbon-low'처럼 이름에 든 수준은 따로 고르지 못한다.
+    const joined = provider === 'agy' ? joinedEffort(id) : null;
+    const levels = joined ? [joined] : Array.isArray(row.efforts) ? row.efforts.filter(v=>isEffort(provider,v)) : [];
     models.set(id,{id,label:String(row.label || '').trim() || id,desc:row.desc || '',
       alias:agents.isModelAlias(provider,id), hidden:!!row.hidden,removed:!!row.removed,
       efforts:levels.length ? effortChoices(provider,levels) : null});

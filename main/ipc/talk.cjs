@@ -11,9 +11,12 @@ const session = value => typeof value === 'string' && value.trim() && value.leng
 function optionsOf(raw) {
   const { mode, model, reasoning_effort: effort } = raw && typeof raw === 'object' ? raw : {};
   if (mode !== undefined && !MODES.includes(mode)) throw Object.assign(Error('고를 수 없는 권한입니다: ' + mode), { code: 'OPTION' });
-  return Object.fromEntries(Object.entries({ mode, model: text(model, 64), reasoning_effort: text(effort, 32) }).filter(([, value]) => value !== undefined));
+  // 잘라 쓰면 다른 모델이 된다. 넘길 수 없으면 보내지 않는다.
+  if (typeof model === 'string' && model.trim() && !isModelId(null, model)) throw Object.assign(Error('넘길 수 없는 모델 이름입니다: ' + model.slice(0, 80)), { code: 'OPTION' });
+  return Object.fromEntries(Object.entries({ mode, model: text(model, 100), reasoning_effort: text(effort, 32) }).filter(([, value]) => value !== undefined));
 }
 
+const { isModelId } = require('../../renderer/core/model-id.cjs');
 const BUILTIN = ['codex', 'agy'];
 const coded = (message, code, extra = {}) => Object.assign(Error(message), { code, ...extra });
 

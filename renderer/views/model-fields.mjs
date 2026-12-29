@@ -8,7 +8,7 @@ import { checkTarget } from '../core/handoff-target.mjs';
 const field = (name, control) => el('label', { class: 'sd-field' }, el('span', {}, name), control);
 
 export function modelFields({ onChange = () => {} } = {}) {
-  let provider = null, catalog = null, ticket = 0, hint = '', status = '', changed = '';
+  let provider = null, catalog = null, ticket = 0, hint = '', status = '', changed = '', locked = '';
   let value = { model: null, effort: null, from: 'user' };
   const model = el('select', { 'aria-label': '모델' }), effort = el('select', { 'aria-label': '추론 수준' });
   const note = el('p', { class: 'sd-model-note', role: 'status', hidden: true });
@@ -26,10 +26,10 @@ export function modelFields({ onChange = () => {} } = {}) {
     effort.replaceChildren(new Option('CLI 기본값', ''), ...levels.map(level => new Option(efforts.effortLabel(level), level)));
     if (value.effort && !levels.includes(value.effort)) effort.append(new Option(efforts.effortLabel(value.effort), value.effort));
     effort.value = value.effort ?? '';
-    effort.disabled = effort.options.length < 2;
+    effort.disabled = Boolean(locked) || effort.options.length < 2;
   }
   function renderNote() {
-    note.textContent = [changed, status || (value.from === 'last' && (value.model || value.effort) ? hint : '')].filter(Boolean).join(' ');
+    note.textContent = locked || [changed, status || (value.from === 'last' && (value.model || value.effort) ? hint : '')].filter(Boolean).join(' ');
     note.hidden = !note.textContent;
   }
   // 고른 값을 목록에 맞춘다. 바꾼 것이 있으면 까닭을 적는다.
@@ -47,14 +47,15 @@ export function modelFields({ onChange = () => {} } = {}) {
   model.onfocus = () => load();
 
   async function load() {
-    if (!provider || catalog || status) return;
+    if (!provider || catalog || status || locked) return;
     const mine = ticket;
     status = '모델 목록을 확인하는 중입니다.';
     renderNote();
     const result = await Promise.resolve(window.workbench.modelCatalog?.(provider, false)).catch(() => null);
     if (mine !== ticket) return; // 그사이 에이전트를 바꿨거나 창을 다시 열었다.
     catalog = result?.models?.length ? result : { source: 'fallback', models: [] };
-    status = catalog.source === 'fallback' ? '모델 목록을 읽지 못해 알려진 목록을 보입니다.' : '';
+    status = catalog.source === 'fallback' ? catalog.models.length ? '모델 목록을 새로 읽지 못해 지난번 목록을 보입니다.'
+      : '모델 목록을 읽지 못했습니다. CLI 기본값이나 지난번에 고른 값만 쓸 수 있습니다.' : '';
     fit();
     // 펼쳐 둔 선택 상자를 닫지 않게 없는 항목만 더한다.
     const known = new Set([...model.options].map(option => option.value));
@@ -68,9 +69,20 @@ export function modelFields({ onChange = () => {} } = {}) {
   return {
     node, load,
     get provider() { return provider; },
-    value: () => ({ provider, ...value }),
+    value: () => (locked ? { provider, model: null, effort: null, from: 'user' } : { provider, ...value }),
+    /** 이 방식이 모델을 넘기지 못하면 까닭을 적고 CLI 기본값으로 잠근다. 풀면 고른 값이 돌아온다. */
+    lock(text) {
+      if (locked === text) return;
+      locked = text;
+      model.disabled = Boolean(text);
+      model.value = text ? '' : value.model ?? '';
+      renderEfforts();
+      if (text) effort.value = '';
+      renderNote();
+    },
     focus: () => model.focus(),
     valid: () => {
+      if (locked) return true;
       if (status && !catalog) { model.focus(); return false; }
       return model.reportValidity() && effort.reportValidity();
     },

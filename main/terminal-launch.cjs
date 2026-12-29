@@ -7,7 +7,7 @@ const path = require('node:path');
 const agents = require('../agents.js');
 const { PERMISSIONS, cliValue } = require('./launch-permission.cjs');
 const { isEffort } = require('../renderer/core/efforts.cjs');
-const { MODEL_RE } = require('./launch-values.cjs');
+const { isModelId } = require('../renderer/core/model-id.cjs');
 
 const BASIC_LAUNCHERS = Object.freeze(['shell', 'claude', 'codex', 'agy']);
 const defaultShell = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -42,7 +42,7 @@ function hookArgs(agent, { hookPipe = false, hookSettingsFile = null, statusDir 
 // 다음 시작의 모델·추론·권한. 허용한 값만 붙이고 나머지는 버린다(명령 주입 차단).
 function launchArgs(agent, { model = null, effort = null, permission = null } = {}) {
   const args = [];
-  const id = typeof model === 'string' && MODEL_RE.test(model) ? model : null;
+  const id = isModelId(agent, model) ? model : null;
   const level = isEffort(agent, effort) ? effort : null;
   const mode = PERMISSIONS.includes(permission) ? permission : null;
   if (agent === 'codex') {

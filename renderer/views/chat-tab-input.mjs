@@ -1,6 +1,7 @@
 // 채팅 탭의 입력: 공용 컴포저 바, 권한 안내 줄, 대기열(저장과 복원). chat은 chat-tab.mjs가 만든 탭 하나의 상태다.
 import { createComposerBar } from './composer-bar.mjs';
 import { permissionNote, rememberPermission } from './chat-permission.mjs';
+import { modelLock } from './talk-link.mjs';
 import { setPlace } from './chat-worktree.mjs';
 import { composePayload } from '../core/composer-queue.mjs';
 import { talkPermission, talkPermissions } from '../core/talk-model.mjs';
@@ -48,6 +49,7 @@ export function createChatInput(chat) {
       model: chat.selectedModel,
       effort: chat.selectedEffort,
       permission: chat.permissionMode,
+      modelLocked: modelLock(provider, Boolean(chat.talk)),
       session: window.hermitSessions?.get?.(chatId) ?? null,
       streaming: chat.streaming,
       busy: chat.streaming,

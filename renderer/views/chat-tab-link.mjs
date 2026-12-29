@@ -6,7 +6,7 @@ import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
 import { confirmFirstSend, providersReady } from './provider-ui.mjs';
-import { hasLiveTalk } from './talk-link.mjs';
+import { hasLiveTalk, modelLock } from './talk-link.mjs';
 import { terminalOf } from './area-view.mjs';
 import { enterWorktree, needsWorktree } from './chat-worktree.mjs';
 import { waitName } from '../core/state-names.mjs';
@@ -207,8 +207,7 @@ export function createChatLink(chat) {
         prompt,
         sessionId: chat.currentSessionId,
         permissionMode: chat.permissionMode,
-        model: chat.selectedModel,
-        effort: chat.selectedEffort,
+        ...(modelLock(provider, false) ? { model: null, effort: null } : { model: chat.selectedModel, effort: chat.selectedEffort }),
         executable: localStorage.getItem('agent-exe-' + provider) || undefined,
         ...(chat.leadState ? { lead: { cliControl: chat.leadState.cliControl === true } } : {})
       };

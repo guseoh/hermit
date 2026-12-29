@@ -3,7 +3,7 @@
 //   1 계획 카드에서 사용자가 고른 값(pinned) → 2 프로젝트 역할 정책 → 3 전역 역할 정책 → 4 계획의 provider 제안 → 5 defaults
 // 고정한 담당은 바꾸지 않는다(못 쓰면 blocked). 고정하지 않은 담당만 fallback.order로 바꾸고 사유(from·reason)를 남긴다.
 import efforts from './efforts.cjs';
-import { VALID_MODEL_RE } from './model-switch.mjs';
+import modelId from './model-id.cjs';
 
 export const POLICY_KEY = 'hermit-agent-policy-v1';
 export const POLICY_PROVIDERS = Object.freeze(['claude', 'codex', 'agy']);
@@ -33,12 +33,12 @@ const permission = value => (POLICY_PERMISSIONS.includes(value) ? value : null);
 const MAX_CHAIN = 5;
 function normalizeModels(list, first) {
   const raw = typeof list === 'string' ? list.split(/[,\s→>]+/) : Array.isArray(list) ? list : [];
-  return [...new Set(raw.map(value => String(value ?? '').trim()).filter(value => value && VALID_MODEL_RE.test(value) && value !== first))].slice(0, MAX_CHAIN);
+  return [...new Set(raw.map(value => String(value ?? '').trim()).filter(value => modelId.isModelId(null, value) && value !== first))].slice(0, MAX_CHAIN);
 }
 
 function normalizeRule(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const model = typeof raw.model === 'string' && VALID_MODEL_RE.test(raw.model.trim()) ? raw.model.trim() : null;
+  const model = modelId.isModelId(provider(raw.provider), raw.model) ? raw.model.trim() : null;
   const models = normalizeModels(raw.models, model);
   return {
     provider: provider(raw.provider),
