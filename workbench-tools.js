@@ -789,6 +789,7 @@ async function saveNoteBeforeClose(tab, reveal) {
 }
 
 async function closeDocumentTab(tab) {
+  if (tab.beforeClose && !await tab.beforeClose()) return false;
   if (tab.icon === 'note') {
     const closable = await saveNoteBeforeClose(tab, () => {
       if (tab.workArea && panelTree.contains(tab.workArea.panel)) activateWorkAreaTab(tab);
@@ -1421,7 +1422,8 @@ function showNote(note, area) {
 
 let noteExitPending = false;
 window.addEventListener('beforeunload',event=>{
-  if (![...noteTabs.values()].some(t=>t.dirty && !t.discarded && (t.file || t.text.trim()))) return;
+  const files = leaves().flatMap(leaf=>[...(leaf.workArea?.tabs ?? [])]).filter(t=>t.beforeClose && t.dirty);
+  if (!files.length && ![...noteTabs.values()].some(t=>t.dirty && !t.discarded && (t.file || t.text.trim()))) return;
   event.preventDefault();
   event.returnValue = false;
   if (noteExitPending) return;
@@ -1432,6 +1434,7 @@ window.addEventListener('beforeunload',event=>{
         if (!t.dirty || t.discarded) continue;
         if (!await saveNoteBeforeClose(t,()=>revealNote(t))) return;
       }
+      for (const t of files) if (!await t.beforeClose()) return;
       window.close();
     } finally {noteExitPending=false;}
   },0);

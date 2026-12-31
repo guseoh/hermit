@@ -972,6 +972,8 @@ body.panel-maximized #panel-tree .workspace-split[data-max-path] > * { flex: 1; 
 .note-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .note-status-text button { min-height: 24px; height: 24px; padding: 0 6px; font-size: var(--text-2xs); }
 .note-status-chars { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+/* 저장하지 않은 파일 탭 */
+.work-tab[data-unsaved] .work-tab-label::after { content: ' •'; color: var(--muted-foreground); }
 .note-dirty-dot { font-size: var(--text-3xs); color: var(--muted-foreground); flex: 0 0 auto; margin-left: 2px; }
 .note-views { margin-right: 2px; }
 .note-views button { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
@@ -1184,7 +1186,10 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 /* C9 Markdown 미리보기: 원본과 같은 자리, 읽기 폭을 둔 문서 */
 .source-header > .source-mode { flex: none; margin-right: 0; }
 .source-preview { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 32px; background: var(--editor-surface); }
-.source-preview[hidden] { display: none; }
+.source-preview[hidden], .source-edit[hidden] { display: none; }
+/* 고치는 동안에는 경로와 저장이 먼저다. 외부 편집기는 원본·미리보기에서 연다. */
+.source-document[data-source-mode=edit] > .source-header > .editor-open { display: none; }
+.source-document[data-source-mode=edit] > .source-header > .source-save { margin-left: auto; }
 .source-preview-body { max-width: 860px; margin: 0 auto; font-size: var(--text-sm); line-height: 1.65; }
 .source-preview-body h1 { font-size: var(--text-xl); }
 .source-preview-body h2 { font-size: var(--text-lg); }

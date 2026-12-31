@@ -1,6 +1,7 @@
 // 파일 탐색·내용 검색(검토 패널의 "파일"·"검색" 탭)과 소스 탭.
 // 트리는 폴더를 펼칠 때 한 단계씩 불러오고, 검색은 rg(없으면 git grep)로 작업 폴더 안만 찾는다.
-// 파일을 누르면 메인 작업 영역에 읽기 전용 소스 탭으로 열고, 선택한 줄을 대화에 첨부할 수 있다.
+// 파일을 누르면 메인 작업 영역에 소스 탭으로 열고, 선택한 줄을 대화에 첨부할 수 있다. Markdown만 그 자리에서 고칠 수 있다.
+import { createMarkdownEdit } from './markdown-edit.mjs';
 const tree = byId('files-tree');
 const rootLabel = byId('files-root');
 function selectFolder() {
@@ -375,7 +376,7 @@ function revealLine(tab, line) {
   tab.sourceLine = line;
 }
 
-// C9: Markdown은 [미리보기 | 원본]을 두고 기본은 미리보기. 경로:줄로 들어오면 원본의 그 줄로 연다.
+// C9: Markdown은 [미리보기 | 원본 | 편집]을 두고 기본은 미리보기. 경로:줄로 들어오면 원본의 그 줄로 연다.
 const isMarkdownPath = path => /\.(md|markdown)$/i.test(path);
 
 // 제목으로 가는 링크(#제목): 제목 글자를 GitHub 방식에 가깝게 줄인 값끼리 맞춘다.
@@ -390,7 +391,7 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   const existing = sourceTabs.get(key);
   if (existing?.workArea) {
     if (!saved) activateWorkAreaTab(existing);
-    if (line && existing.setSourceMode) existing.setSourceMode('raw');
+    if (line) existing.setSourceMode?.('raw');
     // 바로 이동한다. 탭을 막 앞에 띄운 직후라도 크기 계산은 동기적으로 되고, 가려진 창에서는 rAF가 멈추기 때문이다.
     revealLine(existing, line);
     return existing;
@@ -403,10 +404,10 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   const title = document.createElement('span');
   title.textContent = file.path;
   title.title = root + '\\' + file.path.replace(/\//g, '\\');
-  const lines = file.text.split('\n');
+  let lines = [];
+  const kind = isMarkdownPath(file.path) ? '' : '읽기 전용 · ';
   const info = document.createElement('small');
-  info.textContent = '읽기 전용 · ' + lines.length + '줄';
-  header.setAttribute('aria-label', '읽기 전용 · ' + file.path);
+  header.setAttribute('aria-label', kind + file.path);
   // 고른 줄을 "path:L10-L20" 참조와 코드 블록으로 활성 터미널에 붙여 넣는다(선택이 없으면 참조만 복사).
   const selectedRange = () => {
     const selection = getSelection();
@@ -445,7 +446,6 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   const gutter = document.createElement('pre');
   gutter.className = 'source-gutter';
   gutter.setAttribute('aria-hidden', 'true');
-  gutter.textContent = lines.map((_, index) => index + 1).join('\n');
   const body = document.createElement('div');
   body.className = 'source-body';
   const current = document.createElement('div');
@@ -454,17 +454,21 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   const pre = document.createElement('pre');
   const code = document.createElement('code');
   code.className = 'source-code';
-  // 큰 파일은 강조 없이 보여 준다(렌더링 비용을 줄이려고).
-  const tokens = file.text.length <= 300000 ? markdown.highlightTokens(file.text, languageOf(file.path)) : [{ type: 'plain', text: file.text }];
-  for (const token of tokens) {
-    if (token.type === 'plain') code.append(token.text);
-    else {
+  const drawText = () => {
+    lines = file.text.split('\n');
+    info.textContent = kind + lines.length + '줄';
+    gutter.textContent = lines.map((_, index) => index + 1).join('\n');
+    // 큰 파일은 강조 없이 보여 준다(렌더링 비용을 줄이려고).
+    const tokens = file.text.length <= 300000 ? markdown.highlightTokens(file.text, languageOf(file.path)) : [{ type: 'plain', text: file.text }];
+    code.replaceChildren(...tokens.map(token => {
+      if (token.type === 'plain') return token.text;
       const span = document.createElement('span');
       span.className = 'tok-' + token.type;
       span.textContent = token.text;
-      code.append(span);
-    }
-  }
+      return span;
+    }));
+  };
+  drawText();
   pre.append(code);
   body.append(current, pre);
   scroll.append(gutter, body);
@@ -472,10 +476,8 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
   // 아이콘 'note'는 Markdown 노트 탭이 쓰므로 소스 탭은 'files'를 쓴다.
   const tab = { name: file.path.split('/').at(-1), icon: 'files', host, cwd: root, sourceFile: { root, path: file.path } };
   const blobUrls = [];
-  tab.onClose = () => {
-    sourceTabs.delete(key);
-    for (const url of blobUrls.splice(0)) URL.revokeObjectURL(url);
-  };
+  const freeImages = () => { for (const url of blobUrls.splice(0)) URL.revokeObjectURL(url); };
+  tab.onClose = () => { sourceTabs.delete(key); freeImages(); };
   if (isMarkdownPath(file.path)) {
     const docDir = file.path.split('/').slice(0, -1).join('/');
     let preview = null;
@@ -485,7 +487,7 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
         const ref = markdown.resolveLocalRef(docDir, slot.dataset.src);
         if (!ref?.path) { slot.dataset.blocked = 'true'; slot.title = '작업 폴더 밖이나 주소의 이미지는 열지 않습니다 · ' + slot.dataset.src; continue; }
         api.filesReadBytes(root, ref.path, 'image').then(read => {
-          if (!sourceTabs.has(key)) return;
+          if (!sourceTabs.has(key) || !preview?.contains(article)) return; // 닫았거나 고친 글로 다시 그렸다
           const url = URL.createObjectURL(new Blob([read.bytes], { type: read.mime }));
           blobUrls.push(url);
           const image = document.createElement('img');
@@ -541,24 +543,50 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved, { st
     modes.setAttribute('aria-label', 'Markdown 보기');
     const previewButton = button('미리보기', () => setSourceMode('preview'));
     const rawButton = button('원본', () => setSourceMode('raw'));
-    modes.append(previewButton, rawButton);
+    const editButton = button('편집', async () => { if (await edit.load() && tab.workArea) { setSourceMode('edit'); edit.editor.focus(); } });
+    modes.append(previewButton, rawButton, editButton);
     title.after(modes);
+    const saveButton = button('저장', () => edit.save());
+    saveButton.className = 'source-save';
+    saveButton.title = '저장 (Ctrl+S)';
+    info.after(saveButton);
+    const edit = createMarkdownEdit({ root, path: file.path, tab,
+      reveal: () => { if (tab.workArea) activateWorkAreaTab(tab); setSourceMode('edit'); },
+      onChange: () => { showSaved(); window.refreshTabGlyphs?.(); } });
+    const showSaved = () => {
+      saveButton.hidden = !tab.dirty && tab.sourceMode !== 'edit';
+      saveButton.disabled = !tab.dirty;
+      info.textContent = tab.dirty ? '저장 안 됨' : (tab.sourceMode === 'edit' ? edit.editor.value.split('\n').length : lines.length) + '줄';
+    };
+    host.append(edit.editor);
+    // 편집칸의 글을 원본·미리보기에 옮긴다. 저장하지 않은 글도 미리 볼 수 있다.
+    const takeEdited = () => {
+      if (edit.editor.value === file.text.replace(/\r\n/g, '\n')) return;
+      file.text = edit.editor.value;
+      drawText();
+      preview?.remove();
+      preview = null;
+      freeImages();
+    };
+    const viewOf = mode => mode === 'raw' ? scroll : mode === 'edit' ? edit.editor : preview;
     const setSourceMode = mode => {
-      const old = tab.sourceMode === 'raw' ? scroll : preview;
+      const old = tab.sourceMode ? viewOf(tab.sourceMode) : null;
       const fraction = old ? old.scrollTop / Math.max(1, old.scrollHeight - old.clientHeight) : 0;
       const blocks = () => [...(preview?.querySelector('.source-preview-body')?.children || [])];
       const block = old === preview && preview ? blocks().find(node => node.getBoundingClientRect().bottom > preview.getBoundingClientRect().top) : null;
       const readingLine = old === scroll ? topLine() : Number(block?.dataset.sourceLine);
-      tab.sourceMode = mode === 'raw' ? 'raw' : 'preview';
+      if (tab.sourceMode === 'edit' && mode !== 'edit') takeEdited();
+      tab.sourceMode = mode === 'raw' || mode === 'edit' ? mode : 'preview';
       if (tab.sourceMode === 'preview' && !preview) buildPreview();
-      scroll.hidden = tab.sourceMode === 'preview';
+      scroll.hidden = tab.sourceMode !== 'raw';
+      edit.editor.hidden = tab.sourceMode !== 'edit';
       if (preview) preview.hidden = tab.sourceMode !== 'preview';
-      previewButton.setAttribute('aria-pressed', String(tab.sourceMode === 'preview'));
-      rawButton.setAttribute('aria-pressed', String(tab.sourceMode === 'raw'));
-      // 원본에서만 쓰는 단추(선택한 줄 붙여넣기)는 미리보기에서 숨긴다.
-      attach.hidden = tab.sourceMode === 'preview';
+      for (const [name, node] of [['preview', previewButton], ['raw', rawButton], ['edit', editButton]]) node.setAttribute('aria-pressed', String(tab.sourceMode === name));
+      // 원본에서만 쓰는 단추(선택한 줄 붙여넣기)는 다른 보기에서 숨긴다.
+      attach.hidden = tab.sourceMode !== 'raw';
+      showSaved();
       host.dataset.sourceMode = tab.sourceMode;
-      const next = tab.sourceMode === 'raw' ? scroll : preview;
+      const next = viewOf(tab.sourceMode);
       if (old && next && next !== old) {
         next.scrollTop = fraction * Math.max(0, next.scrollHeight - next.clientHeight);
         if (readingLine && next === scroll) scroll.scrollTop = 18 * (readingLine - 1);
