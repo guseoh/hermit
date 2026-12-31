@@ -7,7 +7,9 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
   };
   const click = async selector => {
-    const [x, y] = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+    const [x, y, width] = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2, box.width]; })()`);
+    // 숨은 단추의 자리는 (0,0)이다. 엉뚱한 곳을 누르고 기다리는 대신 까닭을 바로 알린다.
+    assert.ok(width > 0, `${selector}가 보이지 않습니다(칸 ${await evaluate('leaves().length')}개, 왼쪽 ${await evaluate('document.body.dataset.left')})`);
     for (const type of ['mousePressed', 'mouseReleased']) await command('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x, y });
   };
   const sizes = () => evaluate('JSON.stringify([...panes.values()].map(pane => [pane.id, pane.ptyResizes ?? 0, pane.terminal.cols, pane.terminal.rows]))');
