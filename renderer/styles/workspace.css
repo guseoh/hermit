@@ -86,6 +86,21 @@
   font-size: var(--text-chat-size, var(--text-base, 15px));
   line-height: var(--text-chat-lh, 26px);
 }
+/* 목록·인용·표도 문단과 같은 크기와 줄 높이로 읽는다. 낱말은 어절에서 꺾고, 긴 경로만 칸 끝에서 꺾는다. */
+.agent-chat-tab .chat-md-host { overflow-wrap: anywhere; }
+.agent-chat-tab .chat-md-para { margin: 8px 0; }
+.agent-chat-tab .chat-md-host :is(.chat-md-list, .chat-md-quote) {
+  margin: 8px 0;
+  font-size: var(--text-chat-size);
+  line-height: var(--text-chat-lh);
+}
+.agent-chat-tab .chat-md-list li + li { margin-top: 4px; }
+.agent-chat-tab .chat-md-heading { margin: 20px 0 6px; line-height: var(--text-chat-lh); }
+.agent-chat-tab .chat-md-host > :first-child { margin-top: 0; }
+.agent-chat-tab .chat-md-host > :last-child { margin-bottom: 0; }
+.agent-chat-tab .chat-md-host table { font-size: var(--text-sm); line-height: 1.6; overflow-wrap: break-word; }
+/* 줄이 꺾인 코드 조각은 조각마다 상자를 닫고, 코드가 든 줄도 다른 줄과 높이가 같다. */
+.agent-chat-tab .chat-md-host :not(pre) > code { line-height: 1; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .chat-timeline .chat-code-block {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);

@@ -789,6 +789,7 @@ async function saveNoteBeforeClose(tab, reveal) {
 }
 
 async function closeDocumentTab(tab) {
+  if (tab.beforeClose && !await tab.beforeClose()) return false;
   if (tab.icon === 'note') {
     const closable = await saveNoteBeforeClose(tab, () => {
       if (tab.workArea && panelTree.contains(tab.workArea.panel)) activateWorkAreaTab(tab);
@@ -1402,7 +1403,7 @@ window.scratchNotes = (() => {
 })();
 
 function showNote(note, area) {
-  // 스크래치 메모는 아래 서랍이 아니라 지금 작업 영역의 일반 탭으로 연다(2026-12-20). 이름만 '제목 없는 메모 n'으로 다르다.
+  // 'scratch'는 옛 이름이다. 노트는 한 가지이고 지금 작업 영역의 탭으로 연다.
   if (area === 'scratch') area = workAreaFor();
   const existing = noteTabs.get(note.id) ?? [...noteTabs.values()].find(t => note.file && t.file && terminalFolderKey(t.file) === terminalFolderKey(note.file));
   if (existing) {
@@ -1421,7 +1422,8 @@ function showNote(note, area) {
 
 let noteExitPending = false;
 window.addEventListener('beforeunload',event=>{
-  if (![...noteTabs.values()].some(t=>t.dirty && !t.discarded && (t.file || t.text.trim()))) return;
+  const files = leaves().flatMap(leaf=>[...(leaf.workArea?.tabs ?? [])]).filter(t=>t.beforeClose && t.dirty);
+  if (!files.length && ![...noteTabs.values()].some(t=>t.dirty && !t.discarded && (t.file || t.text.trim()))) return;
   event.preventDefault();
   event.returnValue = false;
   if (noteExitPending) return;
@@ -1432,6 +1434,7 @@ window.addEventListener('beforeunload',event=>{
         if (!t.dirty || t.discarded) continue;
         if (!await saveNoteBeforeClose(t,()=>revealNote(t))) return;
       }
+      for (const t of files) if (!await t.beforeClose()) return;
       window.close();
     } finally {noteExitPending=false;}
   },0);
@@ -1489,7 +1492,7 @@ const floatingNotes = (() => {
   strip.setAttribute('aria-label', '떠 있는 노트');
   const add = button('', () => newNote());
   add.className = 'icon-button';
-  add.title = add.ariaLabel = '새 Markdown 노트';
+  add.title = add.ariaLabel = '새 노트';
   setPanelIcon(add, 'plus');
   const tools = toolElement('div', '', 'floating-notes-tools');
   const maximize = button('', () => dock());
@@ -1589,12 +1592,11 @@ const floatingNotes = (() => {
   return { show, close: closeNote, remove, panel };
 })();
 
-// 새 노트: 작업 영역(새 탭 메뉴)에서 부르면 그 영역의 탭으로, 아니면(스크래치·명령 팔레트의 빠른 메모) 플로팅 창으로 연다.
+// 새 노트: 작업 영역을 주면 그 영역의 탭으로, 아니면 떠 있는 창으로 연다.
 function newNote(area) {
-  let n=1;
   const titles = new Set([...noteTabs.values()].map(tab=>tab.name));
-  while (titles.has('제목 없는 메모 '+n)) n++;
-  const name = area === 'scratch' ? '제목 없는 메모 '+n : '제목 없는 노트';
+  let name = '제목 없는 노트';
+  for (let n = 2; titles.has(name); n++) name = '제목 없는 노트 ' + n;
   return showNote({ id: crypto.randomUUID(), name, emptyTitle:name, text: '', cwd: reviewCwd() }, area);
 }
 async function openMarkdownFile(area) {

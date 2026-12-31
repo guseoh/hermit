@@ -71,12 +71,14 @@ function countLabel(tools) {
   return [[files, `파일 ${files}개 읽음`], ...[[tool => tool.kind === 'read' && !tool.files.length, '읽기'], [tool => tool.kind === 'search', '검색'], [tool => tool.kind === 'execute', '명령'], [tool => !['read', 'search', 'execute'].includes(tool.kind), '도구']]
     .map(([test, name]) => { const n = count(test); return [n, name === '명령' ? `명령 ${n}번 실행` : `${name} ${n}번`]; })].filter(([n]) => n).map(([, text]) => text).join(', ');
 }
+const waitedMs = asks => asks.filter(ask => ask.closedAt).reduce((sum, ask) => sum + ask.closedAt - ask.at, 0);
 /** 묶음에 걸린 시간. 사용자의 답을 기다린 시간은 뺀다. 시각을 모르면 0. */
 function groupMs(tools, asks) {
   if (!tools.length || tools.some(tool => !tool.at || !tool.endedAt)) return 0;
-  const waited = asks.filter(ask => ask.closedAt).reduce((sum, ask) => sum + ask.closedAt - ask.at, 0);
-  return Math.max(0, Math.max(...tools.map(tool => tool.endedAt)) - Math.min(...tools.map(tool => tool.at)) - waited);
+  return Math.max(0, Math.max(...tools.map(tool => tool.endedAt)) - Math.min(...tools.map(tool => tool.at)) - waitedMs(asks));
 }
+/** 도는 묶음의 시간을 어디부터 셀지. 끝났을 때의 값(groupMs)과 이어지게 기다린 만큼 미룬다. 모르면 0. */
+const groupSince = (tools, asks) => tools.length && tools.every(tool => tool.at) ? Math.min(...tools.map(tool => tool.at)) + waitedMs(asks) : 0;
 function stepsPiece(group, askOf, thinking) {
   const items = group.map(entry => entry.item), tools = items.filter(item => item.type === 'tool'), asks = tools.map(askOf).filter(Boolean);
   const steps = group.map(({ item, index }) => stepOf(item, index, item.type === 'tool' ? askOf(item) : null));
@@ -85,7 +87,7 @@ function stepsPiece(group, askOf, thinking) {
   const label = now ? [waiting ? '승인 기다림' : now.verb + ' 중', now.target].filter(Boolean).join(' · ')
     : !tools.length ? (thinking ? '생각하는 중' : '생각함')
       : only ? [only.verb, only.target].filter(Boolean).join(' ') : countLabel(tools.filter(tool => tool.status !== 'denied')) || '도구';
-  return { type: 'steps', key: steps[0].key, refs: [...items, ...asks, thinking], label, live: Boolean(now) || thinking, waiting, failed, denied: tools.filter(tool => tool.status === 'denied').length, stopped: tools.filter(tool => tool.status === 'stopped').length, ms: groupMs(tools, asks), steps };
+  return { type: 'steps', key: steps[0].key, refs: [...items, ...asks, thinking], label, live: Boolean(now) || thinking, waiting, failed, denied: tools.filter(tool => tool.status === 'denied').length, stopped: tools.filter(tool => tool.status === 'stopped').length, ms: groupMs(tools, asks), since: now && !waiting ? groupSince(tools, asks) : 0, steps };
 }
 
 // ── 턴

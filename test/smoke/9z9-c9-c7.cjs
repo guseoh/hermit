@@ -1,5 +1,5 @@
 // C9 Markdown 미리보기와 C7 새 셸·설정 찾기(고도화 #22).
-// - .md 소스 탭은 미리보기가 기본이고 [미리보기 | 원본]으로 바꾼다. 경로:줄로 열면 원본의 그 줄. 저장·복원에 보기 방식이 남는다.
+// - .md 소스 탭은 미리보기가 기본이고 [미리보기 | 원본 | 편집]으로 바꾼다. 경로:줄로 열면 원본의 그 줄. 저장·복원에 보기 방식이 남는다.
 // - 미리보기의 상대 링크는 앱 안에서 열고, 작업 폴더 밖 링크·이미지는 열지 않는다. 이미지는 blob URL로 띄우고 탭을 닫으면 해제한다.
 // - + 툴팁에 다음 Ctrl+T가 열 프로필·폴더. '새 탭' 창의 [셸 다시 찾기]와 WSL 배포판 찾기. 설정 검색 동의어.
 module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
@@ -21,7 +21,7 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, 
   const doc = `${current}.host`;
   assert.equal(await evaluate(`${doc}.dataset.sourceMode`), 'preview');
   assert.equal(await evaluate(`${doc}.querySelector('.source-scroll').hidden && !${doc}.querySelector('.source-preview').hidden`), true);
-  assert.deepEqual(await evaluate(`[...${doc}.querySelectorAll('.source-mode button')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))`), ['미리보기:true', '원본:false']);
+  assert.deepEqual(await evaluate(`[...${doc}.querySelectorAll('.source-mode button')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))`), ['미리보기:true', '원본:false', '편집:false']);
   assert.equal(await evaluate(`${doc}.querySelector('.source-preview h1')?.textContent`), '안내 문서');
   assert.equal(await evaluate(`!!${doc}.querySelector('.source-preview table')`), true);
   await waitFor(() => evaluate(`${doc}.querySelector('.source-preview img.md-image-img')?.naturalWidth === 1`), 'local image loads');

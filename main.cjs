@@ -901,6 +901,7 @@ app.whenReady().then(() => {
   });
   handle('files-search', (root, query, options) => files.searchText(root, query, options));
   handle('files-read', (root, relative) => files.readText(root, relative));
+  handle('files-write-markdown', (root, relative, text, options) => files.writeMarkdown(root, relative, text, options));
   handle('files-read-bytes', (root, relative, options) => files.readBytes(root, relative, options));
   // F3·F8 외부 앱으로 열기·탐색기에서 보기: 작업 폴더 안의 파일만. 실행되는 형식(exe·스크립트·바로 가기)은 기본 앱으로 열지 않는다.
   handle('files-open-default', async (root, relative) => {

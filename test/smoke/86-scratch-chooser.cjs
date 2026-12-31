@@ -19,7 +19,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
 
   // 사용 중에는 현재 탭을 유지하고 소형 메뉴를 연다.
   await evaluate('byId("open-terminal").click(); 0');
-  assert.equal(await evaluate('contextMenu.matches(":popover-open") && contextMenu.innerText.includes("새 Markdown 메모") && byId("empty-terminal").hidden'),true);
+  assert.equal(await evaluate('contextMenu.matches(":popover-open") && contextMenu.innerText.includes("새 노트") && byId("empty-terminal").hidden'),true);
   assert.equal(await evaluate('dockTabs().length'),1);
   await shot('scratch-add-menu');
   await evaluate('contextMenu.hidePopover(); openScratchChooser(); 0');

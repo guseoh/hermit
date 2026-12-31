@@ -273,7 +273,7 @@ async function launch(item, { folder, view, model, effort, request, target }) {
   if (item.kind === 'template') return window.hermitTodos.startTemplate(window.hermitTodos.templates().find(template => template.id === item.template), { folder });
   if (item.kind === 'todo') return window.hermitTodos.edit(null, folder);
   if (item.kind === 'remote') return window.hermitRemoteUi.openRemoteStartDialog();
-  return { 'tool:note': () => newNote(target), 'tool:scratch-note': () => newNote('scratch'), 'tool:open-note': () => showMarkdownNotes('scratch'), 'tool:memo': () => showPlanner(), 'tool:scratch-shell': () => newDockTerminal(), 'tool:preview': () => openPreviewPanel(target) }[item.id]?.();
+  return { 'tool:note': () => newNote(target), 'tool:open-note': () => showMarkdownNotes(target), 'tool:memo': () => showPlanner(), 'tool:scratch-shell': () => newDockTerminal(), 'tool:preview': () => openPreviewPanel(target) }[item.id]?.();
 }
 
 function onKey(event) {

@@ -171,7 +171,35 @@ async function readText(root, relative) {
   if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error('2MB 이하 텍스트 파일만 열 수 있습니다.');
   const bytes = await fs.readFile(real);
   if (bytes.includes(0)) throw new Error('바이너리 파일입니다.');
-  return { path: rel.split(path.sep).join('/'), text: bytes.toString('utf8') };
+  const text = bytes.toString('utf8');
+  // UTF-8이 아니면 깨진 글자로 읽힌다. 그대로 저장하면 원문을 잃으므로 고칠 수 없다고 알린다.
+  return { path: rel.split(path.sep).join('/'), text, ...(Buffer.from(text, 'utf8').equals(bytes) ? {} : { utf8: false }) };
+}
+
+const lf = text => text.replace(/\r\n/g, '\n');
+/**
+ * 작업 폴더 안의 Markdown을 고쳐 쓴다. base는 편집을 시작할 때 읽은 글이다.
+ * 그 사이 파일이 바뀌었으면(에이전트가 고쳤거나 지웠으면) 쓰지 않고 지금 글을 돌려준다. 줄 끝(CRLF·LF)은 파일의 것을 따른다.
+ */
+async function writeMarkdown(root, relative, text, { base: read = '' } = {}) {
+  const folder = await resolveRoot(root);
+  const { target } = inside(folder, relative);
+  if (!/\.(md|markdown)$/i.test(target)) throw new Error('Markdown 파일만 고칠 수 있습니다.');
+  if (typeof text !== 'string' || Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('2MB 이하의 글만 저장할 수 있습니다.');
+  const real = await fs.realpath(target).catch(() => null);
+  if (!real) throw new Error('파일이 없습니다. 지워졌거나 옮겨졌습니다.');
+  inside(folder, path.relative(folder, real)); // 바로 가기가 폴더 밖을 가리키면 막는다
+  if (!/\.(md|markdown)$/i.test(real)) throw new Error('Markdown 파일만 고칠 수 있습니다.');
+  const now = await readText(root, relative);
+  if (now.utf8 === false) throw new Error('UTF-8이 아닌 파일은 고칠 수 없습니다.');
+  if (lf(now.text) !== lf(String(read))) return { conflict: true, text: now.text };
+  const crlf = (now.text.match(/\r\n/g) ?? []).length, all = (now.text.match(/\n/g) ?? []).length;
+  const next = crlf * 2 > all ? lf(text).replace(/\n/g, '\r\n') : lf(text);
+  if (next === now.text) return { conflict: false, text: next };
+  const temp = `${real}.hermit-${process.pid}-${Date.now()}.tmp`;
+  try { await fs.writeFile(temp, next, 'utf8'); await fs.rename(temp, real); }
+  catch (error) { await fs.rm(temp, { force: true }).catch(() => {}); throw error; }
+  return { conflict: false, text: next };
 }
 
 // ── F2 바이트 읽기(files-read-bytes, git-blob 공용) ─────────────────────────────
@@ -324,4 +352,4 @@ async function resolveFile(root, relative) {
   return real;
 }
 
-module.exports = { listDirectory, searchText, readText, readBytes, byteResult, sniffKind, magicKind, extensionKind, kindLimits, canOpenExternally, resolveFile, findRipgrep, maxMatches };
+module.exports = { listDirectory, searchText, readText, writeMarkdown, readBytes, byteResult, sniffKind, magicKind, extensionKind, kindLimits, canOpenExternally, resolveFile, findRipgrep, maxMatches };
