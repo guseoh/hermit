@@ -163,6 +163,8 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
     assert.deepEqual(diff,[last[0],true]);
     console.log('G2',JSON.stringify({base,linkAttempts,linkMisses,submits:fake.submits().length,last:diff[0]}));
   } finally {
+    // 나눈 칸을 남기면 칸이 셋이 되어 1440폭에서도 왼쪽 목록이 띠로 접힌다. 뒤 시나리오는 목록의 단추를 누른다.
+    await evaluate('(async()=>{const tab=window.__g2?.split?.tab;if(tab)await closeWorkAreaItems([tab]);return true})()').catch(()=>{});
     await command('Emulation.clearDeviceMetricsOverride');
     await evaluate(`(()=>{if(!window.__g2)return;const {exe,mode}=__g2;
       localStorage.setItem('agent-exe-claude',exe);hermitInitialPrompt.set(mode);return true})()`);
