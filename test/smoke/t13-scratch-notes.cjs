@@ -1,4 +1,4 @@
-// 스크래치 메모(2026-12-20): 스크래치 노트는 지금 작업 영역의 일반 탭으로 임시 메모를 연다(아래 서랍을 쓰지 않는다).
+// 스크래치에서 만든 노트(2026-12-20): 지금 작업 영역의 일반 탭으로 연다(아래 서랍을 쓰지 않는다). 이름도 노트 하나다(2026-12-31).
 // 같은 파일을 다시 열면 새 탭을 만들지 않고, 저장에 실패하면 닫지 않고 내용을 지킨다.
 module.exports = async ({evaluate,assert,profile,path}) => {
   const result = await evaluate(`(async()=>{
@@ -9,7 +9,7 @@ module.exports = async ({evaluate,assert,profile,path}) => {
     await t.setView('source');
     const e=t.host.querySelector('.note-source');
     const out=[panes.size-count,noteTabs.size-total,!!t.workArea,t.workArea===workAreaFor(),t.workArea?.current===t,
-      byId('floating-terminal').hidden,t.name.startsWith('제목 없는 메모'),!currentPane()];
+      byId('floating-terminal').hidden,t.name.startsWith('제목 없는 노트'),!currentPane()];
     e.value='한글 초안';
     e.dispatchEvent(new Event('input',{bubbles:true}));
     const save=t.flushSave;

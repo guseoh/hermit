@@ -40,6 +40,10 @@ test('검색: 숨긴 셸과 템플릿도 찾고, 없으면 빈 목록이다', as
   assert.deepEqual(find('환불'), ['template:t1']);
   assert.deepEqual(find('셸 명령'), ['shell:cmd']);
   assert.deepEqual(find('zzz'), []);
+  // 노트는 한 가지다. 옛 이름(스크래치·메모)으로 찾아도 같은 '노트'가 나온다.
+  const tools = query => startGroups({ surface: 'tab', profiles, query }).groups.find(group => group.id === 'tools')?.items.map(item => item.name) ?? [];
+  assert.deepEqual(tools('').filter(name => name.includes('노트')), ['노트', '노트 파일 열기']);
+  assert.ok(tools('스크래치 메모').includes('노트'));
 });
 
 test('마지막 단추는 실제로 일어날 일을 말한다', async () => {

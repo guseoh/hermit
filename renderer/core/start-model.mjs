@@ -47,8 +47,8 @@ export function startGroups({ surface = 'task', profiles = [], defaultShell = 'p
     ...templates.map(template => ({ id: 'template:' + template.id, kind: 'template', template: template.id, name: template.name, detail: '내 템플릿', search: 'template 템플릿' })),
     { id: 'todo', kind: 'todo', name: '할 일 적어 두기', detail: '시작하지 않고 목록에 남깁니다', search: 'todo 할 일 메모' }] });
   else groups.push({ id: 'tools', name: '도구', items: [
-    { id: 'tool:note', kind: 'tool', name: '노트', search: 'markdown note 새 노트' }, { id: 'tool:scratch-note', kind: 'tool', name: '스크래치 노트', search: 'scratch memo 메모' },
-    { id: 'tool:open-note', kind: 'tool', name: '노트 파일 열기', search: 'markdown open 열기' }, { id: 'tool:memo', kind: 'tool', name: '작업 메모', search: 'planner memo 플래너' },
+    { id: 'tool:note', kind: 'tool', name: '노트', search: 'markdown note 새 노트 스크래치 메모 scratch memo' },
+    { id: 'tool:open-note', kind: 'tool', name: '노트 파일 열기', search: 'markdown open 열기' }, { id: 'tool:memo', kind: 'tool', name: '작업 메모', detail: '지금 작업에 붙는 노트', search: 'planner memo 플래너' },
     { id: 'tool:scratch-shell', kind: 'tool', name: '스크래치 셸', search: 'scratch shell 홈' }, { id: 'tool:preview', kind: 'tool', name: '웹 미리보기', search: 'web preview browser 브라우저' }] });
   if (remote) groups.push({ id: 'remote', name: '원격', items: [{ id: 'remote', kind: 'remote', name: '원격 실행', detail: 'SSH', search: 'remote ssh 서버 wsl' }] });
 

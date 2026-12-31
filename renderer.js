@@ -2456,8 +2456,8 @@ byId('open-terminal').onclick = event => {
   renderScratchChooser();
   menu([
     ['새 터미널 ›',()=>menu(choices('scratch-shell-choices'))],
-    ['새 Markdown 메모',()=>newNote('scratch')],
-    ['기존 메모 열기',()=>showMarkdownNotes('scratch')],
+    ['새 노트',()=>newNote(workAreaFor())],
+    ['노트 열기',()=>showMarkdownNotes()],
     null,['에이전트 실행 ›',()=>menu(choices('scratch-agent-choices'))],
     ['웹 미리보기 · 작업 영역',()=>openPreviewPanel()],
     ...window.scratchNotes.recent()
