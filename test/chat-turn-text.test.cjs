@@ -21,3 +21,21 @@ test('빈 메시지와 같은 메시지 반복은 무시한다', async () => {
   assert.equal(mergeMessageText('답', '답', false), '답');
   assert.equal(mergeMessageText('', '첫 답', false), '첫 답');
 });
+
+test('도구를 쓰고 나서 온 글은 새 문단으로 시작한다(제목·목록이 앞 문장에 붙지 않게)', async () => {
+  const { appendDelta } = await import('../renderer/core/chat-turn-text.mjs');
+  const { parseBlocks } = await import('../renderer/core/markdown.mjs');
+  const joined = appendDelta('먼저 확인하겠습니다.', '## 원인', true);
+  assert.deepEqual(joined, { text: '먼저 확인하겠습니다.\n\n## 원인', fresh: false });
+  assert.deepEqual(parseBlocks(joined.text).map(block => block.type), ['paragraph', 'heading']);
+  // 같은 메시지의 조각은 그대로 잇는다. 낱말 가운데서 끊겨 와도 줄을 넣지 않는다.
+  assert.equal(appendDelta('확인하겠', '습니다.', false).text, '확인하겠습니다.');
+  assert.equal(appendDelta('', '첫 글', true).text, '첫 글');
+});
+
+test('빈 조각이 먼저 와도 빈 줄은 한 번만 넣고, 목록의 들여쓰기는 지킨다', async () => {
+  const { appendDelta } = await import('../renderer/core/chat-turn-text.mjs');
+  const blank = appendDelta('앞 글\n', '\n\n', true);
+  assert.deepEqual(blank, { text: '앞 글\n', fresh: true });
+  assert.equal(appendDelta(blank.text, '\n  - 하위', blank.fresh).text, '앞 글\n\n  - 하위');
+});

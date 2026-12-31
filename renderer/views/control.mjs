@@ -7,6 +7,7 @@
 // 보이지 않으면 그리지 않는다. 시간 띠는 상태가 바뀔 때와 30초마다만 다시 그린다.
 /* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane, liveRuns, api */
 import { stateName } from '../core/state-names.mjs';
+import { liveTime } from '../ui/live-time.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { controlCounts, controlViews, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, splitFlow, stepNote, stepState, stepTime, taskBlocks, timeTicks, todayStats } from '../core/control-model.mjs';
 import { agentResults, flowWork, RESULT_DAYS } from '../core/agent-results.mjs';
@@ -103,7 +104,7 @@ function runCard({ run, dag }, items, asked) {
   const live = [run.status, run.currentIndex, run.updatedAt].join('|');
   return el('section', { class: 'ct-run', data: { key, linear }, 'aria-label': runTitle(run) },
     el('header', { class: 'ct-run-head' }, el('strong', {}, runTitle(run)), el('span', {}, runWhere(run)),
-      el('span', { class: 'ct-gap' }), Number.isFinite(started) ? el('span', { class: 'ct-run-time' }, spanText(Date.now() - started)) : null,
+      el('span', { class: 'ct-gap' }), started > 0 ? liveTime(el('span', { class: 'ct-run-time' }), started, { format: 'span' }) : null,
       asked.has(run.id) ? null : el('span', { class: 'ct-run-acts', data: { live } }, runActions(run, dag))),
     el('div', { class: 'ct-steps' }, flow));
 }
@@ -178,7 +179,7 @@ function runRow({ run, dag }) {
   return el('div', { class: 'ct-row', role: 'listitem', data: { key, state } },
     el('button', { class: 'ct-name', data: { act: 'run-record' }, title: [runTitle(run), text, next].filter(Boolean).join('\n') }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, text))),
     laneNode(runBlocks(run), `${runTitle(run)}의 최근 한 시간`),
-    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), el('span', {}, Number.isFinite(started) ? spanText(Date.now() - started) : '')));
+    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), started > 0 ? liveTime(el('span'), started, { format: 'span' }) : el('span')));
 }
 // ── 오늘 ────────────────────────────────────────────────────────────────
 // 끝난 실행까지 세려면 main의 기록을 읽어야 한다. 흐름을 보는 동안 30초에 한 번만 읽는다.

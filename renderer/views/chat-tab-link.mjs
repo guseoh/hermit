@@ -2,7 +2,7 @@
 // 요소를 직접 만들거나 찾지 않는다. 화면은 chat.view(chat-tab-view.mjs)와 chat.input(chat-tab-input.mjs)에 시킨다.
 import { ownTitle } from '../core/chat-title.mjs';
 import { composePayload } from '../core/composer-queue.mjs';
-import { mergeMessageText } from '../core/chat-turn-text.mjs';
+import { appendDelta, mergeMessageText } from '../core/chat-turn-text.mjs';
 import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
 import { confirmFirstSend, providersReady } from './provider-ui.mjs';
@@ -263,7 +263,7 @@ export function createChatLink(chat) {
       if (!last || last.status !== 'streaming' || chat.currentTurn) return;
       last.assistantText = ev.trimmed ? '— 앞부분 출력 누락 —\n\n' : '';
       last.tools = [];
-      last.sawDelta = false;
+      last.sawDelta = last.freshText = false;
       chat.currentTurn = last;
       setStreaming(true);
       chat.view.scheduleTurnRender(last);
@@ -293,10 +293,14 @@ export function createChatLink(chat) {
     const turn = chat.currentTurn;
     if (!turn) return;
     if (ev.type === 'delta') {
-      turn.assistantText += ev.text;
+      const joined = appendDelta(turn.assistantText, ev.text, turn.freshText);
+      turn.assistantText = joined.text;
+      turn.freshText = joined.fresh;
       turn.sawDelta = true;
       chat.view.scheduleTurnRender(turn);
     } else if (ev.type === 'message-text') {
+      // 방금 흘려 받은 메시지가 끝났다. 하위 에이전트의 완성 메시지는 지금 흐르는 글과 다르므로 문단을 끊지 않는다.
+      if (turn.sawDelta && ev.text.trim() && turn.assistantText.trimEnd().endsWith(ev.text.trim())) turn.freshText = true;
       turn.assistantText = mergeMessageText(turn.assistantText, ev.text, turn.sawDelta);
       chat.view.scheduleTurnRender(turn);
     } else if (ev.type === 'tool-start') {
@@ -313,6 +317,7 @@ export function createChatLink(chat) {
           }
         }
       } else {
+        if (!parentId) turn.freshText = true;
         turn.tools.push({
           id: ev.id,
           name: ev.name,

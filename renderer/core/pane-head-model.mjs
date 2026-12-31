@@ -32,7 +32,8 @@ export function paneHeadModel({ item = null, run = null, canApprove = false, can
   }
   if (item.state === 'starting') return { kind: 'starting', text: label, code: false, actions: [] };
   if (shell) {
-    if (item.commandRunning) return { kind: 'working', text: [item.commandRunning.text, spanText(now - item.commandRunning.at)].filter(Boolean).join(' · '), code: false, actions: ['interrupt'] };
+    if (item.commandRunning) return { kind: 'working', text: [item.commandRunning.text, spanText(now - item.commandRunning.at)].filter(Boolean).join(' · '), code: false, actions: ['interrupt'],
+      ...(item.commandRunning.at > 0 ? { since: item.commandRunning.at, before: item.commandRunning.text ? item.commandRunning.text + ' · ' : '' } : {}) };
     const result = item.lastResult;
     return { kind: 'idle', text: result ? ['종료 코드 ' + (result.exitCode ?? 0), durationText(result.duration)].filter(Boolean).join(', ') : '', code: false, actions: [] };
   }

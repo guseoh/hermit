@@ -9,3 +9,12 @@ export function mergeMessageText(current, text, sawDelta) {
   if (base.trimEnd().endsWith(next.trim())) return base;
   return `${base.trimEnd()}\n\n${next}`;
 }
+
+// 흘러오는 조각을 잇는다. 도구를 쓰고 나서 온 글은 다른 메시지다(fresh). 그냥 붙이면 "확인하겠습니다.## 원인"처럼 한 줄이 되어
+// 뒤 글의 제목·목록·표가 깨지므로 빈 줄로 나눈다. 돌려주는 fresh: 글자가 아직 안 와서 다음 조각에서 나눠야 하는지.
+export function appendDelta(current, delta, fresh) {
+  const base = String(current ?? ''), next = String(delta ?? '');
+  if (!fresh || !base.trim()) return { text: base + next, fresh: false };
+  if (!next.trim()) return { text: base, fresh: true };
+  return { text: base.trimEnd() + '\n\n' + next.replace(/^(?:[ \t]*\r?\n)+/, ''), fresh: false };
+}
