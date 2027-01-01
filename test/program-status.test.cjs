@@ -147,3 +147,54 @@ test('실제 ConPTY: 자식 프로그램이 물으면 답이 도착하고 상태
   assert.match(Buffer.from(/GOT\[([0-9a-f]+)\]/.exec(out)[1], 'hex').toString('latin1'), /\x1b\]7501;\?(?:\x07|\x1b\\)/);
   assert.deepEqual([states[0].state, states[0].app, states[0].message], ['working', 'probe', 'hi']);
 });
+
+// 시스템 ConPTY는 win32-input-mode 키를 한 번 받으면 뒤에 홀로 온 ESC를 넘기지 않는다. 답장을 보낸 터미널에서는 Esc도 같은 형식으로 보낸다.
+const escKey = '\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_';
+test('Windows에서 답한 뒤에는 홀로 온 Esc만 키 입력 형식으로 바꾼다', () => {
+  const w = harness({ platform: 'win32' });
+  w.status.input('\x1b');
+  assert.deepEqual(w.writes, ['\x1b'], '답하기 전에는 그대로');
+  w.status.feed(osc('?'));
+  w.writes.length = 0;
+  for (const text of ['\x1b', '\x1b\x1b', '\x1b[C', '\x1bb', 'a', '\r', '\x1b[200~글\x1b[201~']) w.status.input(text);
+  assert.deepEqual(w.writes, [escKey, escKey + escKey, '\x1b[C', '\x1bb', 'a', '\r', '\x1b[200~글\x1b[201~']);
+});
+
+test('답장이 키 입력 형식으로 나가지 않았으면 Esc를 바꾸지 않는다', () => {
+  for (const options of [{ platform: 'linux' }, { platform: 'win32', enabled: false }]) {
+    const a = harness(options);
+    a.status.feed(osc('?'));
+    a.writes.length = 0;
+    a.status.input('\x1b');
+    assert.deepEqual(a.writes, ['\x1b'], JSON.stringify(options));
+  }
+  const writes = [];
+  let broken = true;
+  const status = createProgramStatus({ write: text => { if (broken) throw Error('closed'); writes.push(text); }, platform: 'win32', enabled: true });
+  status.feed(osc('?'));
+  broken = false;
+  status.input('\x1b');
+  assert.deepEqual(writes, ['\x1b'], '답장 쓰기가 실패했을 때');
+});
+
+test('실제 ConPTY: 상태 물음에 답한 뒤에도 Esc가 프로그램에 닿는다', { skip: process.platform !== 'win32' && 'Windows 전용' }, async () => {
+  const pty = require('node-pty');
+  const child = `process.stdin.setRawMode(true);let g='';process.stdin.on('data',d=>{const s=d.toString('latin1');if(g!==null){g+=s;if(/7501;\\?(\\x07|\\x1b\\\\)$/.test(g)){g=null;process.stdout.write('ANSWERED')}}else process.stdout.write('KEY['+Buffer.from(s,'latin1').toString('hex')+']')});process.stdout.write('\\x1b]7501;?\\x1b\\\\')`;
+  const session = pty.spawn(process.execPath, ['-e', child], { cwd: __dirname, cols: 200, rows: 30, name: 'xterm-256color', env: process.env });
+  let out = '', check = () => {};
+  const status = createProgramStatus({ write: text => session.write(text), enabled: true });
+  session.onData(data => { out += data; status.feed(data); check(); });
+  const wait = (pattern, label) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error(label + ': ' + JSON.stringify(out.slice(-300)))), 10000);
+    check = () => { if (pattern.test(out)) { clearTimeout(timer); resolve(); } };
+    check();
+  });
+  try {
+    await wait(/ANSWERED/, '답이 도착하지 않음');
+    status.input('\x1b');
+    await wait(/KEY\[1b\]/, 'Esc가 도착하지 않음');
+    status.input('\x1b[C');
+    await wait(/KEY\[1b5b43\]/, '방향키가 도착하지 않음');
+  } finally { status.dispose(); try { session.kill(); } catch {} }
+  assert.deepEqual(out.match(/KEY\[[0-9a-f]+\]/g), ['KEY[1b]', 'KEY[1b5b43]'], '한 번 누르면 한 번만 닿는다');
+});

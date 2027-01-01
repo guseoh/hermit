@@ -42,6 +42,8 @@ function parseReport(body) {
 
 // 시스템 ConPTY는 날것으로 쓴 OSC를 프로그램에 넘기지 않는다. 글자마다 키 입력(win32-input-mode)으로 바꾸면 도착한다.
 const asKeys = text => [...text].map(ch => '\x1b[0;0;' + ch.charCodeAt(0) + ';1;0;1_').join('');
+// 시스템 ConPTY는 그 형식을 한 번 받으면 뒤에 홀로 온 ESC를 넘기지 않고 붙잡아 둔다. 그 터미널에는 Esc도 키 입력(누름·뗌)으로 보낸다.
+const ESC_KEY = '\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_';
 
 // 조각의 끝이 신호의 앞부분이면 그 자리, 아니면 -1.
 function partialStart(text) {
@@ -52,7 +54,7 @@ function partialStart(text) {
 /** 터미널 하나. feed로 출력을 흘려 넣는다. onState에는 { state, kind, app, message, at }가 온다(state 'clear'는 지움). */
 function createProgramStatus({ write, onState = () => {}, now = Date.now, platform = process.platform, enabled = process.env.HERMIT_PROGRAM_STATUS !== '0',
   setTimer = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; }, clearTimer = clearTimeout }) {
-  let carry = '', current = null, last = '', timer = null, held = null, ended = false;
+  let carry = '', current = null, last = '', timer = null, held = null, ended = false, sentKeys = false;
   const replied = [], reported = [];
   const allow = (times, limit) => {
     const at = now();
@@ -63,7 +65,8 @@ function createProgramStatus({ write, onState = () => {}, now = Date.now, platfo
   function reply(end) {
     if (!allow(replied, REPLIES)) return;
     const text = START + '?' + end;
-    try { write(platform === 'win32' ? asKeys(text) : text); } catch { /* 이미 끝난 터미널 */ }
+    const keys = platform === 'win32';
+    try { write(keys ? asKeys(text) : text); sentKeys ||= keys; } catch { /* 이미 끝난 터미널 */ }
   }
   // 신호가 쏟아지면 잠시 모았다가 마지막 상태만 알린다.
   function announce(record) {
@@ -113,6 +116,8 @@ function createProgramStatus({ write, onState = () => {}, now = Date.now, platfo
       const rest = text.slice(from), at = partialStart(rest);
       if (at >= 0) carry = rest.slice(at);
     },
+    // 이 터미널에 보내는 입력은 모두 여기를 지난다. ESC로만 된 입력이 아니면 그대로 쓴다.
+    input(text) { write(sentKeys && /^\x1b+$/.test(text) ? ESC_KEY.repeat(text.length) : text); },
     current: () => current,
     dispose() { ended = true; held = null; if (timer !== null) clearTimer(timer); timer = null; }
   };

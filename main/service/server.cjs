@@ -328,7 +328,7 @@ function createService({
     ptys.set(id, pty);
     pump.attach(id, session);
     lease.start(session.pid, {
-      input: text => session.write(text), resize: (c, r) => { session.resize(c, r); pty.cols = c; pty.rows = r; },
+      input: text => pty.program.input(text), resize: (c, r) => { session.resize(c, r); pty.cols = c; pty.rows = r; },
       interrupt: () => session.write('\x03'),
       cancel: () => { if (!lease.beginStop()) return; try { session.kill(); } catch {} }
     });
