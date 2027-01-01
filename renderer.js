@@ -2753,7 +2753,7 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
 
 // 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
-const sidebarAuto = {}; // id → { wanted: 사용자가 펼쳐 두기로 했나, set: 저장하지 않고 접기·펼치기 }
+const sidebarAuto = {}; // 패널을 둘지와 목록이 펼쳐졌는지를 구분한다. 좁은 띠에는 목록이 없다.
 let forcedSidebar = null; // 좁은 창에서 사용자가 직접 펼친 패널
 for (const id of ['workspaces-panel', 'results-panel']) {
   const panel = byId(id);
@@ -2762,15 +2762,18 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const content = panel.querySelectorAll('[data-sidebar-content]');
   const label = id === 'workspaces-panel' ? '왼쪽 목록' : '검토 패널';
   const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
+  const setExpanded = expanded => {
+    if (toggle.getAttribute('aria-expanded') === String(expanded)) return;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    const description = label + (expanded ? ' 접기' : ' 열기') + shortcut;
+    toggle.setAttribute('aria-label', description);
+    toggle.title = description;
+  };
   const setCollapsed = collapsed => {
     const hadFocusInside = collapsed && panel.contains(document.activeElement);
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;
     document.body.classList.toggle(key, collapsed);
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    const description = label + (collapsed ? ' 열기' : ' 접기') + shortcut;
-    toggle.setAttribute('aria-label', description);
-    toggle.title = description;
     if (hadFocusInside) toggle.focus({ preventScroll: true });
     window.syncCornerPanelFlags?.();
     // 두 패널의 접힘이 모두 정해진 뒤 fitSidebars에서 한 번만 맞춘다.
@@ -2785,7 +2788,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const saved = localStorage.getItem(key);
   const initial = saved === null ? id === 'results-panel' : saved === 'true';
   setCollapsed(initial);
-  sidebarAuto[id] = { wanted: !initial, set: setCollapsed };
+  sidebarAuto[id] = { wanted: !initial, set: setCollapsed, setExpanded };
 }
 
 
@@ -2839,6 +2842,7 @@ function fitSidebars(overlayOnly = false) {
   document.body.dataset.dock = shown.dock ? 'shown' : 'hidden';
   for (const [id, show] of [['results-panel', shown.right || panelOverlay === 'results-panel'], ['workspaces-panel', shown.left !== 'hidden' || panelOverlay === 'workspaces-panel']]) {
     if ((byId(id).dataset.collapsed === 'true') === show) sidebarAuto[id].set(!show);
+    sidebarAuto[id].setExpanded(id === 'workspaces-panel' ? shown.left === 'open' || panelOverlay === id : show);
   }
   const narrow = innerWidth < window.hermitPanelFit.HIDE_RAIL_BELOW;
   if (typeof leaves === 'function') {
