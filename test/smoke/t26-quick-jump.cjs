@@ -22,6 +22,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, shot, fixtures }) =>
     assert.deepEqual(names.slice(0, 3), ['기다리는 일', '최근 작업', '프로젝트']);
     assert.deepEqual(first[0].slice(1), expected, '왼쪽 목록과 같은 순서');
     assert.ok(first[1].length <= 6 && !first[1].slice(1).some(name => expected.includes(name)), '위에 있는 것은 최근에 다시 적지 않는다');
+    assert.ok(first[1].includes('T26 대화'), '아직 메시지가 없는 대화도 방금 본 작업이다');
     assert.ok(first[2].length > 1);
     await shot('t26-palette');
     // Enter 한 번이면 왼쪽 목록의 첫 일로 간다

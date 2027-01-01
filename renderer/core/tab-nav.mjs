@@ -13,6 +13,7 @@ function orderedTabs(area) {
 
 function recordRecentTab(area, tab) {
   if (!tab || cycle) return;
+  tab.lastViewedAt = Date.now();
   area.recent = [tab, ...(area.recent ?? []).filter(item => item !== tab)];
 }
 

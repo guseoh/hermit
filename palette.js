@@ -189,7 +189,7 @@ function paletteJumps() {
   const jump = (group, label, detail, run, item) => ({ group, label, detail, keys: '', words: '', jump: true, previewPane: item?.pane ?? null, run });
   // 열리지 않은 작업도 이어서 할 수 있으니 함께 견준다.
   const opened = new Set(items.map(item => item.task?.id).filter(Boolean));
-  const all = [...items.map(item => ({ id: item.id, item, at: side.itemAt(item) || item.task?.activeAt })),
+  const all = [...items.map(item => ({ id: item.id, item, at: Math.max(item.tab?.lastViewedAt || 0, side.itemAt(item) || item.task?.activeAt || 0) })),
     ...tasks.filter(task => !closedTasks.has(task.id) && !opened.has(task.id)).map(task => ({ id: task.id, task, at: task.activeAt }))];
   return [
     ...needs.map(entry => jump('기다리는 일', entry.item ? side.title(entry.item) : entry.title, [entry.badge, entry.item ? entry.item.project : entry.summary].filter(Boolean).join(' · '), () => side.openNeed(entry), entry.item)),
