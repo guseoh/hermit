@@ -2,6 +2,7 @@
 // 턴을 보내고 받는 일은 chat-tab-link.mjs, 입력칸과 대기열은 chat-tab-input.mjs가 맡는다. 둘은 이 파일보다 나중에 만들어지므로 부를 때 chat에서 찾는다.
 import { distinctTitles } from '../core/sidebar-model.mjs';
 import { isNearBottom } from '../core/chat-markdown.mjs';
+import { createDrawPace } from '../core/draw-pace.mjs';
 import { toolText } from '../core/side-model.mjs';
 import { createReading } from './chat-reading.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
@@ -409,28 +410,24 @@ export function createChatView(chat) {
     }
   }
 
-  // U3-D: 스트리밍 델타를 프레임당 1회(requestAnimationFrame)로 모아 그린다.
-  let renderRafId = null;
+  // U3-D: 스트리밍 델타를 프레임당 1회로 모아 그린다. 글자를 치는 동안의 때는 core/draw-pace.mjs가 정한다.
   const pendingRenderTurns = new Set();
+  const pace = createDrawPace(() => {
+    const batch = [...pendingRenderTurns];
+    pendingRenderTurns.clear();
+    renderAll(batch, { fromStream: true });
+  });
+  host.addEventListener('beforeinput', pace.typed, true);
 
   function scheduleTurnRender(turn) {
     lastNews = Date.now();
     pendingRenderTurns.add(turn);
-    if (renderRafId !== null) return;
-    renderRafId = requestAnimationFrame(() => {
-      renderRafId = null;
-      const batch = [...pendingRenderTurns];
-      pendingRenderTurns.clear();
-      renderAll(batch, { fromStream: true });
-    });
+    pace.want();
   }
 
   function flushTurnRender(turn, opts = {}) {
     lastNews = Date.now();
-    if (renderRafId !== null) {
-      cancelAnimationFrame(renderRafId);
-      renderRafId = null;
-    }
+    pace.stop();
     pendingRenderTurns.delete(turn);
     renderAll([...pendingRenderTurns], { fromStream: true });
     pendingRenderTurns.clear();
@@ -622,10 +619,10 @@ export function createChatView(chat) {
   function close() {
     reading.close();
     placeVersion++;
-    if (turnView.historyVisible) timeline.removeEventListener('contentvisibilityautostatechange', turnView.historyVisible, true);
-    if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
+    pace.stop();
     pendingRenderTurns.clear();
     turnView.historyObserver?.disconnect();
+    if (turnView.historyVisible) timeline.removeEventListener('contentvisibilityautostatechange', turnView.historyVisible, true);
     turnView.historyRows?.clear();
     tuiView?.destroy();
   }
