@@ -98,11 +98,19 @@
       "!.claude/**",
       "!.github/**",
       "!node_modules/@napi-rs/**",
+      "!node_modules/**/*.map",
+      "!node_modules/@xterm/*/src/**",
+      "!node_modules/@xterm/*/typings/**",
+      "!node_modules/@xterm/*/lib/*.mjs",
+      "!node_modules/node-pty/src/**",
+      "!node_modules/node-pty/scripts/**",
+      "!node_modules/node-pty/third_party/**",
+      "!node_modules/node-pty/prebuilds/{linux-*,darwin-*,win32-arm64}/**",
+      "!node_modules/pdfjs-dist/build/{pdf,pdf.worker,pdf.renderer,pdf.renderer.min,pdf.sandbox,pdf.sandbox.min}.mjs",
       "!node_modules/pdfjs-dist/legacy/**",
       "!node_modules/pdfjs-dist/types/**",
       "!node_modules/pdfjs-dist/web/**",
-      "!node_modules/pdfjs-dist/image_decoders/**",
-      "!node_modules/pdfjs-dist/**/*.map"
+      "!node_modules/pdfjs-dist/image_decoders/**"
     ],
     "win": {
       "target": [
