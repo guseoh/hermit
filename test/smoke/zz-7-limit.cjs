@@ -8,7 +8,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   const banner = where => evaluate(`${where}?.querySelector('.pane-limit-back .pane-quota-text')?.textContent ?? null`);
   // 시험용 앱은 강제로 끝난다. 바꾼 값이 디스크에 적힌 뒤에 끈다.
   const written = () => waitFor(async () => {
-    const all = JSON.parse(fs.readFileSync(path.join(profile, 'workbench-state.json'), 'utf8')).values, keys = ['agent-workspace-layout-v3', 'hermit-features-v1', key];
+    const all = JSON.parse(fs.readFileSync(path.join(profile, 'workbench-state.json'), 'utf8')).values, keys = ['agent-workspace-layout-v3', 'hermit-features-v1', 'agent-exe-claude', 'hermit-talk-v1', key];
     const now = await evaluate(`${q(keys)}.map(name => localStorage.getItem(name))`);
     return keys.every((name, i) => (all[name] ?? null) === now[i]);
   }, 'state on disk');
@@ -28,6 +28,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     task = await evaluate(`createPipelineTaskSession({ name: '한도 작업', provider: 'claude', cwd: ${q(cwd)}, prompt: '첫 요청', area: workAreaFor() }).then(made => made.task.id)`);
     const tab = `sessionTabs.get(${q(task)})`;
     await waitFor(() => evaluate(`${tab}?.activePane?.hookState === 'done'`), 'first turn', 40000);
+    // 사용량에 적힌 초기화 시각이 우선한다. 여기서는 CLI가 말한 시각만 있는 조건을 만든다.
+    await evaluate('hermitAgentUsage.setDataForTest({ claude: null, codex: null }); 0');
     await evaluate(`document.dispatchEvent(new CustomEvent('hermit-quota-hit', { detail: { pane: ${tab}.activePane, hit: { provider: 'claude', matched: 'x', resetText: '11:59 pm' } } })); 0`);
     id = await evaluate(`openAgentChatTab({ provider: 'codex', cwd: ${q(cwd)} }).chatId`);
     const chat = `hermitAgentChat.activeChats.get(${q(id)})`;
@@ -45,7 +47,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     assert.equal(await evaluate('hermitLimitResume.isRunning()'), true);
     assert.equal(await banner(`${chat}.tab.host`), null);
     const turns = await evaluate(`${chat}.turns.length`), sent = fake.submits().length;
-    await evaluate(`hermitAgentUsage.setDataForTest({ codex: { installed: true, status: 'ok', updatedAt: Date.now() + 1000, session: { usedPercent: 5 }, weekly: { usedPercent: 10 } } }); hermitLimitResume.check({ now: Date.now() + 86400000, refresh: false }).then(() => 0)`);
+    await evaluate(`hermitAgentUsage.setDataForTest({ claude: null, codex: { installed: true, status: 'ok', updatedAt: Date.now() + 1000, session: { usedPercent: 5 }, weekly: { usedPercent: 10 } } }); hermitLimitResume.check({ now: Date.now() + 86400000, refresh: false }).then(() => 0)`);
     assert.match(await banner(`${chat}.tab.host`), /Codex 한도가 풀렸습니다/);
     assert.equal(await evaluate(`Boolean(${tab}.placeholder)`), true);
     assert.deepEqual((await saved()).map(entry => entry.ready), ['passed', 'recovered'], '확인하지 못한 것은 풀렸다고 하지 않는다');
