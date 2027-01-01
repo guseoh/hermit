@@ -1,7 +1,7 @@
 // 채팅 턴 하나를 그린다: 내 요청, 도구 작업 묶음, 답(Markdown), 아래 동작 단추. chat-tab.mjs의 openAgentChatTab에서 떼어 냈다.
 // view: 탭의 상태를 읽는 창구. 값이 도중에 바뀌므로(예: 리드 상태) 복사하지 않고 부를 때마다 읽는다.
 import { answerFileTarget, computeBlockPatch } from '../core/chat-markdown.mjs';
-import { blockElement, parseBlocks } from '../core/markdown.mjs';
+import { blockElement, parseBlocks, parseInline } from '../core/markdown.mjs';
 import { createWebActivator } from '../core/terminal-config.mjs';
 import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
 import { formatShortTokens } from '../core/composer-rules.mjs';
@@ -119,6 +119,17 @@ export function renderMarkdownInto(container, text, cache) {
   for (let i = keepPrefix; i < blocks.length; i++) {
     const block = blocks[i];
     const existing = state.nodes[i];
+    // 한 줄짜리 일반 문단은 글자만 잇는다. 서식이 뒤늦게 완성되면 원래 렌더러로 넘긴다.
+    if (block.type === 'paragraph' && existing?.tagName === 'P' && existing.childNodes.length === 1 &&
+        existing.firstChild.nodeType === Node.TEXT_NODE && !block.text.includes('\n')) {
+      const tokens = parseInline(block.text, { local: true });
+      if (tokens.length === 1 && tokens[0].type === 'text') {
+        const node = existing.firstChild;
+        if (block.text.startsWith(node.data)) node.appendData(block.text.slice(node.length));
+        else node.data = block.text;
+        continue;
+      }
+    }
     // 같은 언어의 코드 블록이 커지는 중이면 <code> 텍스트만 제자리 갱신한다.
     if (existing && block.type === 'code' && existing.classList?.contains('chat-code-block') && existing.dataset.lang === codeLang(block) && existing._codeEl) {
       paintCode(existing._codeEl,block);
@@ -205,8 +216,10 @@ function syncTurnTools(view, turn, restored = false) {
     }
   }
   const elapsed = isRunning ? Math.max(0, Date.now() - (turn.startedAt ?? Date.now())) : (turn.durationMs ?? 0);
-  turn.toolsTextSlot.textContent = formatWorkBlockSummary(turn.tools, { running: isRunning, durationMs: elapsed });
-  turn.toolsToggleHint.textContent = turn.toolsDetails.open ? '접기' : '펼치기';
+  const summary = formatWorkBlockSummary(turn.tools, { running: isRunning, durationMs: elapsed });
+  if (turn.toolsTextSlot.textContent !== summary) turn.toolsTextSlot.textContent = summary;
+  const hint = turn.toolsDetails.open ? '접기' : '펼치기';
+  if (turn.toolsToggleHint.textContent !== hint) turn.toolsToggleHint.textContent = hint;
   // 과거 기록을 훑을 때 닫힌 도구의 출력·미리보기·버튼은 열어 볼 때 만든다.
   if (restored && !turn.toolsDetails.open && workState === 'done') return;
 
@@ -217,8 +230,13 @@ function syncTurnTools(view, turn, restored = false) {
     const meta = hierarchy[i];
     const key = meta.key;
     seen.add(key);
-    const step = classifyToolStep(t);
     let entry = turn.toolNodes.get(key);
+    // 같은 도구 객체에 결과가 나중에 채워진다. 본문만 늘어난 프레임은 단추와 아이콘을 다시 만들지 않는다.
+    const prev = entry?.shown;
+    if (prev && prev.tool === t && prev.depth === meta.depth && prev.name === t.name &&
+        prev.input === t.input && prev.output === t.output && prev.done === t.done && prev.isError === t.isError &&
+        prev.startedAt === t.startedAt && prev.endedAt === t.endedAt) continue;
+    const step = classifyToolStep(t);
     if (!entry) {
       const item = document.createElement('div');
       item.className = 'chat-work-step chat-tool-item';
@@ -378,6 +396,8 @@ function syncTurnTools(view, turn, restored = false) {
     } else {
       entry.resultDet.hidden = true;
     }
+    entry.shown = { tool: t, depth: meta.depth, name: t.name, input: t.input, output: t.output,
+      done: t.done, isError: t.isError, startedAt: t.startedAt, endedAt: t.endedAt };
   }
   for (const [key, entry] of turn.toolNodes.entries()) {
     if (!seen.has(key)) {
@@ -393,11 +413,44 @@ let dayFormat = null, timeFormat = null;
 const dayLabel = () => (dayFormat ??= new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', year: 'numeric' }));
 const timeLabel = () => (timeFormat ??= new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' }));
 
+// 지난 글을 이만큼씩 묶는다. 화면에서 멀면 브라우저가 글마다가 아니라 묶음마다 위치를 판정한다.
+const HISTORY_GROUP = 16;
+// 날짜 선이나 바로 그린 글이 사이에 있으면 새 묶음을 연다. 글의 순서는 그대로다.
+function historyGroup(view) {
+  const last = view.tail ? view.tail.previousElementSibling : view.timeline.lastElementChild;
+  if (last?.classList.contains('chat-history-group') && last.childElementCount < HISTORY_GROUP) return last;
+  const group = document.createElement('div');
+  group.className = 'chat-history-group';
+  if (typeof ContentVisibilityAutoStateChangeEvent !== 'function') group.dataset.near = 'true'; // 가까워진 것을 알 수 없으면 묶어 생략하지 않는다
+  view.timeline.insertBefore(group, view.tail);
+  return group;
+}
+// 읽는 곳에 가까운 묶음과 그 앞뒤로 글 16개쯤은 낱개로 판정하게 푼다. 묶음이 보일 때 풀면 한두 프레임 늦어 보던 글이 튄다.
+function openHistory(group) {
+  for (const side of ['previousElementSibling', 'nextElementSibling']) {
+    for (let node = group, left = HISTORY_GROUP; node && left > 0; node = node[side]) {
+      const grouped = node.classList.contains('chat-history-group');
+      if (grouped && !node.dataset.near) node.dataset.near = 'true';
+      if (node !== group) left -= grouped ? node.childElementCount : 1;
+    }
+  }
+}
+
 // 이전 답은 원문과 위치를 먼저 남긴다. 읽을 곳에 가까워지면 같은 자리에 도구와 서식을 채운다.
 function deferAnswer(view, turn, wrap) {
-  if (!view.historyObserver) {
+  if (!view.historyRows) {
     view.historyRows = new Map();
-    view.historyObserver = new IntersectionObserver(entries => {
+    // content-visibility가 이미 화면과의 거리를 판정한다. 이전 글마다 두 번 관찰하지 않는다.
+    if (typeof ContentVisibilityAutoStateChangeEvent === 'function') {
+      view.historyVisible = event => {
+        const group = !event.skipped && event.target.closest('.chat-history-group');
+        if (!group) return;
+        openHistory(group);
+        const item = view.historyRows.get(event.target);
+        if (item?.el === event.target) drawTurn(view, item);
+      };
+      view.timeline.addEventListener('contentvisibilityautostatechange', view.historyVisible, true);
+    } else view.historyObserver = new IntersectionObserver(entries => {
       for (const { target, isIntersecting } of entries) {
         const item = view.historyRows.get(target);
         if (isIntersecting && item?.el === target) drawTurn(view, item);
@@ -413,7 +466,7 @@ function deferAnswer(view, turn, wrap) {
   wrap.dataset.pending = 'true';
   wrap.append(user, body);
   view.historyRows.set(wrap, turn);
-  view.historyObserver.observe(wrap);
+  view.historyObserver?.observe(wrap);
 }
 
 /**
@@ -427,10 +480,17 @@ export function renderTurns(view, list, { forceScroll = false, fromStream = fals
     return Boolean(sel && !sel.isCollapsed && view.timeline.contains(sel.anchorNode));
   })();
   const stickToBottom = forceScroll || (!hasSelection && view.reading.following());
-  const history = list === view.turns && list.length > 40 && typeof IntersectionObserver === 'function';
+  const history = list.length > 40 && !view.leadState && typeof IntersectionObserver === 'function';
   for (const [i, turn] of list.entries()) {
-    const defer = history && i < list.length - 12 && turn.status === 'done' && !turn.talk && !view.leadState;
+    // 대화 연결이 한꺼번에 보낸 지난 글은 시각과 결과를 모른다. 도구와 진행 중인 요청은 바로 그린다.
+    const defer = history && i < list.length - 12 && (turn.talk
+      ? turn.startedAt === 0 && turn.status === 'idle' && !turn.tools.length && Boolean(turn.assistantText)
+      : list === view.turns && turn.status === 'done');
     drawTurn(view, turn, defer);
+  }
+  if (history) {
+    const last = [...view.timeline.querySelectorAll('.chat-history-group')].at(-1);
+    if (last) last.dataset.near = 'true'; // 끝의 글 바로 위는 처음부터 낱개로 판정한다
   }
   if (stickToBottom) {
     view.timeline.scrollTop = view.timeline.scrollHeight;
@@ -451,7 +511,7 @@ function drawTurn(view, turn, defer = false) {
   }
   const pending = view.historyRows?.delete(turn.el);
   if (pending) {
-    view.historyObserver.unobserve(turn.el);
+    view.historyObserver?.unobserve(turn.el);
     delete turn.el.dataset.pending;
     turn.el.replaceChildren();
   }
@@ -473,7 +533,9 @@ function drawTurn(view, turn, defer = false) {
     wrap.className = 'chat-turn';
     wrap.dataset.turnId = turn.id;
     if (defer && !pending) {
-      view.timeline.insertBefore(wrap, view.tail);
+      const group = historyGroup(view);
+      group.append(wrap);
+      group.style.setProperty('--history-turns', String(group.childElementCount));
       turn.el = wrap;
       deferAnswer(view, turn, wrap);
       return;
@@ -534,7 +596,7 @@ function drawTurn(view, turn, defer = false) {
     turn.mdCache = { keys: [], nodes: [], placeholder: false };
   }
 
-  turn.el.dataset.status = turn.status;
+  if (turn.el.dataset.status !== turn.status) turn.el.dataset.status = turn.status;
   if (turn.userMeta) {
     const at = turn.startedAt ?? turn.at ?? Date.now();
     const timeStr = timeLabel().format(new Date(at));

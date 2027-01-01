@@ -357,9 +357,9 @@ export function createChatView(chat) {
     const blocks = !turns.length && !chat.leadState && !external && text.length <= 80000 && text.includes('```diff')
       ? parseBlocks(text) : [];
     const index = blocks.findLastIndex(b => b.type === 'code' && b.lang === 'diff');
-    draft.hidden = index < 0;
+    if (draft.hidden !== (index < 0)) draft.hidden = index < 0;
     if (!turns.length && !chat.leadState && !external) emptyState.hidden = !draft.hidden;
-    if (draft.hidden) { draft.replaceChildren(); return; }
+    if (draft.hidden) { if (draft.firstChild) draft.replaceChildren(); return; }
     const label = document.createElement('strong');
     label.textContent = '전송 전 변경 미리보기';
     const card = createMarkdownBlockNode(blocks[index]);
@@ -622,6 +622,7 @@ export function createChatView(chat) {
   function close() {
     reading.close();
     placeVersion++;
+    if (turnView.historyVisible) timeline.removeEventListener('contentvisibilityautostatechange', turnView.historyVisible, true);
     if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
     pendingRenderTurns.clear();
     turnView.historyObserver?.disconnect();

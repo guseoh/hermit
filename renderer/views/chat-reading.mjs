@@ -66,7 +66,7 @@ export function createReading({ timeline, jumpBtn, id, facts, nearEnd }) {
     const now = facts();
     if (now.doing !== tool.text) tool = { text: now.doing, at: now.doing ? Date.now() : 0 };
     const show = !atEnd && (fresh || now.busy || now.asking);
-    jumpBtn.hidden = !show;
+    if (jumpBtn.hidden !== !show) jumpBtn.hidden = !show;
     if (show) {
       const text = '아래로 ↓ ' + nowLine({ ...now, doingAt: tool.at });
       if (jumpBtn.textContent !== text) jumpBtn.textContent = text;

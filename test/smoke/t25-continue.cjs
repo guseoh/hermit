@@ -5,6 +5,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
   const frame = () => evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))');
   const turns = Array.from({ length: 80 }, (_, n) => ({ id: 't-' + (n + 1), userText: `${n + 1}번째 요청`, at: Date.now() - (80 - n) * 60000, status: 'done', tools: [], assistantText: `${n + 1}번째 답\n\n` + '로그인 화면의 문구를 함께 봅니다. '.repeat(5 + (n * 7) % 40) }));
   const top = () => evaluate(`(() => { const l = ${line}, r = l.getBoundingClientRect(); return [...l.querySelectorAll('.chat-turn')].find(n => n.getBoundingClientRect().bottom > r.top + 1)?.dataset.turnId; })()`);
+  const offset = turn => evaluate(`Math.round(${line}.querySelector('[data-turn-id="${turn}"]').getBoundingClientRect().top - ${line}.getBoundingClientRect().top)`);
   const open = () => evaluate(`openAgentChatTab({ provider: 'claude', conversationId: ${q(id)}, cwd: ${cwd}, name: '이어 읽기' }); 0`);
   const stays = async (turn, message) => { await sleep(400); assert.equal(await top(), turn, message); };
   try {
@@ -28,8 +29,11 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     await stays(at, '탭을 바꿔도 같은 차례');
     assert.deepEqual(await evaluate(`[...${line}.querySelectorAll('[data-new-from]')].map(n => n.dataset.turnId)`), ['t-81'], '떠난 사이 온 첫 글에만 선');
     assert.deepEqual(await evaluate(`[${jump}.hidden, ${jump}.textContent]`), [false, '아래로 ↓ 완료 · 4분 12초']);
+    const [wide, before] = [await evaluate(`${line}.clientWidth`), await offset(at)];
     await command('Emulation.setDeviceMetricsOverride', { width: 1180, height: 800, deviceScaleFactor: 1, mobile: false });
     await stays(at, '폭을 바꿔도 같은 차례');
+    assert.notEqual(await evaluate(`${line}.clientWidth`), wide, '대화의 폭이 실제로 바뀐다');
+    assert.ok(Math.abs(await offset(at) - before) <= 2, `탭에 돌아온 뒤 폭이 바뀌어도 보던 줄이 밀리지 않는다: ${await offset(at) - before}px`);
     await shot('t25-reading');
     await evaluate(`${chat}.turns.pop(); closeTab(${chat}.tab, { confirm: false })`);
     await waitFor(() => evaluate(`!${chat}`), 'chat closed');
