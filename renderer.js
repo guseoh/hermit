@@ -1142,25 +1142,33 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     // 블록 끝(이 프롬프트 줄). 고정 헤더가 블록 범위를 안다. 커서가 그대로라 marker와 같은 줄이다.
     endMarker: terminal.registerMarker()
   };
-  // ConPTY가 마지막 출력 행을 그리기 전에 OSC를 보내는 경우, 내장 두 줄 프롬프트가
-  // 완성된 뒤에만 누락된 행을 복원한다. 입력·프롬프트 자체는 기록하지 않는다.
-  if (pane.prompt.column === 0 && entered >= 0) {
+  // ConPTY가 마지막 출력이나 입력 줄을 그리기 전에 OSC를 보낼 수 있다.
+  // 내장 두 줄 프롬프트가 완성된 뒤에만 신호 뒤의 출력을 복원한다.
+  if (pane.prompt.column === 0 || entered < 0) {
     const prompt = pane.prompt;
     setTimeout(() => {
       if (pane.prompt !== prompt || !pane.records.includes(record) || prompt.marker.line < 0) return;
       const row = prompt.marker.line;
       const cursorRow = buffer.baseY + buffer.cursorY;
-      if (cursorRow < row + 2 || buffer.getLine(cursorRow)?.translateToString(true) !== '❯') return;
-      // 경로 줄은 row 다음 행에서 새로 시작해(isWrapped 아님) ❯ 행 바로 위까지 꺾여 이어진다. 좁은 터미널에서
-      // 경로가 두 행으로 꺾이면 row가 경로의 첫 행이 되므로(row+1이 이어진 행), 그 행을 빠진 출력으로 붙이지 않는다.
-      if (buffer.getLine(row + 1)?.isWrapped) return;
-      for (let index = row + 2; index < cursorRow; index++) if (!buffer.getLine(index)?.isWrapped) return;
+      if (cursorRow < row + 2 || buffer.getLine(cursorRow)?.translateToString(true).trimEnd() !== '❯') return;
+      // 경로가 여러 행으로 꺾여도 그 첫 행부터는 출력에서 뺀다.
+      let pathRow = cursorRow - 1;
+      while (pathRow > row && buffer.getLine(pathRow)?.isWrapped) pathRow--;
       const line = buffer.getLine(row);
-      const tail = line?.translateToString(true);
-      if (!tail) return;
-      const extra = (line.isWrapped || !record.output ? '' : '\n') + tail;
-      record.output = clipRecord(record.output + extra);
-      record.text = clipRecord(record.text + (record.output === tail ? '\n' : '') + extra);
+      const tail = line?.translateToString(true).trimEnd();
+      if (!tail || pathRow <= row) return;
+      if (entered < 0) {
+        // 입력이 늦게 그려졌으면 해당 명령이 실제로 보일 때만 다시 읽는다.
+        if (tail !== '❯ ' + label || command.trim() !== label) return;
+        const late = readTerminalRows(buffer, row + 1, pathRow - row - 1);
+        record.output = clipRecord(late);
+        record.text = clipRecord(late ? label + '\n' + late : label);
+      } else {
+        if (pathRow !== row + 1) return;
+        const extra = (line.isWrapped || !record.output ? '' : '\n') + tail;
+        record.text = clipRecord(record.text + (record.output ? '' : '\n') + extra);
+        record.output = clipRecord(record.output + extra);
+      }
       if (byId('results-panel').dataset.review === 'results') renderResults();
     }, 100);
   }
@@ -2745,7 +2753,7 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
 
 // 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
-const sidebarAuto = {}; // id → { wanted: 사용자가 펼쳐 두기로 했나, set: 저장하지 않고 접기·펼치기 }
+const sidebarAuto = {}; // 패널을 둘지와 목록이 펼쳐졌는지를 구분한다. 좁은 띠에는 목록이 없다.
 let forcedSidebar = null; // 좁은 창에서 사용자가 직접 펼친 패널
 for (const id of ['workspaces-panel', 'results-panel']) {
   const panel = byId(id);
@@ -2754,15 +2762,18 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const content = panel.querySelectorAll('[data-sidebar-content]');
   const label = id === 'workspaces-panel' ? '왼쪽 목록' : '검토 패널';
   const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
+  const setExpanded = expanded => {
+    if (toggle.getAttribute('aria-expanded') === String(expanded)) return;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    const description = label + (expanded ? ' 접기' : ' 열기') + shortcut;
+    toggle.setAttribute('aria-label', description);
+    toggle.title = description;
+  };
   const setCollapsed = collapsed => {
     const hadFocusInside = collapsed && panel.contains(document.activeElement);
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;
     document.body.classList.toggle(key, collapsed);
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    const description = label + (collapsed ? ' 열기' : ' 접기') + shortcut;
-    toggle.setAttribute('aria-label', description);
-    toggle.title = description;
     if (hadFocusInside) toggle.focus({ preventScroll: true });
     window.syncCornerPanelFlags?.();
     // 두 패널의 접힘이 모두 정해진 뒤 fitSidebars에서 한 번만 맞춘다.
@@ -2777,7 +2788,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const saved = localStorage.getItem(key);
   const initial = saved === null ? id === 'results-panel' : saved === 'true';
   setCollapsed(initial);
-  sidebarAuto[id] = { wanted: !initial, set: setCollapsed };
+  sidebarAuto[id] = { wanted: !initial, set: setCollapsed, setExpanded };
 }
 
 
@@ -2831,6 +2842,7 @@ function fitSidebars(overlayOnly = false) {
   document.body.dataset.dock = shown.dock ? 'shown' : 'hidden';
   for (const [id, show] of [['results-panel', shown.right || panelOverlay === 'results-panel'], ['workspaces-panel', shown.left !== 'hidden' || panelOverlay === 'workspaces-panel']]) {
     if ((byId(id).dataset.collapsed === 'true') === show) sidebarAuto[id].set(!show);
+    sidebarAuto[id].setExpanded(id === 'workspaces-panel' ? shown.left === 'open' || panelOverlay === id : show);
   }
   const narrow = innerWidth < window.hermitPanelFit.HIDE_RAIL_BELOW;
   if (typeof leaves === 'function') {

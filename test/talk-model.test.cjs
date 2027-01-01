@@ -177,6 +177,21 @@ test('이어 받기: 이미 받은 것은 버리고, 빠진 것이 있으면 다
   assert.deepEqual([sync.seq, sync.state.turn], [1, null]);
 });
 
+test('가운데 요청만 그려도 조각 번호와 늦게 온 도구 출력이 유지된다', async () => {
+  const { foldAll, emptyConversation, turnPieces, turnRecord } = await load;
+  const state = foldAll(emptyConversation(), [
+    { type: 'past', messageId: 'a', text: '앞' }, { type: 'delta', text: '앞 답' },
+    { type: 'past', messageId: 'b', text: '가운데' }, { type: 'tool', toolId: 'b' }, { type: 'delta', text: '답' },
+    { type: 'past', messageId: 'c', text: '뒤' }, { type: 'delta', text: '뒤 답' },
+    { type: 'tool', toolId: 'b', output: '늦은 출력', status: 'done' }
+  ]);
+  assert.equal(turnPieces(state, 2).at(-1).key, 'i4');
+  assert.equal(turnRecord(state, 2).assistantText, '답');
+  assert.deepEqual(turnRecord(state, 2).tools.map(tool => tool.output), ['늦은 출력']);
+  assert.deepEqual(turnRecord(state, 3).tools, []);
+  assert.deepEqual(turnPieces(state, 4), []);
+});
+
 test('대화의 요청을 채팅의 줄과 잇는다: 저장된 것은 다시 만들지 않고, 창이 꺼진 사이 생긴 것은 더한다', async () => {
   const { pairTurns, foldAll, emptyConversation } = await load;
   const state = foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: 'ㄱ', at: 100 }, { type: 'accepted', promptId: 1 }, { type: 'idle', reason: 'end', at: 150 }, { type: 'prompt', promptId: 2, text: 'ㄴ', at: 230 }, { type: 'accepted', promptId: 2 }, { type: 'idle', reason: 'end', at: 240 }, { type: 'activity', active: true, at: 300 }]);
@@ -186,4 +201,10 @@ test('대화의 요청을 채팅의 줄과 잇는다: 저장된 것은 다시 �
   assert.deepEqual(pairTurns([{ id: 's', role: 'system', startedAt: 999 }], state).map(({ n }) => n), [1, 2, 3]);
   const past = foldAll(emptyConversation(1), [{ type: 'past', messageId: 'a', text: '옛 요청' }]);
   assert.deepEqual([pairTurns([], past).length, pairTurns([first], past).length], [1, 0]);
+  const sameTime = { ...state, before: state.before.map(conv => ({ ...conv, startedAt: 100 })) };
+  const duplicate = { ...first };
+  const matched = pairTurns([first, duplicate], sameTime);
+  assert.equal(matched[0].turn, first);
+  assert.equal(matched[1].turn, duplicate);
+  assert.equal(pairTurns([second, first], state)[0].turn, first, '시각이 맞는 줄을 먼저 쓴다');
 });

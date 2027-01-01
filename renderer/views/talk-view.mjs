@@ -54,7 +54,10 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
 
   // ── 턴의 조각
   const PAINT = {
-    text(entry, piece) { entry.node.classList.add('chat-md-host'); entry.cache = renderMarkdownInto(entry.node, piece.text, entry.cache); },
+    text(entry, piece) {
+      if (!entry.cache) entry.node.classList.add('chat-md-host');
+      entry.cache = renderMarkdownInto(entry.node, piece.text, entry.cache);
+    },
     steps(entry, piece) {
       const badges = [piece.failed && `실패 ${piece.failed}`, piece.denied && `거절 ${piece.denied}`, piece.stopped && `멈춤 ${piece.stopped}`].filter(Boolean);
       entry.details ??= lineOf(entry, () => paintSteps(entry));

@@ -47,6 +47,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     await say(id, '답');
     await waitFor(has(id, '.composer-queue-bar', '다음 차례 1'), 'queued');
     await click(id, '.talk-act', '허락');
+    // 대기열이 생겨 카드가 잘리면 변경 전체를 상세 창에서 확인한 뒤 한 번만 허락한다.
+    if (await has(id, '.talk-review[open]')()) {
+      assert.match((await all(id, '.talk-review[open]'))[0], /login\.ts[\s\S]*!expired\(token\)/);
+      assert.equal(await last(id), 'streaming');
+      await click(id, '.talk-review[open] .talk-act', '이번만 허락');
+    }
     await waitFor(async () => (await evaluate(`${chat(id)}.turns.length`)) === 3 && (await last(id)) === 'done', 'queued turn ran');
     assert.ok((await all(id, '.talk-line > summary')).some(line => /login\.ts 고침/.test(line)));
     await shot('talk-agy-done');

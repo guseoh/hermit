@@ -148,6 +148,16 @@ test('실제 ConPTY: 자식 프로그램이 물으면 답이 도착하고 상태
   assert.deepEqual([states[0].state, states[0].app, states[0].message], ['working', 'probe', 'hi']);
 });
 
+test('신호가 어느 자리에서 잘려 와도 한 번에 온 것과 같다', () => {
+  const text = 'x'.repeat(300) + '\x1b[0m' + osc('?') + '가\x1b' + osc('?', '\x07') + '끝';
+  for (let cut = 1; cut < text.length; cut++) {
+    const a = harness();
+    a.status.feed(text.slice(0, cut));
+    a.status.feed(text.slice(cut));
+    assert.equal(a.writes.length, 2, cut + '번째에서 자름');
+  }
+});
+
 // 시스템 ConPTY는 win32-input-mode 키를 한 번 받으면 뒤에 홀로 온 ESC를 넘기지 않는다. 답장을 보낸 터미널에서는 Esc도 같은 형식으로 보낸다.
 const escKey = '\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_';
 test('Windows에서 답한 뒤에는 홀로 온 Esc만 키 입력 형식으로 바꾼다', () => {

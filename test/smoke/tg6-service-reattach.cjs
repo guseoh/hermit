@@ -4,6 +4,7 @@
 module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, profile, restart }) => {
   const client = require('../../main/service/client.cjs');
   const settings = path.join(profile, 'service-settings.json');
+  const priorExe = await evaluate("localStorage.getItem('agent-exe-claude')");
   const paneText = id => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=0;i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'').trimEnd()+'\\n';return t;})()`);
   const tailText = (id, count = 40) => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=Math.max(0,b.length-${count});i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'').trimEnd()+'\\n';return t;})()`);
   const cli = async () => client.connect(client.locate(profile), { kind: 'cli' });
@@ -133,6 +134,10 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
       for (let i = 0; i < 40 && client.locate(profile); i++) await sleep(100);
       if (client.locate(profile)) { try { process.kill(info.pid); } catch {} }
     }
+    // 강제 재시작 뒤에도 다음 작업이 채팅 전용 CLI로 열리지 않아야 한다.
+    await evaluate(priorExe === null ? "localStorage.removeItem('agent-exe-claude'); 0" : `localStorage.setItem('agent-exe-claude', ${JSON.stringify(priorExe)}); 0`);
+    await waitFor(() => (JSON.parse(fs.readFileSync(path.join(profile, 'workbench-state.json'), 'utf8')).values['agent-exe-claude'] ?? null) === priorExe, 'restore Claude executable');
     await restart();
+    assert.equal(await evaluate("localStorage.getItem('agent-exe-claude')"), priorExe);
   }
 };

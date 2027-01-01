@@ -32,13 +32,17 @@ const evaluate = async expression => {
 async function waitFor(fn, label, ms = 60000) { const start = Date.now(); while (Date.now() - start < ms) { const value = await fn().catch(() => null); if (value) return value; await sleep(50); } throw new Error('시간 초과: ' + label); }
 
 const CHAT = '__chat';
-async function typing(label) {
+// human: 사람이 치는 간격(70~170ms, 늘 같은 순서). 아니면 45ms마다 몰아친다.
+let seed = 7;
+const humanGap = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return 70 + seed / 2147483648 * 100; };
+async function typing(label, { human = false } = {}) {
+  const total = human && talk ? Math.min(keys, 70) : keys; // 가짜 대화의 답은 10초만 흐른다
   await evaluate(`__late.length = 0; ${CHAT}.composerBar.focus(); 0`);
-  for (let i = 0; i < keys; i++) { await command('Input.dispatchKeyEvent', { type: 'char', text: 'a' }); await sleep(45); }
+  for (let i = 0; i < total; i++) { await command('Input.dispatchKeyEvent', { type: 'char', text: 'a' }); await sleep(human ? humanGap() : 45); }
   await sleep(300);
   const late = (await evaluate('__late.slice()')).sort((a, b) => a - b), at = share => Math.round(late[Math.min(late.length - 1, Math.floor(late.length * share))] * 10) / 10;
-  if (late.length < keys * 0.9) throw new Error(`글자 ${keys}개 가운데 ${late.length}개만 쟀습니다.`);
-  const row = { 구간: label, 글자: late.length, p50: at(0.5), p95: at(0.95), 최대: at(1) };
+  if (late.length < total * 0.9) throw new Error(`글자 ${total}개 가운데 ${late.length}개만 쟀습니다.`);
+  const row = { 구간: label, 글자: late.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), 최대: at(1) };
   console.log(JSON.stringify(row));
   return row;
 }
@@ -69,16 +73,27 @@ async function typing(label) {
     console.log(JSON.stringify({ 턴: count, ...open }));
     await sleep(2000);
     const rows = [await typing('쉬는 동안')];
-    // 답이 흘러오는 모양: 마지막 줄의 글이 초당 20번 길어진다.
-    if (talk) await evaluate(`${CHAT}.dispatchTurn('흐르기', []); 0`);
-    else await evaluate(`(() => { const c = ${CHAT}, t = c.turns.at(-1); t.status = 'streaming'; t.assistantText = ''; window.__flow = setInterval(() => { t.assistantText += '흘러오는 답의 한 도막입니다. ' + (t.assistantText.length % 7 ? '' : '\\n\\n'); requestAnimationFrame(() => c.renderTurnDom(t, { fromStream: true })); }, 50); return 0; })()`);
+    // 답이 흘러오는 모양: 마지막 줄의 글이 초당 20번 길어진다. 그리는 때도 앱의 규칙(core/draw-pace.mjs)을 그대로 거친다.
+    const flow = () => evaluate(`${CHAT}.dispatchTurn('흐르기', []); 0`); // 10초 동안 흐른다
+    if (talk) await flow();
+    else await evaluate(`(() => { const c = ${CHAT}, t = c.turns.at(-1); t.status = 'streaming'; t.assistantText = ''; window.__flow = setInterval(() => { t.assistantText += '흘러오는 답의 한 도막입니다. ' + (t.assistantText.length % 7 ? '' : '\\n\\n'); c.branch.view.scheduleTurnRender(t); }, 50); return 0; })()`);
     rows.push(await typing('답이 흘러오는 동안'));
+    if (talk) { await waitFor(() => evaluate(`${CHAT}.turns.at(-1).status !== 'streaming'`), '앞 답의 끝'); await flow(); }
+    rows.push(await typing('답이 흘러오는 동안(사람 속도)', { human: true }));
     if (!talk) await evaluate('clearInterval(__flow); 0');
     // 위아래로 훑을 때 한 장을 그리는 시간
     const scroll = await evaluate(`(async () => { const line = ${CHAT}.tab.host.querySelector('.chat-timeline'), times = []; let last = performance.now();
       for (let i = 0; i < 90; i++) { line.scrollTop -= 700; await new Promise(requestAnimationFrame); const now = performance.now(); times.push(now - last); last = now; }
       times.sort((a, b) => a - b); return { 구간: '훑기', p50: Math.round(times[45]), p95: Math.round(times[85]), 최대: Math.round(times[89]) }; })()`);
     console.log(JSON.stringify(scroll));
+    if (talk && count > 40) {
+      await evaluate(`${CHAT}.tab.host.querySelector('.chat-timeline').scrollTop = 0`);
+      await waitFor(() => evaluate(`(() => {
+        const first = ${CHAT}.turns[0];
+        return first.status === 'idle' && first.talkHost?.textContent.includes('지난 요청의 답')
+          && first.foot?.textContent.includes('답 복사') && !first.el.hasAttribute('data-pending');
+      })()`), '맨 앞의 지난 답과 복사 단추');
+    }
     const worst = Math.max(...rows.map(row => row.p95));
     if (limit && worst > limit) throw new Error(`입력 지연 p95 ${worst}ms가 기준 ${limit}ms보다 큽니다.`);
   } finally {

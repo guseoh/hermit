@@ -6,6 +6,7 @@ const path = require('node:path');
 const worktreeSetup = require('./main/worktree-setup.cjs');
 const { runGit } = require('./main/git-read.cjs');
 const { changeTotals, countNewFiles, parseNumstat } = require('./main/change-totals.cjs');
+const { createRepoPaths } = require('./main/repo-paths.cjs');
 const exec = promisify(execFile);
 const limit = 2 * 1024 * 1024;
 
@@ -15,6 +16,9 @@ async function git(cwd, args, timeout = 10000, env = {}) {
     windowsHide: true, timeout, maxBuffer: limit
   })).stdout);
 }
+
+/** 작업 트리 최상위와 git 폴더. 저장소가 아니면 git의 오류를 던진다. */
+const { locate } = createRepoPaths(git);
 
 async function githubRepository(cwd) {
   if (!cwd) return null;
@@ -271,7 +275,7 @@ async function mergedPullRequestFor(root, branch, run = gh) {
 }
 
 async function fileHistory(cwd, name) {
-  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trimEnd();
+  const { root } = await locate(cwd);
   const output = await git(root, ['log', '--follow', '--max-count=20', '--format=%h%x00%an%x00%as%x00%s', '--', name]);
   return output.trimEnd().split('\n').filter(Boolean).map(line => {
     const [hash, author, date, subject] = line.split('\0');
@@ -281,7 +285,7 @@ async function fileHistory(cwd, name) {
 
 async function lineBlame(cwd, name, line) {
   if (!Number.isSafeInteger(line) || line < 1 || line > 10000000) throw new Error('잘못된 줄 번호입니다.');
-  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trimEnd();
+  const { root } = await locate(cwd);
   const output = (await git(root, ['blame', '--line-porcelain', '-L', line + ',' + line, '--', name])).split(/\r?\n/);
   const hash = output[0].split(' ')[0];
   if (/^0+$/.test(hash)) return null;
@@ -291,7 +295,7 @@ async function lineBlame(cwd, name, line) {
 
 async function status(cwd, selected) {
   let root;
-  try { root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trimEnd(); }
+  try { ({ root } = await locate(cwd)); }
   catch (error) {
     if (/not a git repository/i.test(error.stderr ?? '')) return { root: null, files: [] };
     throw error;
@@ -324,11 +328,11 @@ async function status(cwd, selected) {
     }
   }
   // Added/removed line counts per file, as shown next to each entry in the changes list.
-  if (files.some(file => file.kind === 'staged' || file.kind === 'unstaged')) {
-    const [staged, unstaged] = await Promise.all([
-      git(root, ['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-textconv']),
-      git(root, ['diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv'])
-    ].map(promise => promise.then(parseNumstat, () => new Map())));
+  // 바뀐 것이 없는 쪽은 셀 것도 없으므로 git을 띄우지 않는다.
+  const has = kind => files.some(file => file.kind === kind);
+  if (has('staged') || has('unstaged')) {
+    const count = (kind, args) => (has(kind) ? git(root, ['diff', ...args, '--numstat', '-z', '--no-ext-diff', '--no-textconv']).then(parseNumstat, () => new Map()) : new Map());
+    const [staged, unstaged] = await Promise.all([count('staged', ['--cached']), count('unstaged', [])]);
     for (const file of files) {
       const stat = (file.kind === 'staged' ? staged : file.kind === 'unstaged' ? unstaged : null)?.get(file.name);
       if (stat) Object.assign(file, stat);
@@ -538,7 +542,7 @@ async function mergePullRequest(cwd, request, { run = gh, wait = ms => new Promi
 // AI 커밋 메시지에 넘길 자료: staged diff(최대 60KB)와 최근 커밋 제목(형식·언어를 맞추기 위해).
 // PR 초안용: 기준 브랜치 이후 커밋 제목·본문, 변경 요약, diff(앞 40KB).
 async function pullRequestContext(cwd, base) {
-  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trimEnd();
+  const { root } = await locate(cwd);
   const branch = (await git(root, ['branch', '--show-current'])).trim();
   const valid = await git(root, ['check-ref-format', '--branch', String(base ?? '')]).then(() => true, () => false);
   if (!branch || !valid) throw new Error('브랜치나 기준 브랜치를 확인할 수 없습니다.');
@@ -758,10 +762,7 @@ async function failedCheckLog(cwd, detailsUrl) {
 
 // 파일 감시용: 작업 트리 최상위와 git 폴더(worktree면 .git/worktrees/<이름>). Git 저장소가 아니면 null.
 async function repositoryPaths(cwd) {
-  try {
-    const [root, gitDir] = (await git(cwd, ['rev-parse', '--show-toplevel', '--absolute-git-dir'])).trim().split(/\r?\n/);
-    return root && gitDir ? { root, gitDir } : null;
-  } catch { return null; }
+  try { return await locate(cwd); } catch { return null; }
 }
 
 // 입력창 @파일 자동완성용: 저장소 파일 목록(추적 중 + .gitignore에 없는 새 파일), 최대 20,000개.
@@ -861,6 +862,6 @@ async function verifyProfile(shell, cwd, command, expected, { needs = '' } = {})
   });
 }
 
-module.exports = { git, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
+module.exports = { git, locate, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
   createTaskWorktree, removeWorktree, stage, unstage, stageAll, commit, push,
   pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog };

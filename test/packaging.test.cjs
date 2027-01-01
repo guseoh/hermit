@@ -37,6 +37,20 @@ test('node-pty는 정확한 버전으로 고정하고, 설치본에 넣을 Windo
     assert.ok(fs.existsSync(path.join(folder, needed)), needed);
 });
 
+test('경량 설치본은 Windows x64 터미널과 브라우저용 PDF 실행 파일을 남긴다', () => {
+  const excluded = file => pkg.build.files.some(rule => rule.startsWith('!') && path.posix.matchesGlob('node_modules/' + file, rule.slice(1)));
+  assert.deepEqual(pkg.build.win.target[0].arch, ['x64']);
+  for (const file of ['node-pty/prebuilds/win32-x64/conpty.node', 'node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe',
+    'node-pty/lib/worker/conoutSocketWorker.js', '@xterm/xterm/lib/xterm.js', '@xterm/xterm/css/xterm.css', '@xterm/addon-webgl/lib/addon-webgl.js',
+    'pdfjs-dist/build/pdf.min.mjs', 'pdfjs-dist/build/pdf.worker.min.mjs', 'pdfjs-dist/wasm/openjpeg_nowasm_fallback.js']) {
+    assert.equal(excluded(file), false, file);
+  }
+  for (const file of ['node-pty/prebuilds/win32-arm64/conpty.node', 'node-pty/third_party/conpty/1/win10-x64/OpenConsole.exe',
+    '@xterm/xterm/lib/xterm.js.map', '@xterm/xterm/src/browser/Terminal.ts', 'pdfjs-dist/build/pdf.worker.mjs']) {
+    assert.equal(excluded(file), true, file);
+  }
+});
+
 test('앱 데이터 폴더를 예전 이름으로 고정한다', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8');
   assert.match(main, /app\.setPath\('userData', [^\n]*path\.join\(app\.getPath\('appData'\), 'powershell-workbench'\)\)/);
