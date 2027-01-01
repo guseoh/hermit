@@ -67,6 +67,10 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures, f
     await evaluate('__redraw.terminal.blur(); document.documentElement.dataset.windowActive = "true"; __redraw.terminal.focus(); true');
     await waitFor(() => evaluate(`${cursor}?.getAnimations().some(a=>a.animationName?.startsWith('blink_'))`), '일반 모션에서 커서 다시 시작');
     assert.deepEqual(await evaluate(`(() => {
+      const input = __redraw.terminal.element.querySelector('.xterm-helper-textarea');
+      return [input === document.activeElement, getComputedStyle(input).opacity, getComputedStyle(input).caretAnimation];
+    })()`), [true, '0', 'manual'], '포커스를 유지하고 숨은 입력칸의 커서만 멈춘다');
+    assert.deepEqual(await evaluate(`(() => {
       const el = ${cursor}, anim = el.getAnimations().find(a=>a.animationName?.startsWith('blink_'));
       if (!anim || anim.effect.getTiming().iterations !== 10) return [getComputedStyle(el).animation, anim?.effect.getTiming().iterations];
       anim.currentTime = 0;

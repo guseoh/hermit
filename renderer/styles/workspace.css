@@ -14,6 +14,8 @@
 /* B14: xterm.css의 뷰포트 기본 배경(#000)이 소수점 폭 가장자리로 비쳐, 밝은 테마에서 터미널 둘레에 1px 회색 선이 생겼다.
    스크롤 요소가 스킴 배경을 칠하므로 뷰포트는 비운다(어두운 테마에서는 원래 보이지 않던 선). */
 .pane-screen .xterm .xterm-viewport { background-color: transparent; }
+/* 보이는 커서는 xterm이 그린다. 투명한 입력칸의 커서까지 깜빡이면 유휴 중에도 합성이 반복된다. */
+.pane-screen .xterm .xterm-helper-textarea { caret-animation: manual; }
 .terminal-pane .shell-start-banner {
   position: absolute;
   left: 12px;
