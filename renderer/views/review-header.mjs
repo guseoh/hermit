@@ -391,14 +391,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return [formatReasonText(item, { displayState, now: Date.now() }) || label, item.pane && formatRunning(Date.now() - (item.pane.openedAt ?? Date.now()))].filter(Boolean).join(' · ');
   }
   // 5초마다 글자만 바꾼다(메뉴·고정 단추의 포커스를 건드리지 않는다). 상태가 바뀌었으면 머리줄을 다시 그린다.
-  setInterval(() => {
-    if (document.hidden || header.hidden || document.getElementById('results-panel')?.dataset.collapsed === 'true') return;
+  function updateStatus() {
+    if (header.hidden) return;
     const line = header.querySelector('.review-task-status'), item = line && shownItem();
     if (!item) return;
     if (line.dataset.state !== (item.state ?? 'idle')) { schedule(); return; }
     const text = statusText(item, window.hermitGlyphs?.glyphState ? window.hermitGlyphs.glyphState(item) : item.state);
     if (line.textContent !== text) line.textContent = text;
-  }, 5000);
+  }
 
   // 대상 줄을 비우지 않는다: 채팅이면 그 채팅, 문서면 마지막으로 보던 터미널.
   function nextItem() {
@@ -549,7 +549,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!header.contains(document.activeElement)) render(); }); };
   document.addEventListener('focusin', schedule);
   api.onRunUpdate?.(schedule);
-  setInterval(() => { if (!document.hidden && document.getElementById('results-panel')?.dataset.collapsed !== 'true' && !header.contains(document.activeElement)) render(); }, 60 * 1000);
+  const panel = document.getElementById('results-panel');
+  let statusTimer = 0, headerTimer = 0;
+  function syncTimers() {
+    const active = !document.hidden && panel.dataset.collapsed !== 'true';
+    if (active === Boolean(statusTimer)) return;
+    if (active) {
+      statusTimer = setInterval(updateStatus, 5000);
+      headerTimer = setInterval(() => { if (!header.contains(document.activeElement)) render(); }, 60000);
+    } else {
+      clearInterval(statusTimer);
+      clearInterval(headerTimer);
+      statusTimer = headerTimer = 0;
+    }
+  }
+  new MutationObserver(syncTimers).observe(panel, { attributes: true, attributeFilter: ['data-collapsed'] });
+  document.addEventListener('visibilitychange', syncTimers);
+  syncTimers();
 
   window.hermitReviewHeader = {
     render,

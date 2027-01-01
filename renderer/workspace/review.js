@@ -711,18 +711,23 @@ byId('expand-diff').onclick = () => {
 };
 byId('refresh-git').onclick = () => refreshGit(true);
 // 접힌 목록은 쉬고, 감시 중이거나 일반 폴더로 확인했으면 30초마다 보완한다.
-let gitPollAt = 0;
-setInterval(() => {
-  if (document.hidden) return;
-  const panel = byId('results-panel');
-  const visible = panel.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
-  const interval = window.hermitGitStatusbar?.changesPollMs(visible, gitWatching && gitWatchedCwd === gitReviewCwd, gitNotRepo);
+let gitPollAt = 0, gitPollTimer = 0;
+function pollGitChanges() {
+  const interval = window.hermitGitStatusbar?.changesPollMs(true, gitWatching && gitWatchedCwd === gitReviewCwd, gitNotRepo);
   const now = Date.now();
-  if (!visible || now - gitPollAt < (interval ?? 5000)) return;
+  if (now - gitPollAt < (interval ?? 5000)) return;
   gitPollAt = now;
   refreshGit();
-}, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
+}
+function syncGitPoll() {
+  const panel = byId('results-panel');
+  const visible = !document.hidden && panel.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
+  if (visible && !gitPollTimer) gitPollTimer = setInterval(pollGitChanges, 5000);
+  if (!visible && gitPollTimer) { clearInterval(gitPollTimer); gitPollTimer = 0; }
+}
+new MutationObserver(syncGitPoll).observe(byId('results-panel'), { attributes: true, attributeFilter: ['data-review', 'data-collapsed'] });
+document.addEventListener('visibilitychange', () => { syncGitPoll(); if (!document.hidden) refreshGit(); });
+syncGitPoll();
 let panelRefreshTimer, reviewOwner;
 // 탭 객체의 동일성은 유지하되 닫힌 탭의 터미널 버퍼를 붙잡지 않는다.
 const reviewTabKeys = new WeakMap();
