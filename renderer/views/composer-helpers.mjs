@@ -14,9 +14,11 @@ export function ensureCapabilities(provider, onLoaded) {
   if (!capsPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCapabilities) {
     const p = window.workbench.agentCapabilities(provider).then(res => {
       capsPending.delete(provider);
-      if (res) capsCache.set(provider, res);
-      onLoaded?.(res);
-      return res;
+      // 묻는 사이 새 값이 정해졌으면 늦게 온 답으로 덮지 않는다.
+      if (res && !capsCache.has(provider)) capsCache.set(provider, res);
+      const now = capsCache.get(provider) ?? res;
+      onLoaded?.(now);
+      return now;
     }).catch(() => { capsPending.delete(provider); return null; });
     capsPending.set(provider, p);
   } else capsPending.get(provider)?.then(res => { if (res) onLoaded?.(res); }); // 먼저 부른 쪽의 결과를 함께 받는다.
