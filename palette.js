@@ -59,10 +59,9 @@ function paletteCommands() {
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
-    ['새로 만들기', '스크래치 메모 작성', '', 'scratch markdown note', () => newNote('scratch')],
-    ['새로 만들기', '스크래치에서 Markdown 열기', '', 'scratch markdown open', () => showMarkdownNotes('scratch')],
+    ['새로 만들기', '새 노트', '', 'markdown note memo scratch 노트 메모 스크래치', () => newNote(workAreaFor())],
     ['새로 만들기', '새 스크래치 셸 탭', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
-    ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
+    ['새로 만들기', '새 노트 (떠 있는 창)', '', 'markdown note memo floating 노트 메모 플로팅', () => newNote()],
     ['새로 만들기', '웹 미리보기 열기', '', 'web preview localhost 웹 미리보기', () => openPreviewPanel()],
     // v2 D4: 같은 목표를 두 에이전트가 각자 worktree에서 → 비교 화면에서 파일 단위로 골라 합치기.
     ['새로 만들기', '경쟁 실행 (Claude vs Codex)…', '', 'compete compare parallel worktree 경쟁 비교 병렬 선별 병합', () => window.openOrchestration?.({ compose: true, presetId: 'parallel-compare-verify' })],
@@ -74,7 +73,7 @@ function paletteCommands() {
     ['채팅', '최근 채팅 열기', '', 'chat recent history 최근 채팅 열기 대화 목록', () => window.hermitRecords.open({ kind: 'talk' })],
     ['채팅', '리드 시작 (계획 → 스레드)', '', 'lead plan dag thread 리드 계획 스레드 나눠서', () => window.hermitAgentChat?.openLead?.()],
     ['채팅', '클립보드의 채팅 주소를 작업에 연결', '', 'chat link url 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard()],
-    ['열기', 'Markdown 노트 열기…', '', 'markdown note open 노트', () => showMarkdownNotes()],
+    ['열기', '노트 열기…', '', 'markdown note open scratch memo 노트 메모 스크래치', () => showMarkdownNotes()],
     ['열기', '프로젝트 폴더 추가…', '', 'project folder add 폴더 프로젝트', () => addProjectFolder()],
     ['열기', '파일 빠른 열기', 'Ctrl+P', 'file open 소스 파일 검색', quickOpenFile],
     ['패널', '오른쪽으로 분할', 'Ctrl+Shift+D', 'split right vertical 분할 오른쪽', () => splitArea(workAreaFor(), 'right')],

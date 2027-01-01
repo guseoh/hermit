@@ -1,6 +1,6 @@
 # 인수인계: Hermit
 
-2026-12-24 기준이다. 버전과 릴리스는 [`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases/releases)가 정본이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-24 기준이다. 버전과 릴리스는 [`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases/releases)가 정본이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 이 문서와 `docs/history.md`(2026-12-31 정리로 삭제)의 git 이력에 있다. 지금 남은 일은 `docs/design/hermit-redesign-progress.md` 맨 아래에 있다.
 
 ## 현재 상태
 

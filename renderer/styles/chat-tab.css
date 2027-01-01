@@ -181,7 +181,7 @@
 }
 .chat-user-text {
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .chat-user-meta {
   flex: 0 0 auto;
@@ -298,6 +298,7 @@
 .chat-diff-add { color: var(--state-done); }
 .chat-diff-del { color: var(--status-failed); }
 .chat-step-link {
+  min-height: 20px;
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;

@@ -568,6 +568,7 @@ function refreshTabGlyphs() {
     if (select && element.workspaceTab) {
       const name = select.querySelector('.work-tab-label'), nextName = tabLabel(element.workspaceTab);
       if (name && !element.querySelector('.inline-title') && name.textContent !== nextName) name.textContent = nextName;
+      element.toggleAttribute('data-unsaved', Boolean(element.workspaceTab.beforeClose && element.workspaceTab.dirty));
       const nextTitle = tabTooltip(element.workspaceTab);
       if (select.title !== nextTitle) select.title = nextTitle;
       const env = tabEnvironmentInfo(element.workspaceTab);
@@ -646,6 +647,7 @@ function tabElement(item, area) {
   if (item.activePane?.id) tab.dataset.paneId = String(item.activePane.id);
   const current = item === area.current;
   tab.dataset.active = String(current);
+  tab.toggleAttribute('data-unsaved', Boolean(item.beforeClose && item.dirty));
   const select = button('', () => activateWorkAreaTab(item));
   select.className = 'work-tab-select';
   select.setAttribute('role', 'tab');
@@ -798,7 +800,7 @@ async function closeWorkAreaItems(items) {
   if (!list.length) return;
   const working = list.filter(item => item.panes?.some(pane => !pane.exited && pane.hookState === 'working'));
   const taskItems = list.filter(item => item.task);
-  const unsaved = list.filter(item => item.dirty);
+  const unsaved = list.filter(item => item.dirty && !item.beforeClose); // 고치던 파일은 닫을 때 하나씩 저장할지 묻는다
   let targets = list;
   if (working.length || taskItems.length || unsaved.length) {
     const details = [];

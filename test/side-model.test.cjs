@@ -115,6 +115,9 @@ test('패널 머리: 상황마다 글과 단추가 다르다', async () => {
   assert.equal(paneHeadModel({ item: { ...agent, exited: true }, canRestart: true }).kind, 'exited');
   assert.equal(paneHeadModel({ item: { agent: 'shell', state: 'idle', lastResult: { ok: true, exitCode: 0, duration: 11000 } } }).text, '종료 코드 0, 11초');
   assert.deepEqual(paneHeadModel({ item: { agent: 'shell', state: 'running', commandRunning: { text: 'npm test', at: Date.now() } } }).actions, ['interrupt']);
+  // 도는 명령은 시작 시각을 함께 준다. 화면이 다시 그리지 않고 시간을 흘린다.
+  assert.deepEqual((({ since, before }) => [since, before])(paneHeadModel({ item: { agent: 'shell', state: 'running', commandRunning: { text: 'npm test', at: 5 } } })), [5, 'npm test · ']);
+  assert.equal(paneHeadModel({ item: { agent: 'shell', state: 'running', commandRunning: { text: 'npm test' } } }).since, undefined);
   assert.equal(paneHeadModel({}).kind, 'document');
   assert.deepEqual([durationText(53), durationText(1500), durationText(65000)], ['0.1초', '1.5초', '1분 5초']);
   assert.equal(touchesTop([{ axis: 'vertical', first: false }]), false);

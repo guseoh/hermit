@@ -6,6 +6,7 @@ import { conversationState } from '../core/conversation-events.mjs';
 import { askCard, questionContent, turnPieces } from '../core/talk-model.mjs';
 import { durationText } from '../core/time-format.mjs';
 import { keepOpen } from '../ui/keep-open.mjs';
+import { liveTime } from '../ui/live-time.mjs';
 import { el, icon } from '../ui/morph.mjs';
 import { renderMarkdownInto } from './chat-turn-view.mjs';
 
@@ -61,7 +62,7 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
       const badges = [piece.failed && `실패 ${piece.failed}`, piece.denied && `거절 ${piece.denied}`, piece.stopped && `멈춤 ${piece.stopped}`].filter(Boolean);
       entry.details ??= lineOf(entry, () => paintSteps(entry));
       entry.details.dataset.state = piece.waiting ? 'waiting' : piece.live ? 'working' : piece.failed ? 'failed' : 'done';
-      entry.head.replaceChildren(el('span', { class: 'talk-line-text', title: piece.label }, piece.label), ...badges.map(text => el('span', { class: 'talk-badge', data: { bad: text.startsWith('실패') } }, text)), piece.ms >= 1000 ? el('span', { class: 'talk-ms' }, durationText(piece.ms, { precise: true })) : '');
+      entry.head.replaceChildren(el('span', { class: 'talk-line-text', title: piece.label }, piece.label), ...badges.map(text => el('span', { class: 'talk-badge', data: { bad: text.startsWith('실패') } }, text)), piece.since ? liveTime(el('span', { class: 'talk-ms' }), piece.since) : piece.ms >= 1000 ? el('span', { class: 'talk-ms' }, durationText(piece.ms, { precise: true })) : '');
       if (entry.details.open) paintSteps(entry);
     },
     file(entry, piece) {

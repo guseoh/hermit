@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 301개
+### IPC 채널 302개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -146,10 +146,11 @@
 |`external-close`|event|onExternalClose|—|main.cjs|renderer/workspace/sidebar-status.js|
 |`files-list`|invoke|filesList|main.cjs|—|renderer/views/files.mjs, renderer/views/start-dialog.mjs|
 |`files-open-default`|invoke|filesOpenDefault|main.cjs|—|renderer/views/media-view.mjs|
-|`files-read`|invoke|filesRead|main.cjs|—|renderer/views/files.mjs|
+|`files-read`|invoke|filesRead|main.cjs|—|renderer/views/files.mjs, renderer/views/markdown-edit.mjs|
 |`files-read-bytes`|invoke|filesReadBytes|main.cjs|—|renderer/views/binary-diff.mjs, renderer/views/files.mjs, renderer/views/media-view.mjs|
 |`files-reveal`|invoke|filesReveal|main.cjs|—|renderer/views/media-view.mjs|
 |`files-search`|invoke|filesSearch|main.cjs|—|renderer/views/files.mjs|
+|`files-write-markdown`|invoke|filesWriteMarkdown|main.cjs|—|renderer/views/markdown-edit.mjs|
 |`folder`|invoke|folder|main.cjs|—|renderer.js, renderer/views/composer-bar.mjs, renderer/views/issue-list.mjs, renderer/views/knowledge.mjs 외 4|
 |`folder-key`|invoke|folderKey|main/ipc/folder-key.cjs|—|renderer/agents/orchestrator.mjs|
 |`git-activity`|invoke|gitActivity|main/ipc/git-overview.cjs|—|renderer/git/git-overview.mjs|

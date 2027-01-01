@@ -1,6 +1,7 @@
 // 왼쪽 패널(설계 H-2): 찾기 · 보기 셋 · 기다리는 일 · 프로젝트 카드와 작업 줄 · 아래 단추.
 // 상태와 항목은 terminalItems() 하나에서 읽고, 셈은 core/side-model.mjs가 한다. 여기는 그리기와 누름만 맡는다.
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
+import { liveTime } from '../ui/live-time.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { applyOrder, askText, groupByStatus, itemAt, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
 import { attentionLabel, orderNeeds, runNeeds, runSummary, splitLater, stepGlyph } from '../core/run-attention.mjs';
@@ -99,12 +100,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const at = state === 'waiting' ? item.waitingSince ?? item.since : item.since;
     const time = Number.isFinite(at) ? spanText(now - at, { ago: state !== 'waiting' && state !== 'working' && state !== 'unconfirmed' }) : '';
     const name = workStateText(item);
-    return { state, name, time };
+    return { state, name, time, since: ['waiting', 'working', 'unconfirmed'].includes(state) && at > 0 ? at : 0 };
   }
   function whenEl(item) {
     const info = when(item);
     const visual = window.hermitGlyphs?.glyphState(item) ?? item.state;
-    return el('span', { class: 'sn-when', title: info.name, data: { state: visual } }, visual === 'idle' ? null : glyph(item), el('span', {}, info.time));
+    return el('span', { class: 'sn-when', title: info.name, data: { state: visual } }, visual === 'idle' ? null : glyph(item), info.since ? liveTime(el('span'), info.since, { format: 'span' }) : el('span', {}, info.time));
   }
   // 파일 수·검증·컨텍스트: 아는 것만 적는다.
   function metaEl(item) {
@@ -202,7 +203,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           el('span', { class: 'sn-mark' }, icon('workflow')),
           el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, name),
             el('span', { class: 'sn-steps' }, el('span', {}, text), steps.map(step => el('b', { data: { k: stageState(step) }, title: step.title })))),
-          el('span', { class: 'sn-when' }, Number.isFinite(started) ? spanText((run.endedAt || Date.now()) - started) : '')),
+          run.endedAt || !(started > 0) ? el('span', { class: 'sn-when' }, run.endedAt && started > 0 ? spanText(run.endedAt - started) : '') : liveTime(el('span', { class: 'sn-when' }), started, { format: 'span' })),
         el('button', { class: 'nx-icon sn-more', data: { act: 'run-open' }, title: '관제에서 보기', 'aria-label': name + ' 관제에서 보기' }, icon('activity'))));
     if (!open) return box;
     for (const step of steps) {
@@ -551,7 +552,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (item && command) shownRequests.set(item.id, command);
     const right = entry.kind === 'failed' ? entry.summary : Number.isFinite(entry.at) && entry.at > 0 ? spanText(Date.now() - entry.at) : '';
     return el('div', { class: 'sn-need-row', data: { key, kind: entry.kind } },
-      el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon(entry.pull ? 'pull-request' : 'workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
+      el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon(entry.pull ? 'pull-request' : 'workflow'), el('strong', {}, item ? title(item) : entry.title), entry.kind !== 'failed' && entry.at > 0 ? liveTime(el('small'), entry.at, { format: 'span' }) : el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
       command ? el(code ? 'code' : 'p', { class: code ? 'sn-cmd' : 'sn-ask', title: command }, command) : entry.pull ? el('p', { class: 'sn-ask', title: entry.next }, entry.next) : !item && entry.kind !== 'failed' ? el('p', { class: 'sn-ask', title: [entry.summary, entry.next].filter(Boolean).join('\n') }, entry.summary, entry.next && entry.badge !== '승인' ? el('small', {}, entry.next) : null) : null,
       why ? el('p', { class: 'sn-why', title: [why, item.hookTrouble?.why].filter(Boolean).join('\n') }, why) : null,
       el('div', { class: 'sn-need-actions', data: { live } }, actions));

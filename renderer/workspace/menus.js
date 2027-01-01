@@ -166,8 +166,8 @@ function showPlanner() { return openTaskMemo(); }
 document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
 setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote('scratch')).catch(report); };
-byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes('scratch')).catch(report); };
+byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote(workAreaFor())).catch(report); };
+byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
 byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
 renderScratchChooser();
 // ── 앱 설정(#app-settings) ───────────────────────────────────────────────

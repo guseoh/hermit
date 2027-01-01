@@ -40,6 +40,9 @@ test('접은 줄: 무엇을 몇 번 했는지와 걸린 시간. 답을 기다린
   const ask = { type: 'approval', askId: '1:0', toolId: 'e', title: 'npm test', command: 'npm test', at: 4000, options: [{ id: 'y', allow: true, scope: 'session', label: 'Yes' }] };
   const asked = await build([tool('e', 'execute', { title: 'npm test', status: 'running', at: 3000 }), ask]);
   assert.equal(asked.turnPieces(asked.state, 1)[0].label, '승인 기다림 · npm test');
+  // 도는 시간은 시작 시각부터 흐르고, 답을 기다리는 동안은 멈추고, 답한 뒤에는 기다린 만큼 뺀다(3초에 시작, 4~9초 기다림 → 8초부터).
+  const resumed = await build([tool('e', 'execute', { title: 'npm test', status: 'running', at: 3000 }), ask, { type: 'answer', askId: '1:0', choice: { optionId: 'y' }, at: 9000 }]);
+  assert.deepEqual([live, asked, resumed, done].map(run => run.turnPieces(run.state, 1)[0].since), [1000, 0, 8000, 0]);
   const after = await build([tool('e', 'execute', { title: 'npm test', status: 'running', at: 3000 }), ask, { type: 'answer', askId: '1:0', choice: { optionId: 'y' }, at: 9000 }, tool('e', 'execute', { at: 10000 })]);
   assert.deepEqual(after.turnPieces(after.state, 1).map(p => [p.ms, p.steps[0].note]), [[2000, '이 대화에서 계속 허락함']]);
   const thinking = await build([{ type: 'delta', thought: true, messageId: 'm', text: '음', at: 1000 }]);

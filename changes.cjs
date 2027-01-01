@@ -4,16 +4,17 @@ const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const worktreeSetup = require('./main/worktree-setup.cjs');
+const { runGit } = require('./main/git-read.cjs');
 const { changeTotals, countNewFiles, parseNumstat } = require('./main/change-totals.cjs');
 const { createRepoPaths } = require('./main/repo-paths.cjs');
 const exec = promisify(execFile);
 const limit = 2 * 1024 * 1024;
 
 async function git(cwd, args, timeout = 10000, env = {}) {
-  return (await exec('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', cwd, ...args], {
+  return runGit(args, async () => (await exec('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', cwd, ...args], {
     env: { ...process.env, GIT_LITERAL_PATHSPECS: '1', ...env },
     windowsHide: true, timeout, maxBuffer: limit
-  })).stdout;
+  })).stdout);
 }
 
 /** 작업 트리 최상위와 git 폴더. 저장소가 아니면 git의 오류를 던진다. */

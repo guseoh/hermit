@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('workbench', {
   githubReviewPublish: (cwd, number, notes) => ipcRenderer.invoke('github-review-publish', cwd, number, notes),
   filesSearch: (root, query, options) => ipcRenderer.invoke('files-search', root, query, options),
   filesRead: (root, relative) => ipcRenderer.invoke('files-read', root, relative),
+  filesWriteMarkdown: (root, relative, text, options) => ipcRenderer.invoke('files-write-markdown', root, relative, text, options),
   filesReadBytes: (root, relative, options) => ipcRenderer.invoke('files-read-bytes', root, relative, options),
   filesOpenDefault: (root, relative) => ipcRenderer.invoke('files-open-default', root, relative),
   filesReveal: (root, relative) => ipcRenderer.invoke('files-reveal', root, relative),

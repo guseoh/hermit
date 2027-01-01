@@ -1,5 +1,6 @@
 // 패널 머리 32px(설계 H-3, 결정 D9). 진행 띠(D1)·파이프라인 띠·위쪽 승인 바(D2)가 하던 말을 이 한 줄이 한다.
 // 무엇을 보일지는 core/pane-head-model.mjs가 정하고, 여기는 그리기와 누름만 맡는다.
+import { liveTime, stillTime } from '../ui/live-time.mjs';
 import { el, icon } from '../ui/morph.mjs';
 import { paneHeadModel, touchesTop, widthStep } from '../core/pane-head-model.mjs';
 import { createModelPopoverController, ensureCapabilities, ensureCliConfig, modelDisplayLabel, effortShortLabel } from './composer-bar.mjs';
@@ -176,8 +177,8 @@ function sync(area) {
     setText(view.flow, `${flow.index + 1}/${steps.length} ${step?.title ?? ''}`.trim());
     view.flow.title = '파이프라인 단계. 누르면 다른 단계의 터미널과 할 일을 고릅니다';
   }
-  setText(view.text, model.text);
-  view.text.title = model.text;
+  if (model.since) liveTime(view.text, model.since, { format: 'span', before: model.before }); else stillTime(view.text, model.text);
+  view.text.title = model.before?.replace(/ · $/, '') || model.text;
   view.text.dataset.code = String(model.code);
 
   // 상황 단추

@@ -226,7 +226,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     cliLine.textContent = 'CLI 환경 확인 중…';
     const quick = document.createElement('div');
     quick.className = 'scratch-quick';
-    for (const [label, action] of [['새 스크래치 메모', () => newNote('scratch')], ['Markdown 열기', () => showMarkdownNotes('scratch')], ['새 스크래치 셸', () => newDockTerminal()]]) {
+    for (const [label, action] of [['새 노트', () => newNote(workAreaFor())], ['노트 열기', () => showMarkdownNotes()], ['새 스크래치 셸', () => newDockTerminal()]]) {
       const item = document.createElement('button');
       item.type = 'button';
       item.textContent = label;

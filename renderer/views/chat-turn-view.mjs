@@ -8,6 +8,7 @@ import { formatShortTokens } from '../core/composer-rules.mjs';
 import { renderSystemTurn } from './plan-card.mjs';
 import { durationText } from '../core/time-format.mjs';
 import { NO_ANSWER } from '../core/talk-model.mjs';
+import { liveTime, stillTime } from '../ui/live-time.mjs';
 
 function editPreview(input) {
   if (typeof input !== 'string' || input.length > 64000) return null;
@@ -215,9 +216,8 @@ function syncTurnTools(view, turn, restored = false) {
       turn.toolsIconSlot.replaceChildren(window.hermitGlyphs.stateIconSvg(workState, { size: 14 }));
     }
   }
-  const elapsed = isRunning ? Math.max(0, Date.now() - (turn.startedAt ?? Date.now())) : (turn.durationMs ?? 0);
-  const summary = formatWorkBlockSummary(turn.tools, { running: isRunning, durationMs: elapsed });
-  if (turn.toolsTextSlot.textContent !== summary) turn.toolsTextSlot.textContent = summary;
+  if (isRunning) liveTime(turn.toolsTextSlot, turn.startedAt, { before: formatWorkBlockSummary(turn.tools, { running: true }) + (turn.startedAt ? ' · ' : '') });
+  else stillTime(turn.toolsTextSlot, formatWorkBlockSummary(turn.tools, { durationMs: turn.durationMs ?? 0 }));
   const hint = turn.toolsDetails.open ? '접기' : '펼치기';
   if (turn.toolsToggleHint.textContent !== hint) turn.toolsToggleHint.textContent = hint;
   // 과거 기록을 훑을 때 닫힌 도구의 출력·미리보기·버튼은 열어 볼 때 만든다.
@@ -231,9 +231,9 @@ function syncTurnTools(view, turn, restored = false) {
     const key = meta.key;
     seen.add(key);
     let entry = turn.toolNodes.get(key);
-    // 같은 도구 객체에 결과가 나중에 채워진다. 본문만 늘어난 프레임은 단추와 아이콘을 다시 만들지 않는다.
+    // 같은 도구 객체에 결과가 나중에 채워진다. 본문만 늘어난 프레임은 단추와 아이콘을 다시 만들지 않는다. 요청이 끝나면 결과를 못 받은 도구도 멈춰야 하므로 다시 그린다.
     const prev = entry?.shown;
-    if (prev && prev.tool === t && prev.depth === meta.depth && prev.name === t.name &&
+    if (prev && prev.tool === t && prev.running === isRunning && prev.depth === meta.depth && prev.name === t.name &&
         prev.input === t.input && prev.output === t.output && prev.done === t.done && prev.isError === t.isError &&
         prev.startedAt === t.startedAt && prev.endedAt === t.endedAt) continue;
     const step = classifyToolStep(t);
@@ -322,7 +322,7 @@ function syncTurnTools(view, turn, restored = false) {
       entry.meta.append(diffBtn);
     }
     if (t.done || t.startedAt) {
-      const stState = t.done ? (t.isError ? 'failed' : 'done') : 'working';
+      const stState = t.done ? (t.isError ? 'failed' : 'done') : isRunning ? 'working' : 'idle'; // 요청이 끝났는데 결과가 오지 않은 도구는 도는 것이 아니다
       if (window.hermitGlyphs?.stateIconSvg) {
         entry.meta.append(window.hermitGlyphs.stateIconSvg(stState, { size: 12 }));
       }
@@ -332,6 +332,10 @@ function syncTurnTools(view, turn, restored = false) {
         dur.className = 'chat-step-dur';
         dur.textContent = durationText(ms, { precise: true });
         entry.meta.append(dur);
+      } else if (isRunning && t.startedAt) {
+        const dur = document.createElement('span');
+        dur.className = 'chat-step-dur';
+        entry.meta.append(liveTime(dur, t.startedAt));
       }
     }
 
@@ -396,7 +400,7 @@ function syncTurnTools(view, turn, restored = false) {
     } else {
       entry.resultDet.hidden = true;
     }
-    entry.shown = { tool: t, depth: meta.depth, name: t.name, input: t.input, output: t.output,
+    entry.shown = { tool: t, running: isRunning, depth: meta.depth, name: t.name, input: t.input, output: t.output,
       done: t.done, isError: t.isError, startedAt: t.startedAt, endedAt: t.endedAt };
   }
   for (const [key, entry] of turn.toolNodes.entries()) {
@@ -639,7 +643,8 @@ function drawFoot(view, turn, talk) {
   const answered = talk ? talk.answered : Boolean(turn.assistantText);
   const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
   const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
-  const footSig = `${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}`;
+  const took = turn.status === 'streaming' ? 0 : turn.durationMs ?? 0;
+  const footSig = `${took}|${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}`;
   if (turn.footSig !== footSig) {
     turn.footSig = footSig;
     turn.foot.replaceChildren();
@@ -665,6 +670,12 @@ function drawFoot(view, turn, talk) {
       if (talk?.waiting) s.dataset.wait = 'true';
       s.textContent = talk?.progress || (step ? [step.target,step.verb,'진행 중'].filter(Boolean).join(' ') : '응답 생성 중…');
       items.unshift(s);
+      // 도구가 없는 답에도 시간이 흐르는 것이 보여야 멈춘 것과 구별된다. 사용자를 기다리는 동안은 적지 않는다.
+      if (!talk?.waiting && turn.startedAt) {
+        const time = document.createElement('span');
+        time.className = 'chat-foot-meta chat-foot-time';
+        items.splice(1, 0, liveTime(time, turn.startedAt));
+      }
     } else if (turn.status === 'error') {
       const s = document.createElement('span');
       s.className = 'chat-foot-meta error';
@@ -676,6 +687,13 @@ function drawFoot(view, turn, talk) {
       s.className = 'chat-foot-meta';
       s.textContent = '중단됨';
       items.push(s);
+    }
+    if (took >= 1000) {
+      const time = document.createElement('span');
+      time.className = 'chat-foot-meta chat-foot-time';
+      time.textContent = durationText(took);
+      time.title = '이 요청에 걸린 시간';
+      items.unshift(time);
     }
     if (turn.checkpoint?.ref && turn.status !== 'streaming') {
       const undoBtn = document.createElement('button');
