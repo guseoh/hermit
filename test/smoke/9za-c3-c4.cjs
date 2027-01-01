@@ -131,5 +131,16 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   assert.doesNotMatch(handoff.text, /line 200/, '다른 블록은 싣지 않는다');
   await shot('9za-handoff-block');
   await evaluate(`byId('handoff-dialog').close(); 0`);
+  // ConPTY는 프롬프트 신호를 마지막 출력이나 입력 줄보다 먼저 보내기도 한다.
+  const write = data => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(data)}, () => resolve(true)))`);
+  const marker = cmd => '\x1b]777;workbench-prompt;' + Buffer.from(cmd).toString('base64') + '\x07';
+  const prompt = '\r\n' + 'p'.repeat(await evaluate(`${pane}.terminal.cols`) + 3) + '\r\n❯ ';
+  await write(marker('') + prompt + 'echo first\r\n' + marker('echo first') + 'first' + prompt);
+  await waitFor(() => evaluate(`${pane}.records.at(-1).output === 'first'`), '신호 뒤 마지막 출력');
+  await write(marker('echo next') + 'echo next\r\nnext' + prompt);
+  await waitFor(() => evaluate(`${pane}.records.at(-1).output === 'next'`), '신호 뒤 입력과 출력');
+  await write('cmd /c exit 0\r\n' + marker('cmd /c exit 0') + prompt.slice(2));
+  await sleep(200);
+  assert.equal(await evaluate(`${pane}.records.at(-1).output`), '', '꺾인 프롬프트는 출력이 아니다');
   await evaluate(`closeTab(${pane}.tab, { confirm: false }).then(() => 0)`);
 };
