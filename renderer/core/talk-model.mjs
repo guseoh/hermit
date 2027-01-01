@@ -12,7 +12,20 @@ const baseName = file => String(file ?? '').split(/[\\/]/).filter(Boolean).at(-1
 const samePath = file => file.replace(/\\/g, '/').toLowerCase();
 const firstLine = text => String(text ?? '').trim().split(/\r?\n/, 1)[0];
 /** @param {Conversation} state */
-export const turnOf = (state, n) => state.turn?.n === n ? state.turn : state.before.find(turn => turn.n === n) ?? null;
+export const turnOf = (state, n) => state.turn?.n === n ? state.turn
+  : state.before[n - 1]?.n === n ? state.before[n - 1] : state.before.find(turn => turn.n === n) ?? null;
+
+// 새 항목은 현재 요청 끝에 붙고 늦게 온 수정은 원래 자리에 남는다.
+/** @param {Item[]} items */
+export function firstTurnItem(items, n) {
+  let lo = 0, hi = items.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (items[mid].turn < n) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 // ── 승인과 질문
 const picked = ask => ask.options.find(option => option.id === ask.choice?.optionId) ?? null;
@@ -107,15 +120,15 @@ function endPiece(turn) {
  * @param {Conversation} state
  */
 export function turnPieces(state, n) {
-  const turn = turnOf(state, n), lost = turn?.end?.reason === 'lost', last = state.items.findLastIndex(item => item.turn === n);
+  const turn = turnOf(state, n), lost = turn?.end?.reason === 'lost', last = firstTurnItem(state.items, n + 1) - 1;
   const askOf = tool => state.asks.findLast(ask => ask.toolId === tool.id && ask.turn === n) ?? null;
   /** @type {any[]} */
   const pieces = [];
   let group = [];
   const flush = () => { if (group.length) pieces.push(stepsPiece(group, askOf, Boolean(turn && !turn.end && group.at(-1).index === last && group.at(-1).item.type === 'thought'))); group = []; };
   const add = piece => { flush(); pieces.push(piece); };
-  state.items.forEach((item, index) => {
-    if (item.turn !== n) return;
+  for (let index = firstTurnItem(state.items, n); index <= last; index++) {
+    const item = state.items[index];
     const key = 'i' + index;
     if (item.type === 'user') { if (item.steer) add({ type: 'steer', key, refs: [item], id: item.id, text: item.text, status: item.steer }); }
     else if (item.type === 'agent') { if (item.text.trim()) add({ type: 'text', key, refs: [item], text: item.text }); }
@@ -123,7 +136,7 @@ export function turnPieces(state, n) {
     else if (item.type === 'ask') { const ask = state.asks.find(one => one.id === item.id); if (ask && ask.status !== 'open') add(askedPiece(ask, key)); }
     else if (item.diffs.length) item.diffs.forEach((diff, i) => add(filePiece(item, diff, key + '-' + i, { ask: askOf(item), lost })));
     else group.push({ item, index });
-  });
+  }
   flush();
   const end = endPiece(turn) ?? (!pieces.length && turn?.end?.reason === 'past' ? { type: 'end', key: 'end', refs: [turn.end], tone: 'quiet', text: NO_ANSWER } : null);
   return end ? [...pieces, end] : pieces;
@@ -200,7 +213,12 @@ export function turnRecord(state, n) {
     : piece.type === 'steer' && piece.status !== 'failed' ? quote(piece.status === 'sent' ? '끼워 넣은 글' : '끼워 넣은 글(들어갔는지 모름)', piece.text)
       : piece.type === 'asked' ? piece.lines.map(([name, answer]) => quote(name, answer)).join('\n') : '').filter(Boolean);
   const status = !turn || !turn.end ? 'streaming' : SAVED[turn.end.reason] ?? 'error';
-  return { status, assistantText: said.join('\n\n'), tools: state.items.filter(item => item.turn === n && item.type === 'tool').flatMap(savedTools), errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0 };
+  const tools = [];
+  for (let i = firstTurnItem(state.items, n); i < state.items.length && state.items[i].turn === n; i++) {
+    const item = state.items[i];
+    if (item.type === 'tool') tools.push(...savedTools(item));
+  }
+  return { status, assistantText: said.join('\n\n'), tools, errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0 };
 }
 
 // ── 권한. 값은 지금 채팅과 같고(저장 형식 그대로), 이름과 CLI의 모드만 다르다. 묻지 않고 아무 데나 쓰는 모드는 내놓지 않는다.

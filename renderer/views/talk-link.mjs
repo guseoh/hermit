@@ -4,7 +4,7 @@
 // 요소를 만들지 않는다. 그리기는 talk-view.mjs다.
 import { conversationState, emptyConversation, fold } from '../core/conversation-events.mjs';
 import { createTalkSync, pairTurns } from '../core/talk-sync.mjs';
-import { askBrief, askSummary, talkMode, turnRecord, unwrap } from '../core/talk-model.mjs';
+import { askBrief, askSummary, firstTurnItem, talkMode, turnOf, turnRecord, unwrap } from '../core/talk-model.mjs';
 import { confirmFirstSend, isAgent } from './provider-ui.mjs';
 
 const STUCK_MS = 10000;
@@ -19,6 +19,17 @@ export const setTalkEnabled = (provider, on) => { if (on) localStorage.setItem(K
 /** 대화 연결로 열 수 있는 채팅. 리드는 계획 전용 흐름이 따로 있어 지금 방식을 쓴다. */
 export const talkFits = chat => (Object.hasOwn(KEYS, chat.provider) || isAgent(chat.provider)) && !chat.leadState;
 
+// 상태를 읽는 함수도 줄마다 만들지 않고 공유한다.
+class TurnLink {
+  constructor(history, n, epoch) {
+    this.history = history;
+    this.n = n;
+    this.epoch = epoch;
+    this.record = null;
+  }
+  get state() { return this.history.state; }
+}
+
 const tabs = new Map(); // chatId → 받는 함수
 window.workbench?.onTalkEvent?.(data => tabs.get(data.id)?.(data));
 async function call(name, ...args) {
@@ -32,8 +43,12 @@ const isRunning = state => Boolean(state.turn && !state.turn.end);
 /** 두 상태 사이에 달라진 요청의 번호들. */
 function touched(before, after) {
   const numbers = new Set();
-  for (const name of ['items', 'asks', 'before']) for (let i = 0; i < Math.max(before[name].length, after[name].length); i++) {
-    if (before[name][i] !== after[name][i]) for (const one of [before[name][i], after[name][i]]) if (one) numbers.add(one.turn ?? one.n);
+  for (const name of ['items', 'asks', 'before']) {
+    const old = before[name], next = after[name];
+    if (old === next) continue;
+    for (let i = 0, count = Math.max(old.length, next.length); i < count; i++) {
+      if (old[i] !== next[i]) for (const one of [old[i], next[i]]) if (one) numbers.add(one.turn ?? one.n);
+    }
   }
   if (before.turn !== after.turn) for (const turn of [before.turn, after.turn]) if (turn) numbers.add(turn.n);
   if ((before.plan !== after.plan || before.usage !== after.usage) && after.turn) numbers.add(after.turn.n); // 글은 그대로여도 실행 탭이 달라진다
@@ -48,6 +63,9 @@ export function createTalk(chat, hooks) {
   let shown = emptyConversation(0), epoch = 0, place = null, capabilities = null, sending = false, stopping = false, closed = false, fetching = false, waitingId = null, ready = null, stuck = null;
   /** @type {Map<number, any>} 이 연결에서 요청 번호 → 채팅의 줄 */
   let rows = new Map();
+  let pending = null;
+  // 줄마다 대화 전체의 과거 사본을 붙들지 않는다. 다시 연결하면 이전 줄은 마지막 상태에 남긴다.
+  let history = { state: shown };
   const now = () => conversationState(sync.state);
 
   // ── 받기
@@ -64,30 +82,47 @@ export function createTalk(chat, hooks) {
     if (snapshot && !closed) receive({ id: chatId, seq: snapshot.seq, snapshot });
   }
   function adopt(snapshot) {
+    pending = null;
     place = { cwd: snapshot.cwd };
     capabilities = snapshot.capabilities;
     chat.view.syncBranch();
     epoch++;
     rows = new Map();
     shown = emptyConversation(0);
+    history = { state: shown };
     sync.reset(snapshot);
     update();
   }
   // 채팅의 줄은 답·도구를 지금 상태에서 읽는다. 연결을 새로 열어도 앞의 줄은 자기가 본 마지막 상태를 지킨다.
   function join(turn, n, conv) {
-    let from = null, record = null;
-    const read = () => { if (from !== turn.talk.state) { from = turn.talk.state; record = turnRecord(from, n); } return record; };
-    turn.talk = { state: sync.state, n, epoch };
+    turn.talk = new TurnLink(history, n, epoch);
+    const read = () => turn.talk.record ??= turnRecord(turn.talk.state, n);
     turn.startedAt = conv.startedAt;
     rows.set(n, turn);
     for (const name of ['assistantText', 'tools']) Object.defineProperty(turn, name, { get: () => read()[name], configurable: true, enumerable: true });
   }
   function newRow(n, conv) {
-    const said = sync.state.items.find(item => item.type === 'user' && item.turn === n && !item.steer);
+    const items = sync.state.items;
+    let said;
+    for (let i = firstTurnItem(items, n); i < items.length && items[i].turn === n; i++) {
+      if (items[i].type === 'user' && !items[i].steer) { said = items[i]; break; }
+    }
     return { id: 't-' + (turns.length + 1), userText: said?.text ?? '', attachments: [], checkpoint: null, assistantText: '', tools: [], status: 'streaming', startedAt: conv.startedAt, durationMs: 0 };
   }
   function update() {
     const before = shown, state = shown = sync.state, changed = touched(before, state);
+    history.state = state;
+    // 창과 서비스의 시계가 어긋날 수 있다. 방금 보낸 줄은 전송 뒤 처음 시작한 사용자 요청에 잇는다.
+    if (pending && pending === chat.currentTurn && pending.status === 'streaming') {
+      for (let n = (before.turn?.n ?? 0) + 1; n <= (state.turn?.n ?? 0); n++) {
+        const conv = turnOf(state, n);
+        if (!conv?.startedAt || conv.by !== 'user') continue;
+        join(pending, n, conv);
+        changed.add(n);
+        pending = null;
+        break;
+      }
+    }
     if (state.turn?.n !== before.turn?.n || !rows.size) for (const { n, conv, turn } of pairTurns(turns, state)) {
       if (rows.has(n)) continue;
       const row = turn ?? newRow(n, conv);
@@ -99,10 +134,11 @@ export function createTalk(chat, hooks) {
     for (const n of changed) {
       const turn = rows.get(n);
       if (!turn) continue;
-      turn.talk = { ...turn.talk, state };
-      const conv = state.turn?.n === n ? state.turn : state.before.find(item => item.n === n);
+      turn.talk.record = null;
+      const conv = turnOf(state, n);
       if (turn.status !== 'streaming' || !conv?.end) { chat.view.scheduleTurnRender(turn); continue; }
-      const { status, errorMessage, durationMs } = turnRecord(state, n);
+      turn.talk.record = turnRecord(state, n);
+      const { status, errorMessage, durationMs } = turn.talk.record;
       turn.durationMs = durationMs;
       if (conv.end.reason === 'past') { turn.status = status; chat.view.scheduleTurnRender(turn); } // 지난 글. 끝났다고 알리지 않는다
       else ended.push([turn, status, errorMessage, conv.end.reason]);
@@ -149,9 +185,11 @@ export function createTalk(chat, hooks) {
         if (stopping) throw Object.assign(new Error('보내기 전에 취소했습니다.'), { code: 'CANCELLED' });
         try {
           // 등록한 에이전트의 권한과 모델은 그 에이전트의 설정을 따른다. 고른 척하지 않는다.
+          pending = chat.currentTurn;
           about(await call('talkSend', chatId, text, chat.external ? {} : { mode: talkMode(provider, chat.permissionMode), model: chat.selectedModel || null, reasoning_effort: chat.selectedEffort || null }));
           return;
         } catch (error) {
+          pending = null;
           if (error.code === 'CONFIRM') {
             const said = await confirmFirstSend(error.ask);
             if (!said.ok) throw Object.assign(new Error('보내지 않았습니다(처음 전송 확인에서 취소).'), { code: 'CANCELLED' });
@@ -183,10 +221,15 @@ export function createTalk(chat, hooks) {
     endStop();
     const turn = chat.currentTurn;
     // CLI가 끝났다는 말 없이 닫혔으면 이 요청은 끊긴 것이다. 적어 두지 않으면 도는 중으로 남는다.
-    if (turn?.talk) turn.talk = { ...turn.talk, state: fold(turn.talk.state, { type: 'link', status: 'lost', at: Date.now() }) };
+    if (turn?.talk) {
+      const { state, n, epoch: prior } = turn.talk;
+      turn.talk = new TurnLink({ state: fold(state, { type: 'link', status: 'lost', at: Date.now() }) }, n, prior);
+    }
     if (turn) hooks.settle(turn, 'error', '연결을 끊었습니다. 하던 일이 어디까지 됐는지 모릅니다.');
     if (waitingId) { waitingId = null; hooks.waiting(null, ''); }
+    pending = null;
     shown = emptyConversation(0);
+    history = { state: shown };
     epoch++;
     rows = new Map();
     sync.reset({ state: shown, seq: 0 });
