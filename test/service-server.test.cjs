@@ -210,6 +210,23 @@ test('프로그램 상태(OSC 7501): 서비스가 받는 즉시 답하고, 다�
   } finally { cleanup(a); }
 });
 
+test('상태 물음에 답한 터미널은 창이 보낸 Esc를 키 입력 형식으로 쓴다(ConPTY가 홀로 온 ESC를 붙잡는다)', { skip: process.platform !== 'win32' && 'Windows 전용' }, async () => {
+  const a = await boot();
+  try {
+    const gui = await open(a.root, 'gui');
+    await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+    const made = a.pty.made[0], press = text => gui.request('pty-input', { id: 'p1', text }, { scope });
+    await press('\x1b');
+    assert.deepEqual(made.writes, ['\x1b']);
+    made.emit('\x1b]7501;?\x1b\\');
+    made.writes.length = 0;
+    await press('\x1b');
+    await press('\x1b[C');
+    assert.deepEqual(made.writes, ['\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_', '\x1b[C']);
+    gui.close();
+  } finally { cleanup(a); }
+});
+
 test('잘린 출력: 버퍼 상한을 넘은 앞부분부터 재생하면 gap을 먼저 받는다', async () => {
   const a = await boot();
   try {
