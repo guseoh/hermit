@@ -88,6 +88,9 @@ async function launch(extraArgs = []) {
     if (app.exitCode !== null) throw new Error(stderr);
     return /ws:\/\/127\.0\.0\.1:(\d+)/.exec(stderr)?.[1];
   }, 'Electron DevTools');
+  // fetch와 WebSocket은 몇몇 포트(5061 따위)를 막는다. 임시 포트가 거기 걸리면 앱이 멀쩡해도 붙지 못하므로 다시 띄운다.
+  const blocked = await fetch('http://127.0.0.1:' + port + '/json/version').then(() => false, error => error.cause?.message === 'bad port');
+  if (blocked) { await stop(); return launch(extraArgs); }
   const target = await waitFor(async () => {
     const response = await within(fetch('http://127.0.0.1:' + port + '/json/list'), 'DevTools target list');
     return (await response.json()).find(entry => entry.url.endsWith('/index.html'));
