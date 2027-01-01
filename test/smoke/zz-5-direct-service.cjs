@@ -12,6 +12,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile, r
   try {
     await restart();
     await waitFor(() => evaluate('api.serviceState().then(s=>s.running&&s.state==="connected")'), 'service connected', 20000);
+    await waitFor(() => evaluate('window.hermitLayoutRestored'), 'initial layout restored');
+    const prior = await evaluate('saveWorkbenchLayout(); localStorage.getItem(workspaceLayoutKey)');
     const id = await evaluate(`(localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))}),
       openWorkspace(${q(profile)}, 'claude', ${q({ id: 'ec33ebf9-0cba-4100-8142-c61503f6c588' })}, ${q(fake.executable('claude'))}, workAreaFor()).then(pane => pane.id))`);
     const pane = `panes.get(${q(id)})`;
@@ -20,14 +22,22 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile, r
     const start = fake.events('start')[0];
     assert.equal(await evaluate(`${pane}.direct`), start.run);
     await waitFor(() => evaluate(`${pane}.runId === ${q(start.run)}`), 'run recorded', 15000);
-    await evaluate('saveWorkbenchLayout(); true');
-    await sleep(800);
-
-    await restart();
-    await waitFor(() => evaluate(`!!${pane}?.running`), 'reattached pane', 30000);
-    process.kill(start.pid, 0); // 같은 CLI가 살아 있다
-    assert.deepEqual(await evaluate(`[${pane}.attachedLive, ${pane}.direct, ${pane}.agentState]`), [true, start.run, 'started']);
-    await waitFor(() => evaluate(`${pane}.runId === ${q(start.run)}`), 'run after reattach', 15000);
+    const reattach = async layout => {
+      await waitFor(() => JSON.parse(fs.readFileSync(path.join(profile, 'workbench-state.json'), 'utf8')).values['agent-workspace-layout-v3'] === layout, 'layout on disk');
+      await restart();
+      await waitFor(() => evaluate(`!!${pane}?.running`), 'reattached pane', 30000);
+      process.kill(start.pid, 0); // 같은 CLI가 살아 있다
+      assert.deepEqual(await evaluate(`[${pane}.attachedLive, ${pane}.direct, ${pane}.agentState]`), [true, start.run, 'started']);
+      assert.deepEqual(await evaluate(`[${pane}.launcher, ${pane}.agentName]`), ['claude', 'claude']);
+      await waitFor(() => evaluate(`${pane}.runId === ${q(start.run)}`), 'run after reattach', 15000);
+      await waitFor(() => evaluate('window.hermitLayoutRestored'), 'layout restored after reattach');
+    };
+    const saved = await evaluate('saveWorkbenchLayout(); localStorage.getItem(workspaceLayoutKey)');
+    assert.notEqual(saved, prior);
+    await reattach(saved);
+    // 배치에 새 탭을 쓰기 전에 창이 강제 종료된 경우도 같은 실행으로 이어져야 한다.
+    await evaluate(`localStorage.setItem(workspaceLayoutKey, ${q(prior)}); 0`);
+    await reattach(prior);
     await type('다시 붙은 뒤 요청');
     await waitFor(() => fake.submits().length === 1, 'input after reattach', 20000);
     assert.deepEqual(fake.submits(), ['다시 붙은 뒤 요청']);
@@ -44,7 +54,6 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile, r
     assert.equal(fake.events('start').length, 1, '다시 띄우지 않았다');
     await evaluate(`closeTab(${pane}.tab, { confirm: false }).then(() => true)`);
   } finally {
-    await evaluate(exeBefore === null ? `localStorage.removeItem('agent-exe-claude')` : `localStorage.setItem('agent-exe-claude', ${q(exeBefore)})`).catch(() => {});
     fs.rmSync(settings, { force: true });
     // 시험 프로필의 서비스만 끈다.
     const info = client.locate(profile);
@@ -59,6 +68,10 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile, r
       for (let i = 0; i < 40 && client.locate(profile); i++) await sleep(100);
       if (client.locate(profile)) { try { process.kill(info.pid); } catch {} }
     }
+    // 서비스가 먼저 종료돼도 실행기 설정이 디스크에 기록되기 전에는 창을 강제 종료하지 않는다.
+    await evaluate(exeBefore === null ? "localStorage.removeItem('agent-exe-claude'); 0" : `localStorage.setItem('agent-exe-claude', ${q(exeBefore)}); 0`);
+    await waitFor(() => (JSON.parse(fs.readFileSync(path.join(profile, 'workbench-state.json'), 'utf8')).values['agent-exe-claude'] ?? null) === exeBefore, 'restore direct executable');
     await restart();
+    assert.equal(await evaluate("localStorage.getItem('agent-exe-claude')"), exeBefore);
   }
 };
