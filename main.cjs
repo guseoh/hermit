@@ -1180,7 +1180,7 @@ app.whenReady().then(() => {
       session.info = { cwd, meta };
       session.size = { cols, rows };
       lease.start(session.pid,{
-        input: text=>session.write(text),resize:(cols,rows)=>{session.size={cols,rows};return session.resize(cols,rows);},
+        input: text=>session.program.input(text),resize:(cols,rows)=>{session.size={cols,rows};return session.resize(cols,rows);},
         interrupt:()=>session.write('\x03'),cancel:()=>{
           if (!lease.beginStop()) return;
           session.kill();
