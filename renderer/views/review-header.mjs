@@ -3,7 +3,8 @@
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
 import { formatReasonText } from '../core/sidebar-model.mjs';
 import { agoText, durationText, minutesText } from '../core/time-format.mjs';
-import { CHECK_REASONS, checkState, countText, verificationRecord } from '../core/check-report.mjs';
+import { CHECK_REASONS, checkState, countText, profileVersion, verificationRecord } from '../core/check-report.mjs';
+import { acceptConcerns, lastPass, withConcerns } from '../core/test-integrity.mjs';
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
 // check: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다)이거나, checkState()가 돌려준 상태.
@@ -194,13 +195,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       let result;
       try { result = await api.verifyProfile(cwd, profile.command, undefined, { needs: profile.needs }); }
       catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-      task.verification = verificationRecord(result, { profile, cwd, evidence, id: crypto.randomUUID() });
+      const passes = task.verification?.passes;
+      const record = verificationRecord({ ...result, profileVersion: result.profileVersion ?? profileVersion(profile.command, profile.needs) }, { profile, cwd, evidence, id: crypto.randomUUID() });
+      task.verification = record.result === '통과' ? withConcerns(record, passes, await api.testConcerns(cwd, { before: lastPass(passes, record)?.tree ?? record.head, after: record.treeAfter ?? record.tree }).catch(() => null)) : { ...record, passes };
       freshness.set(task.id, { tree: task.verification.treeAfter ?? task.verification.tree, at: Date.now() });
       persist();
       // 리뷰 산출물(Phase 5): 검증 로그를 그때의 코드 상태와 함께 남긴다.
       window.hermitArtifacts?.saveVerification(task, task.verification);
       const failed = result.result === '실패';
-      toast([profile.name, result.result, CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).join(' · '), { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
+      toast([profile.name, result.result, CHECK_REASONS[result.reason], countText(result.counts), task.verification.concerns?.length && `확인할 것 ${task.verification.concerns.length}`].filter(Boolean).join(' · '), { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
         ...(failed ? { action: { label: '에이전트에 보내기', run: () => sendVerificationFailure(task) } } : {}) });
     } finally {
       verifying.delete(task.id);
@@ -247,6 +250,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const task of [...tasks, ...chats]) if (task?.verification && !verifying.has(task.id) && sameFolder(task.cwd, cwd)) freshness.delete(task.id);
     schedule();
   });
+
+  /** "확인할 것"의 한 줄: 지난 통과와 견준 그 파일의 차이를 연다. */
+  function openConcern(task, item) {
+    const check = task.verification;
+    return openDiffTab(task.cwd, { name: item.file, kind: 'base', base: check.comparedTo, target: check.treeAfter ?? check.tree, scopeLabel: '지난 통과와 비교' });
+  }
+  function settleConcerns(task) {
+    task.verification = acceptConcerns(task.verification);
+    persist();
+    render();
+  }
 
   async function sendVerificationFailure(task) {
     if (!task.verification) return;
@@ -574,6 +588,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     facts: item => { const stages = stageRow(item.task); return [...taskFacts(item).children, ...(stages ? [stages] : [])]; },
     verify: verifyMenu,
     goPullRequest,
+    openConcern,
+    settleConcerns,
     verificationStale,
     checkOf,
     isChecking: taskId => verifying.has(taskId),

@@ -444,7 +444,7 @@ function draw(force = false) {
   if (chat) {
     const control = window.hermitAgentChat?.activeChats.get(chat.chatId), run = mode === 'execution' ? talkRun(control) : null;
     if (run) {
-      const check = JSON.stringify([key, run.n, run.check, run.verification?.runId]);
+      const check = JSON.stringify([key, run.n, run.check, run.verification?.runId, run.verification?.concerns?.length]);
       if (!force && previous === check && drawn === run.source) return;
       previous = check;
       drawn = run.source;

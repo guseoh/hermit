@@ -221,6 +221,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
     add(detail, 'div', '담당 · ' + [n.assignment?.provider || n.provider, n.assignment?.model || n.model].filter(Boolean).join(' / ') + ' · 변경 파일 ' + (n.changed?.length ?? 0) + '개');
     if (n.scope?.write?.length) add(detail, 'div', '쓰기 범위 · ' + n.scope.write.join(', '));
     if (n.verify) add(detail, 'div', (n.verify.required ? '필수' : '선택') + ' 검사 · ' + n.verify.profile + ' · ' + (n.verifyResult?.verdict || '기록 없음'));
+    for (const item of n.verifyResult?.concerns ?? []) add(detail, 'div', ['확인할 것', item.file, item.text].filter(Boolean).join(' · '));
     const nm = timing.nodeMetrics[n.id];
     if (nm) {
       add(detail, 'div', `작업 ${durationText(nm.workMs, { precise: true })} · 슬롯 대기 ${durationText(nm.slotWaitMs, { precise: true })} · 검증 ${durationText(nm.verifyMs, { precise: true })}`);

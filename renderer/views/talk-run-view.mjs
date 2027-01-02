@@ -3,6 +3,7 @@ import { emptyConversation } from '../core/conversation-events.mjs';
 import { recordFacts, runRecord } from '../core/talk-run.mjs';
 import { el } from '../ui/morph.mjs';
 import { box } from './run-panel.mjs';
+import { concernBox, handleConcernAct } from './concern-box.mjs';
 
 // 상태색은 표식에만 준다. 줄에는 data-state 대신 data-tone을 단다(이 패널의 옛 규칙이 data-state를 단 줄의 글자를 모두 물들인다).
 const mark = state => el('span', { class: 'rp-mark', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '');
@@ -12,7 +13,7 @@ const NOT_YET = { state: emptyConversation(), n: 0 }; // 보냈지만 CLI가 아
 export function talkRun(chat) {
   const turn = chat?.turns.findLast(one => one.role !== 'system'), live = turn?.talk ?? (chat?.talk && turn?.status === 'streaming' ? NOT_YET : null);
   if (!live && !turn?.run) return null;
-  return { source: live ? live.state : turn.run, n: live ? live.n : null, check: window.hermitReviewHeader.checkOf(chat.check), verification: chat.check.verification };
+  return { source: live ? live.state : turn.run, n: live ? live.n : null, check: window.hermitReviewHeader.checkOf(chat.check), verification: chat.check.verification, target: chat.check };
 }
 
 function todoBox({ todo }) {
@@ -35,7 +36,7 @@ function checkActs({ check, verification }) {
 const factsBox = (record, run) => box('facts', '확인된 사실', null, recordFacts(record, run).map(fact =>
   el('div', { class: 'rp-line rp-fact', data: { key: fact.key, tone: fact.state } }, mark(fact.state),
     el('span', { title: fact.detail || null }, fact.name, fact.about ? el('small', {}, fact.about) : null),
-    el('span', { class: 'rp-acts' }, el('span', { title: fact.detail || null }, fact.text), fact.key === 'check' ? checkActs(run) : null))));
+    el('span', { class: 'rp-acts' }, el('span', { title: fact.detail || null }, fact.text), fact.key === 'check' ? checkActs(run) : null))), concernBox(run.target, run.check));
 function contextBox({ context }) {
   if (!context) return null;
   const { percent, level, text } = context;
@@ -57,6 +58,7 @@ async function openFile(cwd, file) {
 }
 export function handleTalkRunAct(event, chat) {
   const button = event.target.closest('[data-act]'), act = button?.dataset.act;
+  if (handleConcernAct(button, chat.check)) return;
   if (act === 'run-file') openFile(chat.check.cwd, button.dataset.path).catch(window.report);
   else if (act === 'run-changes') setReview('changes');
   else if (act === 'run-check-add') showRunProfiles(chat.check.worktree?.root ?? chat.check.cwd);

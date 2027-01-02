@@ -611,6 +611,13 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
 .git-stash-form button { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
 .git-stash-section { border-top: 1px solid var(--border); padding: 4px 8px; }
 .git-stash-section[hidden] { display: none; }
+.related-files { padding: 4px 8px; border-top: 1px solid var(--border); font-size: var(--text-xs); }
+.related-files > summary { padding: 4px 0; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; cursor: pointer; }
+.related-body p { margin: 4px 0; color: var(--muted-foreground); }
+#changes-view .related-file { display: grid; justify-content: start; justify-items: start; gap: 0; width: 100%; height: auto; min-height: 0; padding: 4px 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.related-file:hover { background: var(--accent); }
+.related-file small { color: var(--muted-foreground); font-size: inherit; }
+.related-file span small { margin-left: 6px; }
 .git-stash-section > summary { cursor: pointer; font-size: var(--text-2xs); font-weight: 600; color: var(--muted-foreground); padding: 4px 0; }
 .git-stash-list { display: grid; gap: 2px; padding-top: 4px; }
 .git-stash-row { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 4px; border-radius: var(--radius-sm); }
@@ -1226,6 +1233,7 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 /* T09: 머리줄·검색은 위, 커밋·하단 단추는 맨 아래에 고정하고 두 본문(목록·diff)이 남은 높이를 나눈다. */
 #changes-view > #changes-list { order: 5; }
 #changes-view > #patch-review { order: 10; }
+#changes-view > #related-files { order: 12; }
 #changes-view > #review-notes { order: 15; }
 #changes-view > #commit-box { order: 20; margin-top: auto; }
 /* 단일 본문(diff)일 때는 목록 전용 검색·필터를 숨겨 diff에 높이를 준다(목록으로 돌아오면 그대로 있다). */

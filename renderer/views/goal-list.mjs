@@ -4,7 +4,7 @@ import { goalEvidence, goalText } from '../core/goal-verification.mjs';
 import { agoText } from '../core/time-format.mjs';
 import { el } from '../ui/morph.mjs';
 
-const MARKS = { passed: ['done', '충족'], failed: ['failed', '실패'], 'awaiting-review': ['input', '확인 대기'], blocked: ['blocked', '막힘'] };
+const MARKS = { passed: ['done', '충족'], failed: ['failed', '실패'], 'awaiting-review': ['waiting', '확인 대기'], blocked: ['blocked', '막힘'] };
 
 export function goalList(run, goals) {
   const names = new Map((run.goals ?? []).map(goal => [goal.id, goalText(goal)]));

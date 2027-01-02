@@ -5,6 +5,7 @@ import { spanText, toolText } from '../core/side-model.mjs';
 import * as resultModel from '../core/result-model.mjs';
 import { verificationLine } from './review-header.mjs';
 import { handleInstructionAct } from './instruction-box.mjs';
+import { concernBox, handleConcernAct } from './concern-box.mjs';
 import { commentLine, conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
@@ -56,6 +57,8 @@ export function mergeBox(item, run) {
     ...(run ? [line('idle', '에이전트 보고 · ' + agent)] : []),
     line(checkState, '실행한 검사 · ' + (check ? verificationLine(check, Date.now(), verdict).replace(/^검증 · /, '') : verdict.label), el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
   if (verdict.state === 'changed') rows.reverse();
+  const concerns = concernBox(task, verdict);
+  if (concerns) rows.push(concerns);
   if (pr || runtime(task).mergedPull) rows.push(line('idle', '리뷰 · ' + review), line('idle', '병합 조건 · ' + merge));
   if (pr) {
     const sent = (task.feedbackHistory ?? []).some(entry => entry.number === pr.number && entry.repository === pr.repository && entry.head === pr.head);
@@ -79,7 +82,7 @@ export function handleRunAct(event, item, redraw) {
   const button = event.target.closest('[data-act]');
   if (!button || !item) return;
   const act = button.dataset.act;
-  if (handleInstructionAct(act, item, redraw)) return;
+  if (handleInstructionAct(act, item, redraw) || handleConcernAct(button, item.task, redraw)) return;
   if (act === 'restart') { button.disabled = true; Promise.resolve(window.hermitSidePanel.restart(item)).catch(window.report).finally(redraw); }
   else if (act === 'verify') window.hermitReviewHeader.verify(item.task, button);
   else if (act === 'pr') window.hermitReviewHeader.goPullRequest(item.task);

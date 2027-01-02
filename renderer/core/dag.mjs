@@ -476,6 +476,7 @@ export function applyNodeEvent(run, event = {}) {
         ...(typeof event.reason === 'string' && event.reason ? { reason: event.reason.slice(0, 40) } : {}),
         ...(Number.isFinite(event.durationMs) ? { durationMs: event.durationMs } : {}),
         ...(event.counts ? { counts: event.counts } : {}),
+        ...(event.concerns?.length ? { concerns: event.concerns.slice(0, 20) } : {}),
         ...(event.simulated ? { simulated: true } : {})
       };
       // 선택 검사는 돌리지 않았어도 진행한다. 판정은 '건너뜀'으로 남는다(통과로 바꾸지 않는다).
