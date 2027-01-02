@@ -138,9 +138,10 @@ export function createTalk(chat, hooks) {
       const conv = turnOf(state, n);
       if (turn.status !== 'streaming' || !conv?.end) { chat.view.scheduleTurnRender(turn); continue; }
       turn.talk.record = turnRecord(state, n);
-      const { status, errorMessage, durationMs, firstMs } = turn.talk.record;
+      const { status, errorMessage, durationMs, firstMs, answerId } = turn.talk.record;
       turn.durationMs = durationMs;
       turn.firstMs = firstMs;
+      turn.answerId = answerId;
       if (conv.end.reason === 'past') { turn.status = status; chat.view.scheduleTurnRender(turn); } // 지난 글. 끝났다고 알리지 않는다
       else ended.push([turn, status, errorMessage, conv.end.reason]);
     }
@@ -160,7 +161,7 @@ export function createTalk(chat, hooks) {
     if (place) await shut(); // 작업 폴더가 바뀌었다. 같은 대화를 새 폴더에서 다시 연다
     const known = turns.some(turn => turn.role !== 'system' && turn !== chat.currentTurn);
     try {
-      adopt(await call('talkOpen', { id: chatId, provider, cwd: chat.workCwd, session: chat.currentSessionId, fork: chat.currentSessionId ? null : chat.forkedFrom, known, executable: localStorage.getItem('agent-exe-' + provider) || undefined }));
+      adopt(await call('talkOpen', { id: chatId, provider, cwd: chat.workCwd, session: chat.currentSessionId, fork: chat.currentSessionId ? null : chat.forkedFrom, forkAt: chat.currentSessionId ? null : chat.forkedAt, known, executable: localStorage.getItem('agent-exe-' + provider) || undefined }));
     } catch (error) {
       const live = error.code === 'BUSY' ? await call('talkSnapshot', chatId).catch(() => null) : null; // 창을 다시 켠 사이 서비스가 이미 가진 대화
       if (!live) throw error;
@@ -264,6 +265,8 @@ export function createTalk(chat, hooks) {
     get state() { return sync.state; }, now, start, send, steer, canSteer, answer, abort, disconnect, release, close,
     /** 이 대화를 복사해 갈라 나눌 수 있는가. 아직 붙지 않아 모르면 아니다. */
     canFork: () => capabilities?.fork === true,
+    /** 고른 답까지만 복사할 수 있는가. */
+    canForkAt: () => capabilities?.fork === true && capabilities.forkAt === true,
     steerSupport: () => place?.cwd === chat.workCwd && typeof capabilities?.steer === 'boolean' ? capabilities.steer : null,
     canQueue: () => sending || isRunning(sync.state),
     /** 붙는 중이라 아직 CLI가 요청을 받지 않았다. */

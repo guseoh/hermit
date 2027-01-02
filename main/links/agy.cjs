@@ -26,15 +26,24 @@ function agyOptions({ reasoning_effort: effort, ...rest }) {
   return { ...rest, ...(joined ? { model: joined[1] } : {}), ...(level === undefined ? {} : { thought_level: level }) };
 }
 
+// 메시지 번호로 갈라내기는 인사에 적혀 있지 않고 변경 기록에만 있다. 판 번호로 안다.
+const FORK_AT = [1, 5, 28];
+function since(version, want) {
+  const found = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''))?.slice(1).map(Number);
+  if (!found) return false;
+  const at = want.findIndex((part, i) => part !== found[i]);
+  return at < 0 || found[at] > want[at];
+}
+
 /** find: 설치된 agy의 자리를 찾는다(없으면 null). 사용자가 정한 자리가 있으면 그것을 받는다. */
 function agyProvider({ find, env = process.env }) {
   return {
     version: 1,
     options: agyOptions,
     // 끼워 넣기(_session/steering)는 없다. 질문(question)은 할 수 있다고 밝히지 않아 못 하는 것으로 둔다. 오면 보이고 답할 수 있다.
-    capabilities: (/** @type {{ agentCapabilities?: Record<string, any> }} */ { agentCapabilities: can = {} }) => ({ stream: true, cancel: true, approval: true, plan: true, diff: true, usage: true, models: true, effort: true,
+    capabilities: (/** @type {{ agentCapabilities?: Record<string, any>, agentInfo?: { version?: string } }} */ { agentCapabilities: can = {}, agentInfo }) => ({ stream: true, cancel: true, approval: true, plan: true, diff: true, usage: true, models: true, effort: true,
       resume: Boolean(can.loadSession && can.sessionCapabilities?.resume), reconnect: Boolean(can.sessionCapabilities?.resume),
-      images: Boolean(can.promptCapabilities?.image), fork: Boolean(can.sessionCapabilities?.fork) }),
+      images: Boolean(can.promptCapabilities?.image), fork: Boolean(can.sessionCapabilities?.fork), forkAt: Boolean(can.sessionCapabilities?.fork) && since(agentInfo?.version, FORK_AT) }),
     async command(chosen) {
       const file = await find(chosen);
       if (!file) throw coded('Antigravity CLI를 찾지 못했습니다.', 'START');

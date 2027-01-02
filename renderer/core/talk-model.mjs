@@ -234,11 +234,13 @@ export function turnRecord(state, n) {
       : piece.type === 'asked' ? piece.lines.map(([name, answer]) => quote(name, answer)).join('\n') : '').filter(Boolean);
   const status = !turn || !turn.end ? 'streaming' : SAVED[turn.end.reason] ?? 'error';
   const tools = [];
+  let answerId = ''; // CLI가 답에 붙인 번호. 이 답까지만 복사할 때 쓴다
   for (let i = firstTurnItem(state.items, n); i < state.items.length && state.items[i].turn === n; i++) {
     const item = state.items[i];
     if (item.type === 'tool') tools.push(...savedTools(item));
+    else if (item.type === 'agent' && item.id) answerId = item.id;
   }
-  return { status, assistantText: said.join('\n\n'), tools, errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0, firstMs: turn?.firstAt && turn.startedAt ? Math.max(0, turn.firstAt - turn.startedAt) : null };
+  return { status, assistantText: said.join('\n\n'), tools, errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0, firstMs: turn?.firstAt && turn.startedAt ? Math.max(0, turn.firstAt - turn.startedAt) : null, answerId };
 }
 
 // ── 권한. 값은 지금 채팅과 같고(저장 형식 그대로), 이름과 CLI의 모드만 다르다. 묻지 않고 아무 데나 쓰는 모드는 내놓지 않는다.

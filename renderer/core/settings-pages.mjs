@@ -11,6 +11,7 @@ export const settingsPages = [
   { id: 'rules', group: '에이전트', label: '지침과 규칙', tab: 'instructions', home: true, hint: 'CLI가 읽는 지침 파일입니다.' },
   { id: 'models', group: '에이전트', label: '모델과 권한', tab: 'instructions', hint: '새 작업에 쓸 모델과 권한입니다. 실행 중인 작업의 권한은 그대로입니다.' },
   { id: 'tools', group: '에이전트', label: 'MCP와 CLI', tab: 'instructions', hint: 'MCP 서버와 설치된 CLI의 상태.' },
+  { id: 'loaded', group: '에이전트', label: '실리는 글과 훅', tab: 'instructions', hint: '이 폴더에서 에이전트를 띄우면 늘 실리는 글의 크기와, 걸려 있는 훅입니다. 읽기만 합니다.' },
   { id: 'cli-status', group: '에이전트', label: 'CLI 상태줄', tab: 'appearance', hint: 'CLI 입력창 아래 줄을 미리 보고 적용합니다. Hermit 사용량 바는 별도입니다.' },
   { id: 'cli-theme', group: '에이전트', label: 'CLI 테마', tab: 'appearance', hint: 'CLI가 화면에 직접 칠하는 색입니다.', scope: '고른 CLI 하나의 테마 파일. CLI에서 그 테마를 고르면 Hermit 밖에서 연 CLI에도 보입니다. ANSI 매핑만 Hermit 안에서 적용됩니다.' },
   { id: 'cli-tui', group: '에이전트', label: 'Hermit TUI', tab: 'appearance', hint: '대화 패널 메뉴 → 채팅 표시 → TUI에서 켭니다.', scope: '고른 에이전트의 대화를 TUI로 볼 때만. GUI 대화와 CLI 터미널은 그대로입니다.' },

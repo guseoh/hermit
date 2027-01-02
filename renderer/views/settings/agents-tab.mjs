@@ -2,6 +2,7 @@
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../../core/agent-policy.mjs';
 import efforts from '../../core/efforts.cjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
+import { buildLoadedPane } from './loaded-pane.mjs';
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 import { agoText } from '../../core/time-format.mjs';
 import { setSuggestionsOn, suggestionsOn } from '../prompt-suggestion.mjs';
@@ -718,16 +719,17 @@ export function buildInstructionsTab() {
   pane.dataset.settingsPane = 'instructions-mcp';
   const instructions = buildInstructionsPane();
   const mcp = buildMcpPane();
+  const loaded = buildLoadedPane();
   const models = buildAgentModelsCard();
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
   const talk = buildTalkCard();
   const suggestion = buildSuggestionCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', suggestion.element), onPage('models', handoff.element), onPage('tools', agents.element));
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('loaded', loaded.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', suggestion.element), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
-    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); suggestion.line.querySelector('input').checked = suggestionsOn(); handoff.refresh(); agents.refresh(false); },
+    refresh: () => { instructions.refresh(); mcp.refresh(); loaded.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); suggestion.line.querySelector('input').checked = suggestionsOn(); handoff.refresh(); agents.refresh(false); },
     dirty: instructions.dirty
   };
 }

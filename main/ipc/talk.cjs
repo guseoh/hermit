@@ -36,7 +36,7 @@ module.exports = ({ handle, app, talk, agents = null }) => {
   handle('talk-open', told(async spec => {
     const id = String(spec.id), provider = String(spec.provider), own = !BUILTIN.includes(provider);
     if (own) check(provider);
-    const opened = await talk.open({ id, provider, cwd: text(spec.cwd, 500) ?? app.getPath('home'), session: session(spec.session), fork: session(spec.fork), known: spec.known === true,
+    const opened = await talk.open({ id, provider, cwd: text(spec.cwd, 500) ?? app.getPath('home'), session: session(spec.session), fork: session(spec.fork), forkAt: text(spec.forkAt, 200), known: spec.known === true,
       ...(own ? { local: true } : { executable: text(spec.executable, 500), options: optionsOf(spec.options) }) });
     if (own) names.set(id, provider);
     return opened;

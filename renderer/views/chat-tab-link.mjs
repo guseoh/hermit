@@ -47,7 +47,7 @@ export function createChatLink(chat) {
       worktree: chat.useWorktree,
       ...(chat.worktreeRoot ? { worktreeRoot: chat.worktreeRoot } : {}),
       sessionId: chat.currentSessionId,
-      ...(chat.forkedFrom ? { forkedFrom: chat.forkedFrom } : {}),
+      ...(chat.forkedFrom ? { forkedFrom: chat.forkedFrom, ...(chat.forkedAt ? { forkedAt: chat.forkedAt } : {}) } : {}),
       ...(chat.verification ? { verification: chat.verification } : {}),
       ...(chat.compare ? { compare: chat.compare } : {}),
       createdAt,
@@ -66,6 +66,7 @@ export function createChatLink(chat) {
         usage: t.usage ?? null,
         durationMs: t.durationMs ?? 0,
         firstMs: Number.isFinite(t.firstMs) ? t.firstMs : null,
+        ...(t.answerId ? { answerId: t.answerId } : {}),
         status: t.status,
         ...(t.errorMessage ? { errorMessage: t.errorMessage } : {}),
         ...(t.role === 'system' ? { role: 'system', report: t.report ?? '', forwarded: Boolean(t.forwarded), receiptRef: t.receiptRef ?? null } : {}),
@@ -473,6 +474,7 @@ export function createChatLink(chat) {
       if (!chat.isOpen()) return;
       if (!saved) { chat.talk?.start(); return; }
       chat.forkedFrom = saved.forkedFrom ?? null;
+      chat.forkedAt = saved.forkedAt ?? null;
       if (copying) chat.view.syncSessionPill();
       if (saved.sessionId) { chat.sessionFolder = saved.provider === provider ? saved.cwd : null; chat.currentSessionId = saved.sessionId; chat.view.syncSessionPill(); }
       if (saved.permission) { chat.permissionMode = saved.permission; chat.input.permNote?.sync(); }

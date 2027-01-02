@@ -8,7 +8,8 @@ import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
 import { handleTalkRunAct, talkRun, talkRunBoxes } from './talk-run-view.mjs';
 import { answerBox, failureBox, handleRunAct, mergeBox, requestBox, workBox } from './run-panel.mjs';
-import { instructionBox } from './instruction-box.mjs';
+import { instructionBox, specOf } from './instruction-box.mjs';
+import { handleSubagentAct, subagentBox } from './subagent-box.mjs';
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
 import { morphChildren } from '../ui/morph.mjs';
 
@@ -477,8 +478,9 @@ function draw(force = false) {
     const empty = el('p', '아직 보낸 메시지가 없습니다. 채팅을 시작하면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';
     empty.dataset.key = 'empty';
-    const working = last?.status === 'streaming';
-    morphChildren(host, [last ? null : empty, requestBox(live), working ? null : answerBox(live), workBox(live, { working }), cwd ? folderBox ??= filesBox(cwd) : null].filter(Boolean));
+    const working = last?.status === 'streaming', spec = { provider: control?.branch?.provider, id: control?.branch?.currentSessionId ?? null };
+    host.onclick = event => handleSubagentAct(event.target.closest('[data-act]')?.dataset.act, () => draw(true));
+    morphChildren(host, [last ? null : empty, requestBox(live), working ? null : answerBox(live), workBox(live, { working }), cwd ? folderBox ??= filesBox(cwd) : null, subagentBox(spec, () => draw(true))].filter(Boolean));
     return;
   }
   if (!pane) {
@@ -726,7 +728,7 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
     folderBox.dataset.seen = seen;
   }
-  nodes.push(mergeBox(item, live), instructionBox(item, () => draw(true)));
+  nodes.push(mergeBox(item, live), instructionBox(item, () => draw(true)), subagentBox(specOf(item), () => draw(true)));
   if (!live?.prompt && !live?.tools?.length && !model) {
     const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';
@@ -742,7 +744,7 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     more.dataset.live = 'more';
     nodes.push(more);
   }
-  host.onclick = event => handleRunAct(event, item, () => draw(true));
+  host.onclick = event => { if (!handleSubagentAct(event.target.closest('[data-act]')?.dataset.act, () => draw(true))) handleRunAct(event, item, () => draw(true)); };
   morphChildren(host, nodes.filter(Boolean));
 }
 function filesBox(cwd) {

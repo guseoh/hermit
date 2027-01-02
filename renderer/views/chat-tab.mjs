@@ -57,7 +57,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     activeChats.get(event.chatId)?.onEvent(event);
   });
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null, forkOf = null, permission = null, worktreeRoot = null, compare = null } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null, forkOf = null, forkAt = null, permission = null, worktreeRoot = null, compare = null } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
       toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
@@ -95,6 +95,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       currentSessionId: sessionId,
       sessionFolder: sessionId ? workCwd : null,
       forkedFrom: forkOf, // 복사해 온 원래 대화의 번호. currentSessionId가 없으면 아직 복사하지 못한 것이다
+      forkedAt: forkAt, // 이 번호의 답까지만 복사한다. 없으면 전부
       permissionMode: leadState ? 'plan' : external ? 'default' : permission ?? firstPermission(provider),
       selectedModel: model,
       selectedEffort: effort,

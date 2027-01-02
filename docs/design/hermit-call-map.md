@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 308개
+### IPC 채널 310개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -70,6 +70,7 @@
 |`agent-cli-config`|invoke|agentCliConfig|main/ipc/agent-extra.cjs|—|renderer/views/composer-helpers.mjs|
 |`agent-diagnose`|invoke|agentDiagnose|main/ipc/agent-diagnose.cjs|—|renderer/views/settings/agents-tab.mjs|
 |`agent-hub-instructions`|invoke|agentHubInstructions|main/ipc/agent-hub.cjs|—|renderer/views/settings/agents-tab.mjs|
+|`agent-hub-loaded`|invoke|agentHubLoaded|main/ipc/agent-hub.cjs|—|renderer/views/settings/loaded-pane.mjs|
 |`agent-hub-mcp`|invoke|agentHubMcp|main/ipc/agent-hub.cjs|—|renderer/views/settings/agents-tab.mjs|
 |`agent-hub-read`|invoke|agentHubRead|main/ipc/agent-hub.cjs|—|renderer/views/settings/agents-tab.mjs|
 |`agent-hub-write`|invoke|agentHubWrite|main/ipc/agent-hub.cjs|—|renderer/views/settings/agents-tab.mjs|
@@ -322,6 +323,7 @@
 |`status-control`|invoke|statusControl|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`status-info`|invoke|statusInfo|main.cjs|—|renderer/views/settings-hub.mjs|
 |`status-snapshot`|send|statusSnapshot|main.cjs|—|renderer/workspace/sidebar-status.js|
+|`subagent-list`|invoke|subagentList|main/ipc/transcripts.cjs|—|renderer/views/subagent-box.mjs|
 |`talk-answer`|invoke|talkAnswer|main/ipc/talk.cjs|—|—|
 |`talk-cancel`|invoke|talkCancel|main/ipc/talk.cjs|—|—|
 |`talk-close`|invoke|talkClose|main/ipc/talk.cjs|—|—|
