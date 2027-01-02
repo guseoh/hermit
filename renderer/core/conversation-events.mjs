@@ -206,11 +206,11 @@ const samePath = (a, b) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\
 export function askDetail(state, ask) {
   const tool = state.items.find(item => item.type === 'tool' && item.id === ask.toolId);
   const command = ask.command || tool?.command || '', files = ask.files.length ? ask.files : tool?.files ?? [], diffs = ask.diffs.length ? ask.diffs : tool?.diffs ?? [];
-  const base = { text: '', files, diffs, cwd: ask.cwd || tool?.cwd || '', danger: '', complete: false, review: true, problem: '' };
+  const base = { text: '', files, diffs, cwd: ask.cwd || tool?.cwd || '', danger: '', dangers: [], complete: false, review: true, problem: '' };
   if (ask.plan) return { ...base, text: ask.plan, complete: true };
   if (command) {
-    const { text, danger, complete, review, problem } = approvalRequest({ tools: [{ id: ask.toolId, name: ask.title, done: false, request: { text: command } }] });
-    return { ...base, text, danger, complete, review, problem };
+    const { text, danger, dangers, complete, review, problem } = approvalRequest({ tools: [{ id: ask.toolId, name: ask.title, done: false, request: { text: command } }] });
+    return { ...base, text, danger, dangers, complete, review, problem };
   }
   if (!files.length && !diffs.length) return { ...base, problem: '무엇을 허용하는지 읽지 못했습니다.' };
   const known = diffs.length > 0 && diffs.every(diff => diff.patch || diff.after || diff.before) && files.every(file => diffs.some(diff => samePath(diff.path, file)));
