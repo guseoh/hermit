@@ -303,6 +303,8 @@ contextBridge.exposeInMainWorld('workbench', {
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
   workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
+  testConcerns: (cwd, range) => ipcRenderer.invoke('test-concerns', cwd, range),
+  relatedFiles: (cwd, names) => ipcRenderer.invoke('related-files', cwd, names),
   reviewScope: (cwd, options) => ipcRenderer.invoke('review-scope', cwd, options),
   reviewDiff: (cwd, base, name, options) => ipcRenderer.invoke('review-diff', cwd, base, name, options),
   worktreeReadiness: cwd => ipcRenderer.invoke('worktree-readiness', cwd),

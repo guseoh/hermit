@@ -1,4 +1,4 @@
-import{a as l}from"./chunk-W65UULSQ.js";var m=/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;function f(e){return String(e??"").replace(m,"")}l(f,"stripAnsi");function S(e,n=40){let i=String(e?.command||e?.label||"(명령 없음)").trim(),r=Number.isFinite(e?.exitCode)?String(e.exitCode):e?.ok===!1?"실패":e?.ok?"0":"알 수 없음",t=String(e?.sourceCwd||e?.cwd||"").trim(),s=f(e?.output??"").replace(/\r\n/g,`
+import{a as l}from"./chunk-BTQBKHZR.js";var m=/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;function f(e){return String(e??"").replace(m,"")}l(f,"stripAnsi");function S(e,n=40){let i=String(e?.command||e?.label||"(명령 없음)").trim(),r=Number.isFinite(e?.exitCode)?String(e.exitCode):e?.ok===!1?"실패":e?.ok?"0":"알 수 없음",t=String(e?.sourceCwd||e?.cwd||"").trim(),s=f(e?.output??"").replace(/\r\n/g,`
 `).replace(/\s+$/,""),o=s?s.split(`
 `):[],u=o.length>n?o.slice(-n):o,c=[`명령: ${i}`,`종료 코드: ${r}`,...t?[`cwd: ${t}`]:[]].join(`
 `),d=u.length?u.join(`

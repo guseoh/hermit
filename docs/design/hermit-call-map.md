@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 302개
+### IPC 채널 304개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -262,6 +262,7 @@
 |`pty-ack`|send|ptyAck|main.cjs|—|renderer.js|
 |`queue-load`|invoke|queueLoad|main.cjs|—|renderer/agents/turns-queue.mjs|
 |`queue-save`|invoke|queueSave|main.cjs|—|renderer/agents/turns-queue.mjs|
+|`related-files`|invoke|relatedFiles|main/ipc/change-insight.cjs|—|renderer/views/related-files.mjs|
 |`remote-apply`|invoke|remoteApply|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-cancel`|invoke|remoteCancel|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-check`|invoke|remoteCheck|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
@@ -332,6 +333,7 @@
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
 |`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 7|
+|`test-concerns`|invoke|testConcerns|main/ipc/change-insight.cjs|—|renderer/agents/dag-runner.mjs, renderer/views/review-header.mjs|
 |`theme-changed`|event|—|—|—|—|
 |`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|

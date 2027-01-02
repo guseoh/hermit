@@ -92,14 +92,14 @@ const blockedText = node => blockedInfo(node).label;
 const shaText = value => (shaPattern.test(value ?? '') ? value : null);
 const savedVerifyResult = raw => (raw && typeof raw === 'object' ? {
   profile: text(raw.profile, 80), verdict: text(raw.verdict, 20), ...(Object.hasOwn(CHECK_REASONS, raw.reason ?? '') ? { reason: raw.reason } : {}), durationMs: Number(raw.durationMs) || null,
-  headSha: shaText(raw.headSha), treeHash: shaText(raw.treeHash), at: Number(raw.at) || null, stale: raw.stale === true, ...(raw.simulated === true ? { simulated: true } : {})
+  headSha: shaText(raw.headSha), treeHash: shaText(raw.treeHash), at: Number(raw.at) || null, stale: raw.stale === true, ...(Array.isArray(raw.concerns) && raw.concerns.length ? { concerns: raw.concerns.slice(0, 20).map(item => ({ kind: text(item?.kind, 20), file: text(item?.file, 500), text: text(item?.text, 200) })) } : {}), ...(raw.simulated === true ? { simulated: true } : {})
 } : null);
 
 // 왼쪽 줄·리드 보고의 한 줄.
 export function nodeSummaryLine(node) {
   const stat = node.diffstat ? ` · +${node.diffstat.add} −${node.diffstat.del} · 파일 ${node.diffstat.files}` : '';
   switch (node.status) {
-    case 'done': return `완료${stat}${node.verifyResult ? ` · 검증 ${node.verifyResult.verdict}` : ''}${node.scopeViolations?.length ? ` · 범위 밖 ${node.scopeViolations.length}개 받아들임` : ''}`;
+    case 'done': return `완료${stat}${node.verifyResult ? ` · 검증 ${node.verifyResult.verdict}${node.verifyResult.concerns?.length ? ` · 확인할 것 ${node.verifyResult.concerns.length}` : ''}` : ''}${node.scopeViolations?.length ? ` · 범위 밖 ${node.scopeViolations.length}개 받아들임` : ''}`;
     case 'failed': return `실패 · ${text(node.error, 120) || '원인 모름'}`;
     case 'blocked': return blockedText(node);
     case 'skipped': return '건너뜀';
@@ -445,9 +445,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let result;
     try { result = await api.verifyProfile(node.worktreePath, command, undefined, { needs: window.runProfileNeeds?.(record.run.cwd, command) }); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
+    // 통과한 단계가 시험을 약하게 만들었는지. 읽지 못하면 말하지 않는다(판정은 그대로다).
+    const concerns = result.result === '통과' && node.startSha ? (await api.testConcerns?.(node.worktreePath, { before: node.startSha, after: result.treeAfter ?? result.headAfter }).catch(() => null))?.items : undefined;
     // D2: 그 사이 다시 실행한 노드면 지금 시도의 결과를 바꾸지 않고 이력에만 붙인다.
     if (node.attempt !== attempt || node.status!=='verifying' || record.run.status==='aborted') { noteLateResult(node, { attempt, attemptId: attemptId(record.run.id, node.id, attempt), verdict: result.result, at: Date.now() }); notify(record); return; }
-    dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, reason: result.reason, headSha: result.headAfter ?? undefined, treeHash: result.treeAfter ?? undefined, durationMs: result.duration, counts: result.counts,
+    dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, reason: result.reason, concerns, headSha: result.headAfter ?? undefined, treeHash: result.treeAfter ?? undefined, durationMs: result.duration, counts: result.counts,
       error: result.result === '통과' ? '' : `${node.verify.profile}: ${[result.result, CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).join(' · ')}\n${tail(result.output, 600)}` });
   }
 

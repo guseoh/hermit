@@ -42,7 +42,13 @@ function verificationOf(raw) {
   const out = { result: raw.result, output: text(raw.output, Infinity).slice(-20000), changed: raw.changed === true };
   for (const [name, max] of Object.entries(CHECK_TEXT)) if (typeof raw[name] === 'string' || raw[name] === null) out[name] = raw[name] === null ? null : raw[name].slice(0, max);
   for (const name of ['exitCode', 'duration', 'at', 'startedAt', 'endedAt']) if (Number.isFinite(raw[name]) || raw[name] === null) out[name] = raw[name];
-  if (raw.counts !== undefined) out.counts = isObject(raw.counts) ? Object.fromEntries(['total', 'failed', 'skipped', 'ran'].map(name => [name, amount(raw.counts[name]) ?? 0])) : null;
+  const countsOf = counts => isObject(counts) ? Object.fromEntries(['total', 'failed', 'skipped', 'ran'].map(name => [name, amount(counts[name]) ?? 0])) : null;
+  if (raw.counts !== undefined) out.counts = countsOf(raw.counts);
+  // 통과 옆의 "확인할 것"과 견줄 지난 통과(renderer/core/test-integrity.mjs)
+  if (Array.isArray(raw.concerns)) out.concerns = raw.concerns.filter(isObject).slice(0, 20).map(item => ({ kind: text(item.kind, 20), file: text(item.file, 500), text: text(item.text, 200) }));
+  for (const name of ['comparedTo', 'concernsNote']) if (typeof raw[name] === 'string') out[name] = raw[name].slice(0, 80);
+  if (isObject(raw.passes)) out.passes = Object.fromEntries(Object.entries(raw.passes).filter(([, pass]) => isObject(pass)).slice(-20).map(([name, pass]) => [name.slice(0, 80),
+    { profileVersion: text(pass.profileVersion, 64), counts: countsOf(pass.counts), head: text(pass.head, 64) || null, tree: text(pass.tree, 64) || null, at: amount(pass.at) ?? 0 }]));
   return out;
 }
 
