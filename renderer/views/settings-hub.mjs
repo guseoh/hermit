@@ -20,6 +20,7 @@ import { buildTerminalPane, buildProfilesPane, buildShortcutsPane, buildNotifica
 // 꾸미기 엔진을 먼저 평가한다. index.html에서 이 파일이 ricing.mjs보다 앞에 있어, 이 줄이 없으면 외관 탭을 만들 때
 // window.hermitRicing이 아직 없어 꾸미기(Ricing Studio) 카드가 통째로 빠졌다.
 import '../core/ricing.mjs';
+import { overviewOn, setOverviewOn } from './chat-overview.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -521,6 +522,9 @@ function buildAppearancePane() {
       themeActions);
     themeCard.classList.add('theme-share-card');
     pane.append(onPage('layout', themeCard));
+    const overviewRow = row('대화 옆 개요', '오른쪽 패널이 닫혀 있고 글 옆이 비었을 때, 답할 것·할 일·바뀐 파일·검사·PR을 대화 옆에 작게 보입니다.', toggle(overviewOn(), setOverviewOn, '대화 옆 개요 카드'));
+    overviewRow.id = 'settings-chat-overview';
+    pane.append(onPage('layout', card('채팅', overviewRow)));
 
     // Custom CSS(user.css) 편집기 카드(보안 정화: @import·외부 url() 제거, 64KB 상한, --no-user-css 안전 모드).
     const cssToggle = toggle(Boolean(ricing().customCssEnabled), v => setR({ customCssEnabled: v }), 'Custom CSS 활성화');

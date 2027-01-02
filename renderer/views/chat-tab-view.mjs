@@ -16,6 +16,8 @@ import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } fro
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurns, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { createTalkView } from './talk-view.mjs';
+import { createOverview } from './chat-overview.mjs';
+import { bindFind } from './chat-find.mjs';
 import { needsWorktree } from './chat-worktree.mjs';
 
 export const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -336,6 +338,8 @@ export function createChatView(chat) {
       end: last && last.status !== 'streaming' ? { status: last.status, ms: last.durationMs ?? 0 } : null };
   } });
   timelineWrap.append(timeline, jumpBtn);
+  const overview = createOverview({ chat, wrap: timelineWrap, timeline, following: () => reading.following() });
+  const find = bindFind(host, { id: chatId, timelineWrap, timeline, focusEditor: () => chat.input.composerBar.focus() });
 
   // 계획 진행 한 줄. 입력칸 위에 놓인다(chat-tab-input.mjs).
   const checklist = document.createElement('div');
@@ -435,6 +439,7 @@ export function createChatView(chat) {
     renderAll([...pendingRenderTurns], { fromStream: true });
     pendingRenderTurns.clear();
     renderTurnDom(turn, opts);
+    overview.refresh();
   }
 
   function pinToolOutputToResults(step, tool) {
@@ -620,6 +625,8 @@ export function createChatView(chat) {
   }
 
   function close() {
+    find.close({ focus: false });
+    overview.stop();
     reading.close();
     placeVersion++;
     pace.stop();
@@ -632,7 +639,7 @@ export function createChatView(chat) {
 
   return {
     syncBranch,
-    host, header, timelineWrap, checklist, switchBtn, openTalk,
+    host, header, timelineWrap, checklist, switchBtn, openTalk, overview,
     get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,
     renderTurnDom, renderAll, scheduleTurnRender, flushTurnRender,

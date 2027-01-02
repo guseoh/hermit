@@ -238,7 +238,7 @@ export function turnRecord(state, n) {
     const item = state.items[i];
     if (item.type === 'tool') tools.push(...savedTools(item));
   }
-  return { status, assistantText: said.join('\n\n'), tools, errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0 };
+  return { status, assistantText: said.join('\n\n'), tools, errorMessage: status === 'error' ? end?.text ?? '' : '', durationMs: turn?.endedAt && turn.startedAt ? turn.endedAt - turn.startedAt : 0, firstMs: turn?.firstAt && turn.startedAt ? Math.max(0, turn.firstAt - turn.startedAt) : null };
 }
 
 // ── 권한. 값은 지금 채팅과 같고(저장 형식 그대로), 이름과 CLI의 모드만 다르다. 묻지 않고 아무 데나 쓰는 모드는 내놓지 않는다.

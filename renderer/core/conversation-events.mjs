@@ -15,7 +15,7 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ path: string, change: string, before: string|null, after: string, patch: string }} Diff  내용은 앞뒤 글(before·after)이나 패치 글 가운데 하나로 온다
  * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
- * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
+ * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, firstAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
  * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, turn: number, text: string, entries: { text: string, status: string }[] }, usage: any, options: Option[], background: number|null, unknown: Record<string, number> }} Conversation
  */
 
@@ -36,7 +36,7 @@ const allowed = ask => ask.status === 'answered' && ask.options.some(o => o.id =
 function start(state, by, event) {
   // 앞 턴의 끝을 듣지 못했는데 새 턴이 열리면, 앞 턴은 끝을 모르는 채로 닫는다.
   const base = running(state) ? finish(state, { reason: 'replaced' }, event) : state;
-  return { ...base, before: base.turn ? [...base.before, base.turn] : base.before, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), endedAt: 0, seen: by === 'agent', cancelling: false, end: null } };
+  return { ...base, before: base.turn ? [...base.before, base.turn] : base.before, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), firstAt: 0, endedAt: 0, seen: by === 'agent', cancelling: false, end: null } };
 }
 /** 턴을 닫는다. 끝을 듣지 못한 도구는 '멈춤'이고, 턴을 붙잡고 있던 요청은 '만료'다. 멈추지 않는 질문은 끝난 뒤에도 답할 수 있어 남긴다. */
 function finish(state, end, event) {
@@ -177,8 +177,11 @@ export function fold(state, event) {
   if (!event || typeof event !== 'object') return state;
   if (event.type === 'link') return foldLink(state, event);
   if (state.link !== 'on' || (event.generation !== undefined && event.generation !== state.generation)) return state;
-  return Object.hasOwn(FOLD, event.type) ? FOLD[event.type](state, event) : FOLD.unknown(state, { name: event.type });
+  const next = Object.hasOwn(FOLD, event.type) ? FOLD[event.type](state, event) : FOLD.unknown(state, { name: event.type });
+  return answered(event) && running(next) && !next.turn.firstAt && time(event) ? { ...next, turn: { ...next.turn, firstAt: time(event) } } : next;
 }
+// 첫 응답으로 치는 것: 답 글, 도구, 묻는 말. 생각은 아직 답이 아니다.
+const answered = event => event.type === 'delta' ? !event.thought && Boolean(event.text) : ['tool', 'approval', 'question'].includes(event.type);
 /** @param {Conversation} state @returns {Conversation} */
 export const foldAll = (state, events) => events.reduce(fold, state);
 

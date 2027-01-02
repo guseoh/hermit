@@ -692,7 +692,7 @@ function drawFoot(view, turn, talk) {
       const time = document.createElement('span');
       time.className = 'chat-foot-meta chat-foot-time';
       time.textContent = durationText(took);
-      time.title = '이 요청에 걸린 시간';
+      time.title = '이 요청에 걸린 시간' + (Number.isFinite(turn.firstMs) ? ' · 첫 응답 ' + durationText(turn.firstMs, { precise: true }) : '');
       items.unshift(time);
     }
     if (turn.checkpoint?.ref && turn.status !== 'streaming') {

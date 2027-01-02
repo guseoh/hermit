@@ -2191,3 +2191,22 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .diff-code::selection, .diff-code *::selection { background: var(--diff-selected, var(--accent)); color: var(--foreground); }
 
 .preview-toolbar :is(input,button) { min-height: 32px; }
+/* 대화에서 찾기: 칠하기만 하고 노드는 건드리지 않는다 */
+::highlight(hermit-find) { background-color: color-mix(in srgb, var(--state-waiting) 32%, transparent); }
+::highlight(hermit-find-now) { background-color: var(--state-waiting); color: var(--surface-canvas); }
+.chat-find { position: absolute; top: 8px; right: 16px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 32px); padding: 3px 4px 3px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-floating); }
+.chat-find input { width: 200px; min-width: 0; height: 24px; min-height: 24px; padding: 0 6px; font-size: var(--text-xs); }
+.chat-find .icon-button { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
+.chat-find .icon-button .workbench-icon { width: 14px; height: 14px; }
+.chat-find[data-folded=true]::after { content: '접힌 도구 출력은 펼쳐야 찾습니다'; flex-basis: 100%; padding: 2px 2px 3px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+/* 대화 옆 개요 */
+.chat-overview { position: absolute; top: 20px; right: 12px; z-index: 4; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.chat-overview[hidden] { display: none; }
+.chat-timeline-wrap:has(.chat-find) .chat-overview { top: 52px; }
+.chat-overview header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 4px 6px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.chat-overview header strong { font-weight: 600; }
+.chat-overview header .icon-button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; }
+.chat-overview header .workbench-icon { width: 12px; height: 12px; }
+.chat-overview-row { display: flex; align-items: center; justify-content: flex-start; gap: 7px; width: 100%; height: auto; min-height: 26px; padding: 3px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--text-xs); font-weight: 400; text-align: left; }
+.chat-overview-row:hover { background: var(--accent); }
+.chat-overview-row > small { flex: 1; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: inherit; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
