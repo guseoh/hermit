@@ -1,6 +1,8 @@
 import { goalsOf } from '../core/goal-verification.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { goalList } from './goal-list.mjs';
+import { modelFields } from './model-fields.mjs';
+import { activeCount } from '../core/dag.mjs';
 import { assignmentSource, enforcedText, runRules } from '../core/run-contract.mjs';
 // U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
@@ -23,7 +25,8 @@ export function nodeActions(run, node) {
     if (node.blockedReason === 'conflict') list.push(['충돌 해결함', 'resolved']);
     if (node.blockedReason === 'provider-unavailable') list.push(['다른 CLI로 시작', 'reassign']);
   }
-  if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun']);
+  if (node.status === 'running' && node.taskId) list.push(['이 단계 멈추기', 'stop']);
+  if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun'], ['이번만 다르게 실행…', 'once']);
   if (node.status === 'failed') list.push(['다른 CLI로 다시', 'reassign']);
   if (!node.verify?.required && ['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
   if (run.status==='blocked' && node.status==='failed' && node.kind!=='cli' && node.role!=='review' &&
@@ -70,6 +73,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           rect.left, rect.bottom + 4, `'${node.title}' 담당 CLI`);
         return;
       }
+      case 'stop': await api.stopNode(run.id, node.id); return;
+      case 'once': askOnce(run, node, attempt ?? node.attempt); return;
       case 'repair': {
         const dialog=el('dialog','');
         dialog.setAttribute('aria-label','복구 단계 추가');
@@ -102,6 +107,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       default:
     }
+  }
+
+  // 이번 시도에만 쓸 담당. 계획의 담당은 그대로다.
+  function askOnce(run, node, attempt) {
+    const content = window.toolDialog(`'${node.title}' 이번만 다르게`), dialog = document.getElementById('workbench-tools-dialog');
+    const provider = el('select', ''), fields = modelFields();
+    provider.setAttribute('aria-label', '에이전트');
+    for (const [id, name] of Object.entries(PROVIDER)) provider.append(new Option(name, id));
+    provider.value = node.assignment?.provider ?? node.provider ?? 'claude';
+    provider.onchange = () => fields.set(provider.value);
+    fields.set(provider.value, node.assignment ?? {});
+    const label = el('label', 'sd-field'), actions = el('div', 'tool-actions');
+    label.append(el('span', '', '에이전트'), provider);
+    actions.append(btn('취소', () => dialog.close(), 'ghost'), btn('다시 실행', () => {
+      if (!fields.valid()) return;
+      const { model, effort } = fields.value(), result = dag().rerun(run.id, node.id, { attempt, once: { provider: provider.value, model, effort } });
+      if (result.ok) dialog.close();
+      else toast('다시 실행하지 못했습니다. 실행 상태가 바뀌었는지 확인하세요.', { kind: 'warn', timeout: 4000 });
+    }, 'primary'));
+    content.append(el('p', 'tool-muted', '이번 시도에만 씁니다. 계획의 담당은 바꾸지 않고, 그다음 시도는 다시 계획대로 돕니다.'), label, fields.node, actions);
   }
 
   // 리드 대화로 이동(열려 있으면 그 탭, 아니면 저장한 대화를 연다).
@@ -149,7 +174,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (nodeItems.length) menu.push(null, ...nodeItems.map(item => [item.label, () => item.run()]));
     if (run.parentConversationId) menu.push(null, ['리드로', () => openLead(run)]);
-    if (!['completed', 'failed', 'aborted'].includes(run.status)) menu.push(null, ['중단', () => api.abortRun(run.id)]);
+    if (!['completed', 'failed', 'aborted'].includes(run.status)) menu.push(null, run.paused ? ['이어서', () => api.pauseRun(run.id, false)] : ['새 단계 시작 멈추기', () => api.pauseRun(run.id, true)], ['중단', () => api.abortRun(run.id)]);
     else menu.push(null, ['목록에서 지우기', () => api.removeRun(run.id)]);
     return { primary, menu };
   }
@@ -173,6 +198,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     model.progress += ` · 동시 ${run.maxParallel}`;
     const { primary, menu } = cardActions(run);
     const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STEP_NAMES, api.summaryLine), 'ghost')];
+    if (run.paused && !['completed', 'failed', 'aborted'].includes(run.status)) {
+      const live = activeCount(run), line = el('div', 'run-paused');
+      line.append(el('span', '', live ? `새 단계 멈춤 · 도는 단계 ${live}개는 끝까지 갑니다` : '새 단계 멈춤'), btn('이어서', () => api.pauseRun(run.id, false)));
+      extra.unshift(line);
+    }
     extra.push(rulesBox(run));
     const goals = run.goals?.length ? goalsOf(run) : null;
     if (goals) {
@@ -324,5 +354,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   document.addEventListener('hermit-dag-change', () => window.scheduleSidebarRuns?.());
-  window.hermitDagView = { show, nodeActions, runCard };
+  window.hermitDagView = { show, nodeActions, runCard, runNodeAction };
 }

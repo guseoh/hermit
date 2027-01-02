@@ -297,6 +297,7 @@ export function nextRunnable(run) {
       node.gateBlockedAt = nowTs;
     }
   }
+  if (run.paused) { run.status = deriveRunStatus(run); return []; } // 사용자가 새 단계 시작을 멈췄다. 도는 단계는 끝까지 간다
   const active = run.nodes.filter(node => ACTIVE.has(node.status)).map(node => node.id);
   const start = [];
   const clashes = id => (run.exclusive ?? []).some(([a, b]) => (a === id && [...active, ...start].includes(b)) || (b === id && [...active, ...start].includes(a)));
@@ -525,7 +526,23 @@ export function dependentsOf(run, id) {
 
 // 다시 실행: 노드(와 withDependents면 뒤 노드)를 pending으로 되돌린다. 시도 번호는 이어진다(새 worktree·브랜치).
 // 이미 done인 노드에 기대는 노드가 결과를 썼으면(done·blocked·failed) withDependents 없이는 하지 않고 묻는다.
-export function rerunNode(run, id, { withDependents = false } = {}) {
+/** 새 단계를 시작하지 않게 멈추거나 이어 간다. 도는 단계는 건드리지 않는다. */
+export function setPaused(run, on, at = Date.now()) {
+  if (!run || ['aborted', 'completed', 'failed'].includes(run.status) || Boolean(run.paused) === Boolean(on)) return false;
+  if (on) run.paused = { at };
+  else delete run.paused;
+  return true;
+}
+export const activeCount = run => (run?.nodes ?? []).filter(node => ACTIVE.has(node.status)).length;
+
+/** 이번 시도에만 쓸 담당. 계획의 담당은 바꾸지 않는다. 틀리면 null. */
+export function onceOf(raw) {
+  const text = value => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : null);
+  return ['claude', 'codex', 'agy'].includes(raw?.provider) ? { provider: raw.provider, model: text(raw.model), effort: text(raw.effort) } : null;
+}
+
+// once: 이 단계의 다음 시도에만 쓸 { provider, model, effort }.
+export function rerunNode(run, id, { withDependents = false, once = null } = {}) {
   const node = nodeOf(run, id);
   if (!node) return { ok: false, error: 'unknown-node' };
   if (ACTIVE.has(node.status)) return { ok: false, error: 'running' };
@@ -550,6 +567,7 @@ export function rerunNode(run, id, { withDependents = false } = {}) {
       child.gateApproved=false;
     }
   }
+  node.once = onceOf(once);
   if (['failed', 'completed'].includes(run.status)) run.status = 'running';
   run.status = deriveRunStatus(run);
   return { ok: true, reset: targets };

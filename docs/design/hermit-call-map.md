@@ -332,7 +332,7 @@
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
-|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 7|
+|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/agents/dag-runner.mjs, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs 외 8|
 |`test-concerns`|invoke|testConcerns|main/ipc/change-insight.cjs|—|renderer/agents/dag-runner.mjs, renderer/views/review-header.mjs|
 |`theme-changed`|event|—|—|—|—|
 |`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|

@@ -5,7 +5,7 @@ import {bindAttempt,captureAttempt} from '../core/workflow-cost.mjs';
 // main/dag-git.cjs IPC, 터미널 작업 세션(createPipelineTaskSession), 실행 프로필 검증으로 옮긴다.
 // 단계형 파이프라인(orchestrator.mjs)과 기록·화면을 섞지 않는다: 그쪽 getRuns()·runForTask()는 run.steps를 가정한다.
 import {
-  createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
+  createDagRun, nextRunnable, onceOf, setPaused, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
   normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode, addRepair
 } from '../core/dag.mjs';
 import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure, repairStopText } from '../core/auto-repair.mjs';
@@ -142,6 +142,7 @@ export function normalizeSavedDagRun(raw) {
       scopeViolations: files(item.scopeViolations),
       verifyResult: savedVerifyResult(item.verifyResult),
       assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
+      ...(onceOf(item.once) ? { once: onceOf(item.once) } : {}),
       failedProviders: Array.isArray(item.failedProviders) ? item.failedProviders.filter(id => ['claude', 'codex', 'agy'].includes(id)).slice(0, 3) : [],
       error: text(item.error, 1000),
       summaryLine: text(item.summaryLine, 200),
@@ -166,6 +167,7 @@ export function normalizeSavedDagRun(raw) {
     maxParallel: Math.max(1, Math.min(MAX_PARALLEL, Number.isInteger(raw.maxParallel) ? raw.maxParallel : 2)),
     autoAdvance: raw.autoAdvance !== false,
     integrate: raw.integrate !== false,
+    ...(raw.paused ? { paused: { at: Number(raw.paused.at) || Date.now() } } : {}),
     ...(normalizeRepairLimit(raw.repairLimit) ? { repairLimit: normalizeRepairLimit(raw.repairLimit), repairState: createAutoRepairState(raw.repairState) } : {}),
     // 목표를 잃으면 '목표 미설정'이 되어 병합이 열린다. 저장본의 목표와 그 근거를 그대로 이어 읽는다.
     ...(normalizeGoals(raw.goals).goals.length ? { goals: normalizeGoals(raw.goals).goals } : {}),
@@ -339,7 +341,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dispatch(record, { type: 'start', nodeId: id });
     }
     if (run.status === 'integrating' && run.integrate === false) run.status = 'completed';
-    else if (run.status === 'integrating' && !run.integration && !record.integrating) integrateRun(record).catch(window.report);
+    else if (run.status === 'integrating' && !run.paused && !run.integration && !record.integrating) integrateRun(record).catch(window.report);
     notify(record);
   }
 
@@ -352,6 +354,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 담당을 먼저 정한다. 쓸 수 없으면 worktree를 만들지 않고 막는다.
     const assignment = assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null, exhaustedModels: run.exhaustedModels ?? [] });
     node.assignment = assignment;
+    delete node.once; // 다음 시도는 다시 계획의 담당이다
+    if (assignment.reason === 'once') noteRunEvent(run, 'once', node, `${node.title}: ${assignmentLabel(assignment)}`);
     if (assignment.substitution) noteRunEvent(run, 'substitution', node, `${node.title}: ${assignment.substitution.from} 한도 소진 → ${assignment.substitution.to}로 대체 실행`);
     else if (String(assignment.reason).startsWith('fallback:')) noteRunEvent(run, 'reassign', node, `${node.title}: 담당자 변경 ${assignmentLabel(assignment)}`);
     if (assignment.blocked) {
@@ -643,6 +647,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { ok: true, nodeId: result.node.id };
   }
 
+  // 새 단계 시작 멈추기·이어서. 도는 단계는 끝까지 가고, 앱을 다시 켜도 멈춘 채로 있다.
+  function pauseRun(runId, on) {
+    const record = recordOf(runId);
+    if (!record || !commands(record.run) || !setPaused(record.run, on)) return false;
+    notify(record);
+    if (!on) schedule(record);
+    return true;
+  }
+  // 도는 단계 하나를 멈춘다: 그 터미널에 중단 신호를 보내고 지금 시도를 닫는다. 다시 실행은 새 worktree에서 하므로 늦게 끝나도 새 시도를 덮지 않는다.
+  async function stopNode(runId, nodeId) {
+    const record = recordOf(runId), node = record && nodeOf(record.run, nodeId);
+    if (!node || node.status !== 'running' || !node.taskId) return false;
+    const pane = window.taskSessionInfo?.(node.taskId)?.pane, title = node.title;
+    if (!dispatch(record, { type: 'aborted', nodeId, attempt: node.attempt }).ok) return false;
+    noteRunEvent(record.run, 'stop', node, `${title}: 사용자가 ${node.attempt}차 시도를 멈춤`);
+    notify(record);
+    const sent = pane ? await api.input(pane.id, '\x1b').then(() => true, () => false) : false;
+    window.toast?.(sent ? `'${title}' 터미널에 중단 신호를 보냈습니다. 정말 멈췄는지는 터미널에서 확인하세요.` : `'${title}' 터미널에 중단 신호를 보내지 못했습니다. 실행 기록만 멈춤으로 바꿨습니다.`, { kind: sent ? 'info' : 'warn', timeout: 7000 });
+    return true;
+  }
+
   function abortRun(runId) {
     const record = recordOf(runId);
     if (!record || FINISHED_RUN.includes(record.run.status)) return false;
@@ -868,6 +893,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     reassign,
     assignmentLabel,
     abortRun,
+    pauseRun,
+    stopNode,
     dismiss: runId => { const record = recordOf(runId); if (!record || !canDismiss(record.run)) return false; record.run.dismissed = runDismissKey(record.run); notify(record); return true; },
     addCliNode: addCliNodeTo,
     mergeIntoBase,

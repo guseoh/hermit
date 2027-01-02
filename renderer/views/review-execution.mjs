@@ -150,6 +150,7 @@ async function runDockNodeAction(run, node, actionId, anchor) {
         else await window.resumeTaskSession?.(node.taskId);
         return;
       }
+      case 'stop': case 'once': await window.hermitDagView.runNodeAction(run, node, action); return;
       case 'approve': api.approveGate?.(run.id, node.id, node.attempt); return;
       case 'commit': await api.commitNode?.(run.id, node.id); return;
       case 'ask-commit': api.askCommit?.(run.id, node.id); return;

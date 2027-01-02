@@ -85,3 +85,15 @@ test('setRoleRule·stepFallback: 설정 표 편집과 단계형 파이프라인 
   assert.equal(JSON.parse(store.get(POLICY_KEY)).roles.implement.provider, 'codex');
   assert.deepEqual(loadPolicy(storage).roles.implement.pinned, true);
 });
+
+test('리뷰를 맡은 Codex는 권한을 따로 정하지 않았으면 읽기 전용으로 시작한다', async () => {
+  const { resolveAssignment, normalizePolicy } = await load();
+  const { cliValue } = require('../main/launch-permission.cjs');
+  const given = (role, rule = {}) => resolveAssignment({ role }, { policy: normalizePolicy({ version: 1, roles: { [role]: { provider: 'codex', ...rule } } }) });
+  assert.equal(given('review').permission, 'plan');
+  assert.equal(cliValue('codex', given('review').permission), 'read-only');
+  assert.equal(given('review', { permission: 'acceptEdits' }).permission, 'acceptEdits', '따로 정했으면 그것을 따른다');
+  assert.equal(given('implement').permission, 'default');
+  assert.equal(given('review', { provider: 'claude' }).permission, 'default', 'Claude의 계획 모드는 승인을 물으며 멈춘다');
+  assert.equal(resolveAssignment({ role: 'review', provider: 'codex', pinned: true }, { policy: normalizePolicy(null) }).permission, 'plan');
+});

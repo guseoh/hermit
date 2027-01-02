@@ -128,7 +128,15 @@ export function stepFallback(policy) {
 //   blocked: 'quota' | 'unavailable' — 고정한 담당(또는 대체할 곳이 없음)을 쓸 수 없다. 노드를 provider-unavailable로 막는다.
 // exhaustedModels: ['claude:opus', ...] 이 실행에서 한도가 소진된 모델(D4). 규칙의 모델 순서에서 건너뛴다(고정한 담당은 바꾸지 않는다).
 //   모델만 바꾸면 substitution(대체 실행) { from, to, reason: 'model-quota' }, CLI를 바꾸면 from·reason 'fallback:*'(담당자 변경)로 따로 남긴다.
-export function resolveAssignment(node, { policy = undefined, projectKey = '', remaining = () => null, available = null, failed = [], exhaustedModels = [] } = {}) {
+/**
+ * 리뷰를 맡은 Codex는 권한을 따로 정하지 않았으면 읽기 전용으로 시작한다(--sandbox read-only). 끝난 뒤의 범위 검사는 그대로 한다.
+ * Claude는 계획 승인을 물으며 멈출 수 있어 넣지 않는다.
+ */
+export function resolveAssignment(node, options = {}) {
+  const given = pickAssignment(node, options);
+  return node?.role === 'review' && given.provider === 'codex' && given.permission === 'default' ? { ...given, permission: 'plan' } : given;
+}
+function pickAssignment(node, { policy = undefined, projectKey = '', remaining = () => null, available = null, failed = [], exhaustedModels = [] } = {}) {
   const p = normalizePolicy(policy);
   const role = String(node?.role ?? '');
   const projectRule = p.projects[projectKey]?.roles?.[role] ?? null;
@@ -136,7 +144,10 @@ export function resolveAssignment(node, { policy = undefined, projectKey = '', r
   const rule = projectRule?.provider ? projectRule : globalRule?.provider ? globalRule : null;
   const nodeProvider = provider(node?.provider);
   let base;
-  if (node?.pinned === true && nodeProvider) {
+  const once = provider(node?.once?.provider);
+  if (once) { // 사용자가 이번 시도에만 고른 담당. 다른 CLI로 바꾸지 않는다
+    base = { provider: once, model: node.once.model ?? null, effort: node.once.effort ?? null, permission: rule?.permission ?? p.defaults.permission, pinned: true, reason: 'once' };
+  } else if (node?.pinned === true && nodeProvider) {
     base = { provider: nodeProvider, model: node.model ?? null, effort: node.effort ?? null, permission: rule?.permission ?? p.defaults.permission, pinned: true, reason: 'pinned' };
   } else if (rule) {
     const same = rule.provider === nodeProvider;
@@ -204,6 +215,7 @@ export function assignmentLabel(assignment) {
       : assignment.reason === 'fallback:failed' ? '실패' : '사용 불가';
     return `${name}${model} (${LABEL[assignment.from] ?? assignment.from} ${why}로 대체)`;
   }
+  if (assignment.reason === 'once') return `이번만 ${name}${model}`;
   return `${name}${model}${assignment.pinned ? ' · 고정' : ''}${substituted}`;
 }
 
