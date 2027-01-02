@@ -298,13 +298,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       record.inflight.add(key);
       const work = { prepare: prepareNode, launch: launchNode, check: checkNode, verify: verifyNode, report: reportNode }[kind];
       const attempt = node.attempt;
-      Promise.resolve(record.saveChain).then(() => {
+      const done = Promise.resolve(record.saveChain).then(() => {
         if (record.removed || node.attempt !== attempt || FINISHED_RUN.includes(record.run.status) && kind !== 'report') return;
         if (record.saveFailed) throw new Error('상태 저장 실패로 실행을 중단했습니다.');
         return work?.(record, node, attempt);
       })
         .catch(error => failNode(record, node, attempt, error))
         .finally(() => { record.inflight.delete(key); if (!record.inflight.size) autoRepair(record); });
+      if (kind === 'report') record.reports.set(nodeId, done);
     }
   }
 
@@ -389,6 +390,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function launchNode(record, node, attempt) {
     const { run } = record;
+    // 앞 단계의 결과를 아직 읽는 중이면 기다린다. 기다리지 않으면 결과 없이 시작한다.
+    await Promise.all(node.dependsOn.map(id => record.reports.get(id)));
     const receipts = await receiptsFor(record);
     const deps = node.dependsOn.map(id => ({ node: nodeOf(run, id), receipt: receipts.get(id) ?? null })).filter(dep => dep.node?.status === 'done');
     node.assignment ??= assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null, exhaustedModels: run.exhaustedModels ?? [] });
@@ -542,7 +545,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function newRecord(run, area) {
-    const record = { run, area: area ?? window.workAreaFor?.(), inflight: new Set(), receipts: new Map(), receiptsLoaded: false, integrating: false };
+    const record = { run, area: area ?? window.workAreaFor?.(), inflight: new Set(), receipts: new Map(), reports: new Map(), receiptsLoaded: false, integrating: false };
     records.set(run.id, record);
     for (const node of run.nodes) if (node.taskId) taskToNode.set(node.taskId, { runId: run.id, nodeId: node.id });
     return record;
