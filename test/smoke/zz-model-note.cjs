@@ -28,7 +28,7 @@ module.exports=async ({ui,evaluate,assert,fixtures})=>{
         if(document.activeElement.dataset.effort!=='low')lost++;
       }
       const before=panes.size;
-      paletteCommands().find(c=>c.words==='scratch markdown note').run();
+      paletteCommands().find(c=>c.words.startsWith('markdown note memo scratch')).run();
       await frame();
       const note=[...noteTabs.values()].at(-1);
       const editing=()=>note.host.contains(document.activeElement) &&

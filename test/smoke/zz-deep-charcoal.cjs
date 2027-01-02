@@ -87,7 +87,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
       return true;
     })()`);
     const pop = modelPop('__charcoal.a');
-    await waitFor(() => evaluate(`!${pop}.querySelector('.cmp-pop-title').textContent.includes('조회 중')`), 'catalog', 30000);
+    await waitFor(() => evaluate(`!${pop}.querySelector('.cmp-model-foot').textContent.includes('조회 중')`), 'catalog', 30000);
     const point = await evaluate(`(() => {
       const r = ${pop}.querySelector('[data-effort=high]').getBoundingClientRect();
       return {x:r.left+r.width/2,y:r.top+r.height/2,button:'left',clickCount:1};
@@ -569,7 +569,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
         ctl.open();
         hostPop.querySelector('.cmp-model-toggle').click();
         // 새로고침 2회: 2번째가 먼저 오고 1번째가 늦게 와도 2번째 목록 유지
-        hostPop.querySelector('.cmp-pop-title button').click();
+        hostPop.querySelector('.cmp-pop-refresh').click();
         const r1 = resolvers[0], r2 = resolvers[1];
         r2({ source: 'cli', fetchedAt: Date.now(), models: [{ id: 'fresh-model-2', label: 'Fresh Model 2', desc: '' }] });
         await new Promise(r => setTimeout(r, 30));
@@ -724,7 +724,7 @@ module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot
         hermitPaneHead.openModel(a.tab.workArea);
         const pop = ${modelPop('a')};
         pop.querySelector('.cmp-model-toggle').click();
-        pop.querySelector('.cmp-pop-title button')?.focus();
+        pop.querySelector('.cmp-pop-refresh')?.focus();
         return true;
       })()`);
       const sendTab = async shift => {

@@ -2,6 +2,7 @@
 // 둥근 입력 상자(+ 첨부 / 입력 / ↑ 전송·■ 중단) + 아래 선택 줄(폴더·브랜치·worktree | 모델·추론·권한·컨텍스트 원형 게이지)
 // + 위로 열리는 모델·추론 팝오버(폭 280px) + @멘션·/프리셋·이미지 붙여넣기.
 import { canRestartResume } from '../core/agent-actions.mjs';
+import { modelRows, hasModel, pickModel, effortInUse, settingEffort } from '../core/model-rows.mjs';
 import effortRules from '../core/efforts.cjs';
 import {
   isValidModelId,
@@ -64,7 +65,8 @@ export function createModelPopoverController({
   const staging = mode === 'terminal';
   // T10: 마우스 클릭·Enter·Space는 모두 버튼의 click 한 경로로 들어온다. 이미 고른 값을 다시 고르면(더블클릭·연타)
   // 아무것도 실행하지 않아 같은 설정 변경이 두 번 나가지 않는다.
-  function choose(patch) {
+  // stay: 모델 이름이 바뀌어도 사용자는 추론 수준만 고른 것이다(Antigravity). 창과 목록을 그대로 둔다.
+  function choose(patch, { stay = false } = {}) {
     if (!open || committed) return;
     const live = getContext?.();
     if (live?.pane !== original.pane || live?.provider !== original.provider || live?.pane?.runId !== original.runId || live?.pane?.exited) return close();
@@ -73,17 +75,17 @@ export function createModelPopoverController({
       const effort = staging ? draft.effort : live.effort;
       if (effort && Array.isArray(allowed) && !allowed.includes(effort)) patch.effort = null;
     }
-    if (staging && 'model' in patch) {
+    if (staging && 'model' in patch && !stay) {
       Object.assign(draft, patch);
       setExpanded(false);
       return;
     }
     const now = staging ? draft : (getContext?.() ?? {});
     const same = Object.entries(patch).every(([key, value]) => (now?.[key] ?? null) === (value ?? null));
-    if (same && !customModelMode) { if (!staging && 'model' in patch) { close(); focusBack(); } return; }
+    if (same && !customModelMode) { if (!staging && !stay && 'model' in patch) { close(); focusBack(); } return; }
     if (!staging) {
       onConfigChange?.({...patch,source:'user'});
-      if ('model' in patch) { close(); focusBack(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
+      if ('model' in patch && !stay) { close(); focusBack(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
       else render();
       onSync?.();
       return;
@@ -124,7 +126,7 @@ export function createModelPopoverController({
     const width = Math.min(280, !chat && right-left < 280 ? innerWidth-16 : right-left);
     Object.assign(popoverEl.style, { position:'fixed', margin:'0', inset:'auto', width:width+'px',
       maxWidth:'none', left:Math.max(8, Math.min(innerWidth-width-8, Math.max(left, Math.min(r.left, right-width))))+'px',
-      maxHeight:Math.min(540, Math.max(up, down))+'px',
+      maxHeight:Math.min(600, Math.max(up, down))+'px',
       ...(up >= down ? {bottom:innerHeight-r.top+6+'px'} : {top:r.bottom+6+'px'}) });
   }
   const selection = e => { if (open && ((target && e.detail.paneId !== target) || !anchor()?.getClientRects().length)) close(); };
@@ -164,6 +166,8 @@ export function createModelPopoverController({
     const caps = ensureCapabilities(provider, () => { if (open) render(); onSync?.(); });
     const cliConfig = ensureCliConfig(provider, () => { if (open) render(); onSync?.(); });
     const models = window.hermitAgents?.visibleModels?.(provider, catalog) ?? window.hermitAgents?.models?.(provider) ?? [];
+    const rows = modelRows(provider, models);
+    const activeRow = rows.find(row => hasModel(row, ctx.model));
     const modelUnsupported = caps?.model?.supported === false || (provider === 'agy' && caps?.model?.supported !== true);
 
     const recents = window.hermitAgents?.visibleRecentModels?.(provider,catalog) ?? [];
@@ -178,6 +182,8 @@ export function createModelPopoverController({
     cancelDrag?.();
     const frag = document.createDocumentFragment();
 
+    // 창 안에서는 버전을 모르는 이름에 '별칭'을 붙이지 않는다. 지난번 버전은 줄의 꼬리표가 말한다.
+    const plainName = (id, session = null) => resolveDisplayWithAlias(provider, id, session?.model).replace(/ · 별칭$/, '');
     const listSec = document.createElement('div');
     listSec.className = 'cmp-pop-section cmp-model-list';
     listSec.hidden = !expanded;
@@ -196,7 +202,8 @@ export function createModelPopoverController({
     toggleCaption.textContent = (window.hermitAgents?.short?.(provider) || provider) + ' · 모델';
     const toggleVal = document.createElement('strong');
     toggleVal.className = 'cmp-model-toggle-value';
-    toggleVal.textContent = nextModelLabel(provider, ctx.model, ctx.session, cliConfig);
+    toggleVal.textContent = ctx.model ? (activeRow?.levels ? activeRow.label : plainName(ctx.model, ctx.session))
+      : cliConfig?.model ? '내 설정 · ' + plainName(cliConfig.model) : 'CLI 기본값';
     toggleTexts.append(toggleCaption, toggleVal);
     toggleMeta.append(toggleTexts);
     const toggleChevron = document.createElement('span');
@@ -262,27 +269,27 @@ export function createModelPopoverController({
       if (reservation) title.append(' · 예약됨');
       summaryEl = summary;
     }
-    const head = document.createElement('div');
-    head.className = 'cmp-pop-title';
-    const headLabel = document.createElement('span');
-    headLabel.className = 'cmp-pop-title-text';
-    headLabel.textContent = '모델';
-    head.append(headLabel);
-    listSec.append(head);
+    // 모델이 아닌 일은 목록 밖 아래 줄에 모은다. 목록의 출처는 새로 읽지 못했을 때만 말한다.
+    const foot = document.createElement('div');
+    foot.className = 'cmp-model-foot';
+    foot.hidden = !expanded;
+    const footText = document.createElement('span');
+    footText.className = 'cmp-model-foot-text';
+    footText.setAttribute('role', 'status');
+    foot.append(footText);
+    const footButton = (cls, text, title, run) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = cls;
+      button.textContent = text;
+      button.title = title;
+      button.onclick = run;
+      foot.append(button);
+    };
     if (window.hermitAgents?.isAgent?.(provider)) {
-      const source = metadata?.source === 'cli' ? 'CLI 목록' : metadata?.source === 'config' ? '별칭·설정'
-        : metadata?.fetchedAt ? '이전 목록' : catalog ? '기본 목록' : '조회 중';
-      headLabel.textContent = '모델 · ' + source;
-      const tipParts = [];
-      if (metadata?.fetchedAt) tipParts.push('조회 ' + new Date(metadata.fetchedAt).toLocaleTimeString());
-      if (metadata?.expiresAt) tipParts.push('만료 ' + new Date(metadata.expiresAt).toLocaleString());
-      if (tipParts.length) head.title = tipParts.join(' · ');
-      const refresh = document.createElement('button');
-      refresh.type = 'button';
-      refresh.className = 'cmp-pop-refresh';
-      refresh.textContent = '새로고침';
-      refresh.onclick = () => { refreshCatalog(true); render(); };
-      head.append(refresh);
+      footText.textContent = !catalog ? '조회 중' : ['cli', 'config'].includes(metadata?.source) ? '' : metadata?.fetchedAt ? '이전 목록' : '기본 목록';
+      const at = metadata?.fetchedAt ? ' · 조회 ' + new Date(metadata.fetchedAt).toLocaleTimeString() : '';
+      footButton('cmp-pop-refresh', '새로고침', '모델 목록을 다시 읽습니다' + at, () => { refreshCatalog(true); render(); });
     }
 
     if (ctx.model && catalog?.length && !models.some(m=>m.id===ctx.model && !m.removed)) {
@@ -305,113 +312,62 @@ export function createModelPopoverController({
         listSec.append(settings);
       }
     } else {
-      const agyEffortTailRe = /\s*\((Low|Medium|High|Very High|Extra High|XHigh|Max|Minimal)\)\s*$/i;
-      const listedIds = new Set();
-      for (const m of models) {
-        listedIds.add(m.id);
+      const addRow = ({ id, name, badge = '', title, active, removed = false }) => {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'cmp-pop-row';
-        row.dataset.modelId = m.id;
-        const active = ctx.model === m.id;
+        row.dataset.modelId = id ?? '';
         row.dataset.active = String(active);
-        const textWrap = document.createElement('span');
-        textWrap.className = 'cmp-pop-row-text';
-        const titleLine = document.createElement('span');
-        titleLine.className = 'cmp-pop-row-head';
-        const name = document.createElement('strong');
-        const agyTail = provider === 'agy' ? agyEffortTailRe.exec(m.label || '') : null;
-        const cleanLabel = agyTail ? m.label.slice(0, agyTail.index).trim() : m.label;
-        name.textContent = cleanLabel + (m.removed ? ' · 제거됨' : '');
-        titleLine.append(name);
-        row.disabled = !!m.removed;
-        const cachedAliasId = window.hermitAgents?.isModelAlias?.(provider, m.id)
-          ? window.hermitSessions?.resolveAlias?.(provider, m.id)
-          : null;
-        const cachedLabel = cachedAliasId ? window.hermitAgents?.displayModel?.(provider, cachedAliasId) : null;
-        const rowBadgeText = agyTail ? agyTail[1] : cachedLabel ? '지난번 ' + cachedLabel : null;
-        if (rowBadgeText) {
-          const badge = document.createElement('span');
-          badge.className = 'cmp-row-badge';
-          if (agyTail) {
-            const norm = agyTail[1].toLowerCase();
-            badge.dataset.tone = (norm === 'xhigh' || norm === 'high' || norm === 'max' || norm === 'very high' || norm === 'extra high') ? 'high' : 'normal';
-          }
-          badge.textContent = rowBadgeText;
-          titleLine.append(badge);
+        row.disabled = removed;
+        row.title = title;
+        const head = document.createElement('span');
+        head.className = 'cmp-pop-row-head';
+        const strong = document.createElement('strong');
+        strong.textContent = name;
+        head.append(strong);
+        if (badge) {
+          const tag = document.createElement('span');
+          tag.className = 'cmp-row-badge';
+          tag.textContent = badge;
+          head.append(tag);
         }
-        const desc = document.createElement('small');
-        desc.textContent = (m.desc === 'Codex 목록' ? '' : m.desc || '');
-        row.title = cachedAliasId || m.id;
-        textWrap.append(titleLine, desc);
         const check = document.createElement('span');
         check.className = 'cmp-pop-check';
         check.textContent = active ? '✓' : '';
-        row.append(textWrap, check);
-        row.onclick = () => {
-          choose({model: m.id});
-        };
+        row.append(head, check);
         listSec.append(row);
-      }
-
-      for (const recentId of new Set(recents.filter(id => !listedIds.has(id)))) {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'cmp-pop-row';
-        row.dataset.modelId = recentId;
-        const active = ctx.model === recentId;
-        row.dataset.active = String(active);
-        row.title = recentId;
-        const textWrap = document.createElement('span');
-        textWrap.className = 'cmp-pop-row-text';
-        const name = document.createElement('strong');
-        name.textContent = window.hermitAgents?.displayModel?.(provider, recentId) || recentId;
-        const desc = document.createElement('small');
-        desc.textContent = '최근 직접 입력 · ' + recentId;
-        textWrap.append(name, desc);
-        const check = document.createElement('span');
-        check.className = 'cmp-pop-check';
-        check.textContent = active ? '✓' : '';
-        row.append(textWrap, check);
-        row.onclick = () => {
-          choose({model: recentId});
-        };
-        listSec.append(row);
-      }
-
-      const defRow = document.createElement('button');
-      defRow.type = 'button';
-      defRow.className = 'cmp-pop-row';
-      defRow.dataset.modelId = '';
-      const defActive = !ctx.model;
-      defRow.dataset.active = String(defActive);
-      const defWrap = document.createElement('span');
-      defWrap.className = 'cmp-pop-row-text';
-      const defName = document.createElement('strong');
-      const defDesc = document.createElement('small');
-      if (cliConfig?.model) {
-        const resolvedLabel = resolveDisplayWithAlias(provider, cliConfig.model);
-        defName.textContent = `CLI 기본값 · ${resolvedLabel}`;
-        defDesc.textContent = `${cliConfig.source || 'CLI 설정'} (${cliConfig.model})`;
-        defRow.title = `CLI 기본값: 지금 ${resolvedLabel} (${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model})`;
-      } else if (ctx.session?.model) {
-        const curLabel = resolveDisplayWithAlias(provider, ctx.session.model);
-        defName.textContent = 'CLI 기본값';
-        defDesc.textContent = `CLI 자체 설정 모델을 그대로 사용 · 마지막 응답 ${curLabel}`;
-        defRow.title = defDesc.textContent;
-      } else {
-        defName.textContent = 'CLI 기본값';
-        defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
-      }
-      defWrap.append(defName, defDesc);
-      const defCheck = document.createElement('span');
-      defCheck.className = 'cmp-pop-check';
-      defCheck.textContent = defActive ? '✓' : '';
-      defRow.append(defWrap, defCheck);
-      defRow.onclick = () => {
-        choose({model:null});
+        return row;
       };
-      listSec.insertBefore(defRow, listSec.querySelector('[data-model-id]'));
+
+      const own = cliConfig?.model, seen = ctx.session?.model;
+      addRow({
+        id: null, active: !ctx.model,
+        name: own ? '내 설정 · ' + plainName(own) : 'CLI 기본값',
+        title: own ? `모델을 따로 넘기지 않고 ${cliConfig.source || 'CLI 설정'}의 값(${own})을 씁니다`
+          : 'CLI 자체 설정 모델을 그대로 사용' + (seen ? ' · 마지막 응답 ' + resolveDisplayWithAlias(provider, seen) : '')
+      }).onclick = () => choose({ model: null });
+
+      for (const item of rows) {
+        const active = item === activeRow;
+        // 쓰던 수준을 지킨다. 줄에 적힌 이름이 곧 누르면 쓰는 모델이다.
+        const id = active ? ctx.model : pickModel(item, effortInUse(provider, ctx.model, ctx.effort));
+        const alias = window.hermitAgents?.isModelAlias?.(provider, id) ? window.hermitSessions?.resolveAlias?.(provider, id) : null;
+        const last = alias ? window.hermitAgents.displayModel(provider, alias) : '';
+        const named = item.levels || (item.label !== id && !/^gpt-/i.test(id));
+        const name = named ? item.label : window.hermitAgents?.displayModel?.(provider, id) || id;
+        addRow({
+          id, active, name, removed: !!item.removed,
+          badge: item.removed ? '제거됨' : last ? '지난번 ' + (last.startsWith(name + ' ') ? last.slice(name.length + 1) : last) : item.recommended ? '권장' : '',
+          title: [item.desc, alias || id].filter(Boolean).join('\n')
+        }).onclick = () => choose({ model: id, ...(item.levels ? { effort: null } : {}) });
+      }
+
+      const listed = new Set(models.map(m => m.id));
+      for (const id of new Set(recents.filter(id => !listed.has(id)))) {
+        addRow({ id, active: ctx.model === id, name: window.hermitAgents?.displayModel?.(provider, id) || id, badge: '직접 입력', title: id })
+          .onclick = () => choose({ model: id });
+      }
+
       const choices = document.createElement('div');
       choices.setAttribute('role','radiogroup');
       choices.setAttribute('aria-label','모델 선택');
@@ -423,23 +379,11 @@ export function createModelPopoverController({
       listSec.append(choices);
 
       if (!customModelMode) {
-        const customBtn = document.createElement('button');
-        customBtn.type = 'button';
-        customBtn.className = 'cmp-pop-row cmp-pop-custom-trigger';
-        const customWrap = document.createElement('span');
-        customWrap.className = 'cmp-pop-row-text';
-        const cn = document.createElement('strong');
-        cn.textContent = '직접 입력…';
-        const cd = document.createElement('small');
-        cd.textContent = '모델 ID 직접 지정 (최근 5개 기억)';
-        customWrap.append(cn, cd);
-        customBtn.append(customWrap);
-        customBtn.onclick = () => {
+        footButton('cmp-pop-custom-trigger', '직접 입력…', '모델 ID를 직접 지정합니다 (최근 5개 기억)', () => {
           customModelMode = true;
           customModelError = '';
           render();
-        };
-        listSec.append(customBtn);
+        });
       } else {
         const form = document.createElement('form');
         form.className = 'cmp-pop-custom-form';
@@ -494,35 +438,25 @@ export function createModelPopoverController({
           window.hermitAgents?.rememberCustomModel?.(provider, val);
           choose({model: val});
         };
-        listSec.append(form, err);
+        foot.prepend(form, err);
         requestAnimationFrame(() => input.focus());
       }
 
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'cmp-pop-row cmp-pop-edit-list';
-      const editWrap = document.createElement('span');
-      editWrap.className = 'cmp-pop-row-text';
-      const en = document.createElement('strong');
-      en.textContent = '목록 편집…';
-      const ed = document.createElement('small');
-      ed.textContent = '설정에서 모델 추가·숨김';
-      editWrap.append(en, ed);
-      editBtn.append(editWrap);
-      editBtn.onclick = () => {
+      footButton('cmp-pop-edit-list', '목록 편집…', '설정에서 모델을 더하거나 숨깁니다', () => {
         close();
         window.openAppSettings?.();
         window.hermitSettingsHub?.selectTab?.('instructions', true);
         requestAnimationFrame(() => {
           document.getElementById('settings-agent-models')?.scrollIntoView?.({ block: 'nearest' });
         });
-      };
-      listSec.append(editBtn);
+      });
     }
-    frag.prepend(listSec);
+    frag.prepend(listSec, foot);
     frag.append(toggleModel);
 
     const modelEntry = models.find(m => m.id === (ctx.model || ctx.session?.model));
+    // 수준이 모델 이름에 든 모델(Antigravity)은 같은 모델의 다른 이름으로 바꿔 고른다. 따로 넘기는 인수가 아니라 CLI 진단과 상관없다.
+    const joined = activeRow?.levels && !activeRow.removed ? activeRow.levels : null;
     const hasExplicitAllowed = Array.isArray(modelEntry?.efforts);
     const allowed = hasExplicitAllowed ? modelEntry.efforts : null;
     // 모델이 알려 준 단계만 보인다. 모르는 모델에는 흔한 단계만 보인다(이미 고른 값은 남긴다).
@@ -530,9 +464,18 @@ export function createModelPopoverController({
     const effectiveCaps = caps?.effort?.supported
       ? {...caps,effort:{...caps.effort,values:(caps.effort.values ?? []).filter(v=>offered.includes(v))}}
       : caps;
-    const efforts = hasExplicitAllowed && !allowed.length
+    const efforts = joined
+      ? effortRules.effortChoices(provider, Object.keys(joined)).map(value => ({ value, label: effortShortLabel(value) }))
+      : hasExplicitAllowed && !allowed.length
       ? []
       : effortOptionsFor(provider, effectiveCaps).filter(e => !e.value || !hasExplicitAllowed || allowed.includes(e.value));
+    const effortNow = effortInUse(provider, ctx.model, ctx.effort);
+    const setEffort = value => (joined ? choose({ model: joined[value], effort: null }, { stay: true }) : choose({ effort: value }));
+    // 따로 고르지 않았을 때 CLI가 쓸 수준. 별칭은 이 대화의 답으로 버전을 확인한 때만 안다.
+    const settingModel = ctx.model || cliConfig?.model;
+    const aliasOf = window.hermitAgents?.inferAliasFromModel?.(provider, ctx.session?.model);
+    const setting = settingEffort(cliConfig, aliasOf && aliasOf === settingModel ? ctx.session.model : settingModel);
+    const unset = setting ? `내 설정 (${effortShortLabel(setting)})` : 'CLI 기본값';
     if (!efforts.length) {
       const hint = document.createElement('p');
       hint.className = 'cmp-pop-note';
@@ -553,11 +496,6 @@ export function createModelPopoverController({
     if (efforts.length) {
       const effortCard = document.createElement('div');
       effortCard.className = 'cmp-effort-card';
-      const embeddedAgyEffort = provider === 'agy' && ctx.model
-        ? /\((Low|Medium|High|Very High|Extra High|XHigh|Max|Minimal)\)\s*$/i.exec(modelEntry?.label || '')?.[1] ?? null
-        : null;
-      if (embeddedAgyEffort) effortCard.dataset.embeddedEffort = 'true';
-
       const hero = document.createElement('div');
       hero.className = 'cmp-effort-hero';
       const heroLeft = document.createElement('div');
@@ -588,17 +526,17 @@ export function createModelPopoverController({
       resetBtn.type = 'button';
       resetBtn.className = 'cmp-effort-reset';
       resetBtn.textContent = '↺';
-      resetBtn.title = '추론 단계 기본값으로 되돌리기';
+      resetBtn.title = '추론 수준을 따로 넘기지 않고 ' + (setting ? '내 설정을' : 'CLI 기본값을') + ' 씁니다';
       resetBtn.setAttribute('aria-label', '기본값으로 되돌리기');
       resetBtn.disabled = !ctx.effort;
       resetBtn.onclick = () => choose({ effort: null });
-      hero.append(heroLeft, label, resetBtn);
+      hero.append(heroLeft, label, ...(joined ? [] : [resetBtn])); // 이름에 든 수준에는 '고르지 않음'이 없다
       effortCard.append(hero);
 
       const seg = document.createElement('div');
       seg.className = 'cmp-effort-seg';
       const levels = efforts.filter(opt => opt.value != null);
-      const selected = levels.findIndex(opt => opt.value === ctx.effort);
+      const selected = levels.findIndex(opt => opt.value === effortNow);
       const track = document.createElement('div');
       track.className = 'cmp-effort-track';
       const tick = (opt, isRadio = false) => {
@@ -606,28 +544,27 @@ export function createModelPopoverController({
         b.type = 'button';
         b.className = 'cmp-effort-btn';
         b.dataset.effort = opt.value ?? 'default';
-        const isSelected = (ctx.effort ?? null) === opt.value;
+        const isSelected = effortNow === opt.value;
         b.setAttribute('aria-pressed', String(isSelected));
         if (isRadio) {
           b.setAttribute('role', 'radio');
           b.setAttribute('aria-checked', String(isSelected));
         }
         b.textContent = opt.label;
-        b.title = opt.value ? opt.label : 'CLI 기본값 (추가 인수 없음)' + (cliConfig?.effort ? ' · ' + cliConfig.effort : '');
+        b.title = opt.value ? opt.label : unset + ' · 추가 인수 없음';
         b.onclick = event => {
           if (opt.value != null && levels.length > 1 && event.detail > 0) return;
-          choose({ effort: opt.value });
+          setEffort(opt.value);
         };
         return b;
       };
-      seg.append(tick(efforts[0], false));
+      if (efforts[0].value == null) seg.append(tick(efforts[0], false));
       for (const opt of levels) {
         const b = tick(opt, levels.length > 1);
         track.append(b);
       }
-      const scaleNodes = [];
       const paint = i => {
-        label.textContent = levels[i]?.label ?? (ctx.effort ? '추론 수준 재선택' : '기본');
+        label.textContent = levels[i]?.label ?? (ctx.effort || joined ? '추론 수준 재선택' : unset);
         label.dataset.custom = String(i >= 0);
         track.setAttribute('aria-valuenow', String(i + 1));
         track.setAttribute('aria-valuetext', label.textContent);
@@ -638,9 +575,6 @@ export function createModelPopoverController({
           b.dataset.thumb = String(on);
           b.setAttribute('aria-pressed', String(on));
           if (levels.length > 1) b.setAttribute('aria-checked', String(on));
-        }
-        for (let n = 0; n < scaleNodes.length; n++) {
-          scaleNodes[n].dataset.active = String(i === n);
         }
       };
       if (levels.length > 1) {
@@ -659,8 +593,9 @@ export function createModelPopoverController({
           e.stopPropagation();
           if (cancelDrag) return;
           const delta = ['ArrowLeft', 'ArrowDown'].includes(e.key) ? -1 : 1;
-          const i = e.key === 'Home' ? -1 : e.key === 'End' ? levels.length - 1 : Math.max(-1, selected + delta);
-          if (i < levels.length) choose({ effort: levels[i]?.value ?? null });
+          const first = joined ? 0 : -1; // 맨 왼쪽 밖은 '고르지 않음'이다
+          const i = e.key === 'Home' ? first : e.key === 'End' ? levels.length - 1 : Math.max(first, selected + delta);
+          if (i < levels.length) setEffort(levels[i]?.value ?? null);
         };
         track.onpointerdown = e => {
           if (e.button !== 0 || cancelDrag) return;
@@ -684,38 +619,29 @@ export function createModelPopoverController({
             const opt = levels[position(event)];
             cancelDrag();
             render();
-            if (open && track.isConnected) choose({ effort: opt.value });
+            if (open && track.isConnected) setEffort(opt.value);
           };
           paint(position(e));
         };
       } else {
-        label.textContent = selected < 0 ? '기본' : levels[0].label + ' · 고정 지원';
+        label.textContent = selected < 0 ? unset : levels[0].label + ' · 고정 지원';
       }
       seg.append(track);
       if (levels.length > 1) {
         const scale = document.createElement('div');
         scale.className = 'cmp-effort-scale';
-        scale.style.gridTemplateColumns = `repeat(${levels.length}, minmax(0, 1fr))`;
-        for (let idx = 0; idx < levels.length; idx++) {
-          const opt = levels[idx];
+        // 고른 수준의 이름은 위에 있다. 눈금에는 양 끝만 적어 단계가 많아도 잘리지 않게 한다.
+        for (const opt of [levels[0], levels.at(-1)]) {
           const stepLabel = document.createElement('span');
           stepLabel.className = 'cmp-effort-step-label';
           stepLabel.textContent = opt.label;
-          stepLabel.title = opt.label;
-          stepLabel.onclick = () => choose({ effort: opt.value });
-          scaleNodes.push(stepLabel);
+          stepLabel.onclick = () => setEffort(opt.value);
           scale.append(stepLabel);
         }
         seg.append(scale);
         paint(selected);
       }
       effortCard.append(seg);
-      if (embeddedAgyEffort) {
-        const embNote = document.createElement('p');
-        embNote.className = 'cmp-pop-note cmp-effort-embedded-note';
-        embNote.textContent = `선택한 agy 모델에 추론 강도(${embeddedAgyEffort})가 이미 포함되어 있습니다.`;
-        effortCard.append(embNote);
-      }
       frag.append(effortCard);
     }
 
@@ -791,7 +717,7 @@ export function createModelPopoverController({
       const known = (!ctx.model || caps?.model?.supported===true) && (!ctx.effort || caps?.effort?.supported===true);
       const canApplyNow = known && (resume.ok || slash) && !busy;
       if (canApplyNow) {
-        scopeHint.textContent = slash ? '지금 바로 적용 가능' : '재시작 또는 다음 실행';
+        scopeHint.remove(); // 두 단추의 이름이 이미 말한다
       }
       if (!disabled && (!known || busy || (!slash && !resume.ok))) {
         const reason = document.createElement('p');
@@ -1515,7 +1441,8 @@ export function createComposerBar({
     const effectiveEffort = mode === 'chat' || !seen ? ctx.effort : seen.effort;
     const chipLabel = () => mode === 'chat' ? nextModelLabel(provider, ctx.model, ctx.session, cliConfig)
       : modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
-    const effPart = effortShortLabel(effectiveEffort);
+    const inName = mode === 'chat' ? effortInUse(provider, ctx.model) : null;   // Antigravity는 고른 수준이 모델 이름에 들어 있다
+    const effPart = effortShortLabel(effectiveEffort || inName);
     if (ctx.modelLocked) {
       closeModelPopover();
       renderModelLabel(modelText, 'CLI 기본값', '');
@@ -1531,7 +1458,7 @@ export function createComposerBar({
       modelChip.title = rawTip;
     } else {
       modelChip.disabled = false;
-      renderModelLabel(modelText, chipLabel(), effPart);
+      renderModelLabel(modelText, inName ? chipLabel().replace(new RegExp(' ' + inName + '$', 'i'), '') : chipLabel(), effPart);
       const rawModelId = mode === 'chat' ? ctx.model || cliConfig?.model || '' : ctx.session?.model || ctx.model || cliConfig?.model || '';
       const previewStr = ctx.permissionOptions ? '' : formatArgsPreview({
         provider,

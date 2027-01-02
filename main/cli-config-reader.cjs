@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { isEffort } = require('../renderer/core/efforts.cjs');
+const { isModelId } = require('../renderer/core/model-id.cjs');
 
 const CACHE_TTL_MS = 30 * 1000;
 const MAX_VALUE_LEN = 64;
@@ -50,6 +52,12 @@ function parseTopLevelTomlKeys(text, allowedKeys) {
   return result;
 }
 
+// Claude Code는 추론 수준을 모델마다 적는다(modelSettings['claude-opus-5-6'].effortLevel).
+function claudeEfforts(settings) {
+  const entries = settings && typeof settings === 'object' ? Object.entries(settings) : [];
+  return Object.fromEntries(entries.filter(([id, value]) => isModelId('claude', id) && isEffort('claude', value?.effortLevel)).map(([id, value]) => [id, value.effortLevel]));
+}
+
 function readClaudeConfig({ homeDir = os.homedir(), claudeConfigDir = process.env.CLAUDE_CONFIG_DIR } = {}) {
   const base = claudeConfigDir || path.join(homeDir, '.claude');
   const filePath = path.join(base, 'settings.json');
@@ -58,7 +66,8 @@ function readClaudeConfig({ homeDir = os.homedir(), claudeConfigDir = process.en
     const parsed = JSON.parse(raw);
     const model = parsed && typeof parsed === 'object' ? cleanValue(parsed.model) : null;
     const permission = cleanValue(parsed?.permissions?.defaultMode);
-    return { provider: 'claude', model, effort: null, ...(permission ? { permission } : {}), source: 'settings.json', found: Boolean(model) };
+    const efforts = claudeEfforts(parsed?.modelSettings);
+    return { provider: 'claude', model, effort: null, ...(Object.keys(efforts).length ? { efforts } : {}), ...(permission ? { permission } : {}), source: 'settings.json', found: Boolean(model) };
   } catch {
     return { provider: 'claude', model: null, effort: null, source: 'settings.json', found: false };
   }

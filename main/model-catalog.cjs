@@ -32,7 +32,7 @@ function normalize(provider, rows) {
     const joined = provider === 'agy' ? joinedEffort(id) : null;
     const levels = joined ? [joined] : Array.isArray(row.efforts) ? row.efforts.filter(v=>isEffort(provider,v)) : [];
     models.set(id,{id,label:String(row.label || '').trim() || id,desc:row.desc || '',
-      alias:agents.isModelAlias(provider,id), hidden:!!row.hidden,removed:!!row.removed,
+      alias:agents.isModelAlias(provider,id), hidden:!!row.hidden,removed:!!row.removed,...(row.recommended ? {recommended:true} : {}),
       efforts:levels.length ? effortChoices(provider,levels) : null});
   }
   return [...models.values()];

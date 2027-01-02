@@ -40,7 +40,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     // ── 마우스 ──
     await click(await at(trigger));
     // 첫 조회 중 보이는 기본 목록과 이후 CLI 목록은 서로 다를 수 있다.
-    const loaded = () => waitFor(()=>evaluate(`!__t10.root().querySelector("${pop} .cmp-model-list .cmp-pop-title").textContent.includes("조회 중")`),'model catalog',30000);
+    const loaded = () => waitFor(()=>evaluate(`!__t10.root().querySelector("${pop} .cmp-model-foot").textContent.includes("조회 중")`),'model catalog',30000);
     await loaded();
     let s = await state();
     assert.equal(s.open, true, 'mouse open');
