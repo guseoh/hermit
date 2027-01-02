@@ -244,7 +244,7 @@ async function run() {
     if (item.kind === 'agent') {
       const latest = fields.value();
       if (!fields.valid() || latest.provider !== item.provider || latest.model !== model || latest.effort !== effort) return;
-      savePrefs({ agent: item.provider, view });
+      savePrefs({ agent: item.provider, [state.surface === 'task' ? 'taskView' : 'view']: view });
     }
     if (item.kind === 'shell') savePrefs({ shells: [item.profile, ...prefs.shells.filter(id => id !== item.profile)] });
     // worktree는 만드는 데 실패할 수 있어 창을 열어 둔 채 만든다.
@@ -299,7 +299,7 @@ export function open({ surface = 'task', area: target = workAreaFor(), folder = 
   if (!dialog) build();
   if (dialog.open) return;
   session++;
-  state = { surface, onStarted, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: prefs.view, request: '', worktree: false, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
+  state = { surface, onStarted, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: surface === 'task' ? prefs.taskView : prefs.view, request: '', worktree: false, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
   fields.set(null);
   parts.title.textContent = title ?? (surface === 'tab' ? '새 탭' : '새 작업');
   parts.search.value = '';

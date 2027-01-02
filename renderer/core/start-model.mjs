@@ -82,8 +82,9 @@ export function moveChoice(groups, current, step) {
   return ids[(at + step + ids.length) % ids.length];
 }
 
+// view: 새 탭, taskView: 새 작업에서 마지막으로 연 방식. 새 작업은 채팅이 기본이다.
 export function normalizeStartPrefs(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   const agent = AGENTS.some(item => item.id === value.agent) ? value.agent : 'claude';
-  return { agent, view: value.view === 'chat' ? 'chat' : 'terminal', shells: (Array.isArray(value.shells) ? value.shells : []).filter(id => typeof id === 'string' && id.length <= 80).slice(0, 3) };
+  return { agent, view: value.view === 'chat' ? 'chat' : 'terminal', taskView: value.taskView === 'terminal' ? 'terminal' : 'chat', shells: (Array.isArray(value.shells) ? value.shells : []).filter(id => typeof id === 'string' && id.length <= 80).slice(0, 3) };
 }
