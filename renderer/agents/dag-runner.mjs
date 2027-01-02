@@ -34,6 +34,7 @@ const tail = (value, max) => { const s = String(value ?? ''); return s.length > 
 export function buildNodePrompt(run, node, deps = []) {
   const index = (run.order ?? []).indexOf(node.id);
   const scope = node.scope?.write ?? [];
+  const reads = node.role === 'review' && !scope.length; // 고치지 않는 리뷰. 바꾼 파일이 있으면 범위 밖으로 막힌다
   const depParts = deps.filter(dep => dep?.node).map(({ node: dep, receipt }) => {
     const fields = receipt?.contract?.fields;
     const body = fields && Object.keys(fields).length ? formatContract(fields, { heading: '####', limit: 1500 })
@@ -48,9 +49,11 @@ export function buildNodePrompt(run, node, deps = []) {
     node.kind === 'cli' && '이 노드는 리드가 CLI로 더한 임시 노드입니다. 다른 노드의 일과 겹치지 않게 지시한 일만 하세요.',
     scope.length
       ? `## 쓰기 범위\n이 범위 안의 파일만 고치세요. 밖의 파일을 바꾸면 사용자가 다시 확인해야 합니다.\n${scope.map(glob => '- ' + glob).join('\n')}`
+      : reads ? '## 쓰기 범위\n읽기만 하세요. 파일을 바꾸면 사용자가 다시 확인해야 합니다.'
       : '## 쓰기 범위\n제한이 없습니다. 이 노드 지시에 필요한 파일만 고치세요.',
     depParts.length && `## 앞 노드 결과(이 worktree에 이미 합쳐져 있습니다)\n${depParts.join('\n\n')}`,
-    '## 끝내기 전에\n이 worktree에서 변경을 커밋하세요. 커밋하지 않은 변경은 결과로 치지 않습니다. 다른 브랜치로 옮기거나 push하지 마세요.',
+    reads ? '## 끝내기 전에\n커밋할 것은 없습니다. 찾은 결함은 아래 양식의 "남은 일"에 파일과 줄, 까닭을 붙여 하나씩 적으세요. 다음 단계에는 이 양식만 전해집니다. 결함이 없으면 "찾은 결함 없음"이라고 적으세요.'
+      : '## 끝내기 전에\n이 worktree에서 변경을 커밋하세요. 커밋하지 않은 변경은 결과로 치지 않습니다. 다른 브랜치로 옮기거나 push하지 마세요.',
     contractRequest()
   ].filter(Boolean).join('\n\n');
 }
