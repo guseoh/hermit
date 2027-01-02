@@ -112,6 +112,7 @@ export function createChatLink(chat) {
     else if (!unseenResult) workSignal({ kind: 'turn-idle', settled: true });
     chat.view.setBusy(on);
     chat.input.composerBar.sync();
+    chat.input.renderQueueBar(); // 지금 보낼 수 있는지가 바뀐다
     notifyChatState();
   }
 
@@ -409,6 +410,7 @@ export function createChatLink(chat) {
       if (sig === talkSig) return;
       talkSig = sig;
       chat.input.composerBar.sync();
+      chat.input.renderQueueBar();
       notifyChatState();
     }
   };
