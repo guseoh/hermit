@@ -153,3 +153,14 @@ test('새 단계 멈춤: 저장하고 다시 읽어도 멈춰 있고, 옛 저장
   const { nextRunnable } = await load('core/dag.mjs');
   assert.deepEqual(nextRunnable(again), []);
 });
+
+test('고치지 않는 리뷰: 커밋을 시키지 않고, 찾은 결함을 다음 단계로 가는 칸에 적게 한다', async () => {
+  const { buildNodePrompt } = await import('../renderer/agents/dag-runner.mjs');
+  const node = (role, write) => ({ id: 'r', title: '리뷰', role, instruction: '봐라', scope: { write } }), say = one => buildNodePrompt({ order: ['r'], nodes: [one] }, one);
+  const review = say(node('review', []));
+  assert.match(review, /읽기만 하세요/);
+  assert.match(review, /"남은 일"에 파일과 줄/);
+  assert.match(review, /### 남은 일/, '적으라고 한 칸이 양식에 있다');
+  assert.doesNotMatch(review, /제한이 없습니다|변경을 커밋하세요/);
+  for (const other of [node('review', ['docs/**']), node('build', [])]) assert.match(say(other), /변경을 커밋하세요/);
+});
