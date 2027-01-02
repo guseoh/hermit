@@ -53,3 +53,25 @@ test('산출물은 작업 폴더 안의 파일만 확인한다', async t => {
   assert.deepEqual(Object.entries(found).map(([name, item]) => [name, item.exists]), [['a.md', true], ['none.md', false], ['../secret.txt', false]]);
   assert.match(found['a.md'].digest, /^[0-9a-f]{64}$/);
 });
+
+test('목표마다 무엇으로 충족됐는지와 그때의 커밋을 말한다', async () => {
+  const { goalEvidence, goalsOf, normalizeGoals } = await load('core/goal-verification.mjs');
+  const at = Date.now();
+  const run = { goals: normalizeGoals([...goals, { id: 'scope', type: 'withinWriteScope' }]).goals, integration: { status: 'ready', headSha: sha('c') },
+    nodes: [{ id: 'n', verify: { required: true, profile: '단위' }, headSha: sha('e'), verifyResult: { profile: '단위', verdict: '통과', headSha: sha('e') } }],
+    goalEvidence: { at, profileResults: { 테스트: { verdict: '통과', headSha: sha('c'), at } }, artifactsHead: sha('c'), artifacts: { 'docs/a.md': { exists: true } }, manualReviews: { look: { approved: true, headSha: sha('c'), at } } } };
+  const tell = target => Object.fromEntries(goalsOf(target).items.map(item => [item.id, goalEvidence(target, item)]));
+  assert.deepEqual(tell(run), {
+    'node:n:verify': { what: '단위 통과', commit: 'eeeeeee', at: 0, moved: false },
+    tests: { what: '테스트 통과', commit: 'ccccccc', at, moved: false }, doc: { what: 'docs/a.md 있음', commit: 'ccccccc', at, moved: false },
+    look: { what: '사람이 확인함', commit: 'ccccccc', at, moved: false }, scope: null });
+  // 다시 합쳤으면 지난 근거를 지우지 않고, 그 뒤 바뀌었다고 말한다. 충족으로 세지는 않는다.
+  const moved = { ...run, integration: { status: 'ready', headSha: sha('d') } };
+  assert.deepEqual(['tests', 'doc', 'look'].map(id => tell(moved)[id].moved), [true, true, true]);
+  assert.notEqual(goalsOf(moved).verdict, 'satisfied');
+  // 근거가 없으면 없다고 한다. 없던 파일은 '없음'이다.
+  assert.deepEqual(Object.values(tell({ ...run, nodes: [], goalEvidence: undefined })), [null, null, null, null]);
+  assert.equal(tell({ ...run, goalEvidence: { ...run.goalEvidence, artifacts: { 'docs/a.md': { exists: false } } } }).doc.what, 'docs/a.md 없음');
+  // 커밋을 모르는 옛 근거
+  assert.deepEqual(tell({ ...run, goalEvidence: { at, profileResults: { 테스트: { verdict: '통과' } } } }).tests, { what: '테스트 통과', commit: '', at: 0, moved: false });
+});

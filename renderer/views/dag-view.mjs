@@ -1,5 +1,6 @@
 import { goalsOf } from '../core/goal-verification.mjs';
 import { showExecutionMap } from './execution-map.mjs';
+import { goalList } from './goal-list.mjs';
 import { assignmentSource, enforcedText, runRules } from '../core/run-contract.mjs';
 // U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
@@ -154,7 +155,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // 적용 규칙(설계 3.6): 이 실행이 지켜야 하는 것과 Hermit이 실제로 강제하는 것. 카드를 다시 그려도 펼친 채로 둔다.
-  const openRules = new Set();
+  const openRules = new Set(), openGoals = new Set();
   function rulesBox(run) {
     const box = keepOpen(el('details', 'run-rules'), openRules, run.id);
     const list = el('dl', 'run-rules-list');
@@ -174,7 +175,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STEP_NAMES, api.summaryLine), 'ghost')];
     extra.push(rulesBox(run));
     const goals = run.goals?.length ? goalsOf(run) : null;
-    if (goals) extra.push(el('p', 'run-card-detail', [goals.label, ...goals.items.filter(item => item.status !== 'passed').slice(0, 4).map(item => item.reason)].join(' · ')));
+    if (goals) {
+      const box = keepOpen(el('details', 'run-goals'), openGoals, run.id), met = goals.items.filter(item => item.status === 'passed').length;
+      box.append(el('summary', '', [`${goals.label} ${met}/${goals.items.length}`, ...goals.items.filter(item => item.status !== 'passed').slice(0, 4).map(item => item.reason)].join(' · ')), goalList(run, goals));
+      extra.push(box);
+    }
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
     if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
     const scopeNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length);
