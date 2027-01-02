@@ -381,8 +381,11 @@ export function createChatView(chat) {
   function syncTui() {
     const { textarea, footer } = chat.input;
     const plain = textarea.dataset.plainPlaceholder ??= textarea.placeholder;
+    const suggested = chat.input.suggestion.get();
+    chat.input.suggestion.set('');
     if (chat.hermitTui && !tuiView) tuiView = mountHermitTui({ host, emptyState, footer, textarea, provider, providerLabel });
     else if (!chat.hermitTui && tuiView) { tuiView.destroy(); tuiView = null; textarea.placeholder = plain; }
+    chat.input.suggestion.set(suggested);
     setBusy(chat.streaming);
   }
 

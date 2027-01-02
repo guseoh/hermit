@@ -158,7 +158,8 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
     return {
       model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
       effort,
-      permissionModes
+      permissionModes,
+      promptSuggestions: { supported: /^\s*--prompt-suggestions(?:\s|=|$)/m.test(combined) }
     };
   }
 
@@ -278,6 +279,7 @@ async function capabilities(provider, { probe = undefined, shellExe = undefined,
   const accountKey = require('./model-catalog.cjs').accountKey(provider,home,found.file);
   const hit = !refresh && cache.entries[provider];
   if (provider === 'agy' && hit?.capabilities?.effort?.supported && !hit.capabilities.effort.values?.length) refresh = true;
+  if (provider === 'claude' && hit?.capabilities && !hit.capabilities.promptSuggestions) refresh = true; // 이 항목이 없던 때의 기록
   if (!refresh && hit && hit.accountKey === accountKey && hit.version === version && hit.file === found.file && hit.capabilities) {
     return { provider, installed: true, version, file: found.file, ...hit.capabilities, checkedAt: hit.checkedAt, cached: true };
   }

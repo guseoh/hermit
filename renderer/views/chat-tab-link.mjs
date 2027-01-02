@@ -12,6 +12,7 @@ import { enterWorktree, needsWorktree } from './chat-worktree.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { toolOf } from '../core/side-model.mjs';
 import { savedRun } from '../core/talk-run.mjs';
+import { suggestionsOn } from './prompt-suggestion.mjs';
 import { detectQuotaLimit } from '../agents/quota-watch.mjs';
 
 export function normalizeIssueState(raw) {
@@ -195,6 +196,7 @@ export function createChatLink(chat) {
     // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
     if (previousTurn) chat.view.renderTurnDom(previousTurn);
     chat.currentTurn = turn;
+    chat.input.suggestion.set('');
     setStreaming(true);
     window.hermitDeliveries?.chatTurn(chatId, 'accepted');
     chat.view.flushTurnRender(turn, { forceScroll: true });
@@ -227,6 +229,7 @@ export function createChatLink(chat) {
         permissionMode: chat.permissionMode,
         ...(modelLock(provider, false) ? { model: null, effort: null } : { model: chat.selectedModel, effort: chat.selectedEffort }),
         executable: localStorage.getItem('agent-exe-' + provider) || undefined,
+        ...(provider === 'claude' && suggestionsOn() ? { suggest: true } : {}),
         ...(chat.leadState ? { lead: { cliControl: chat.leadState.cliControl === true } } : {})
       };
       // T25 외부 공급자: 권한 모드·세션·모델은 쓰지 않고, 이 탭의 지난 대화를 기록으로 넘긴다(API는 Hermit이 기록을 보낸다).
@@ -288,6 +291,11 @@ export function createChatLink(chat) {
       chat.view.expireApproval(ev.requestId);
       workSignal({ kind: 'request-resolved', requestId: ev.requestId, resumeWorking: true });
       notifyChatState();
+      return;
+    }
+    if (ev.type === 'suggestion') {
+      // 그 사이 다음 요청을 보냈거나 설정을 껐으면 버린다. 쓰던 글은 건드리지 않는다(안내 글 자리에만 보인다).
+      if (!chat.streaming && turns.at(-1)?.status === 'done' && suggestionsOn()) chat.input.suggestion.set(ev.text);
       return;
     }
     const turn = chat.currentTurn;

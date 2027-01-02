@@ -3,6 +3,7 @@
 export const settingsAliases = [
   { phrases: ['링크 안', '링크가 안', '외부 사이트', '크롬'], terms: ['링크', 'Ctrl'] },
   { phrases: ['모델 변경', '추론 수준', '모델 선택'], terms: ['모델', '추론'] },
+  { phrases: ['자동 완성', '다음 요청', 'prompt suggestion', 'suggestion'], terms: ['프롬프트 제안'] },
   { phrases: ['알림창', '알림 안', '토스트'], terms: ['알림'] },
   { phrases: ['새 터미널 위치', '기본 경로', '시작 경로', '기본 폴더', '시작 위치', '시작 폴더'], terms: ['시작 폴더'] },
   { phrases: ['스크롤 안 됨', '스크롤 안됨', '스크롤 안 되', '스크롤이 안', '휠', 'wheel', 'scroll'], terms: ['휠', '스크롤'] },
