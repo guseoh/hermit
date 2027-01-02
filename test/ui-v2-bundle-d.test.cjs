@@ -24,6 +24,11 @@ test('D1: 분류는 정렬 상태를 지키고 글자만 바꾼다(백그라운�
   assert.equal(bg.state, 'idle');
   assert.equal(bg.signal, 'bgwait');
   assert.equal(bg.text, '백그라운드 작업 3');
+  // 확인하지 않은 완료에도 함께 적는다. 상태와 정렬은 그대로다.
+  const done = classify({ agent: 'claude', tui: 'done', unseen: true, backgroundTasks: 2 });
+  assert.deepEqual([done.state, done.signal, done.text], ['done', 'bgwait', '완료 · 백그라운드 작업 2']);
+  assert.equal(classify({ agent: 'claude', tui: 'done', unseen: true, interrupted: true }).text, '완료');
+  assert.equal(classify({ agent: 'claude', exited: true, exitCode: 0, backgroundTasks: 2 }).signal, undefined);
   // 작업 중·대기·실패·셸에는 붙지 않는다.
   assert.equal(classify({ agent: 'claude', tui: 'working', interrupted: true }).signal, undefined);
   assert.equal(classify({ agent: 'claude', tui: 'waiting', backgroundTasks: 1 }).signal, undefined);

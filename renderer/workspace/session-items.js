@@ -123,7 +123,7 @@ function chatItems() {
       agent: info.provider || tab.provider || 'custom',
       project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
       branch: info.branch || head?.branch || '', location: terminalLocation(tab), name: tab.name || '',
-      state: status.state, waitKind: status.waitKind ?? null, text: window.hermitWorkState.workStateName(status),
+      state: status.state, waitKind: status.waitKind ?? null, text: window.hermitWorkState.workStateText(status), backgroundTasks: status.backgroundTasks,
       since: status.since ?? null, timeKind: status.state === 'working' || status.state === 'waiting' ? 'elapsed' : 'activity',
       waitingSince: status.state === 'waiting' ? status.since ?? null : null,
       unseen: Boolean(status.unseen), signalAt: status.since ?? 0

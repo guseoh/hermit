@@ -270,6 +270,8 @@ export function createTalk(chat, hooks) {
     stopping: () => stopping,
     /** 요청이 끝난 뒤에도 뒤에서 도는 일이 있는가. */
     background: () => sync.state.background > 0,
+    /** 그 수. 끊겨서 모르면 null. */
+    backgroundCount: () => sync.state.background,
     /** 지금 답을 기다리는 요청(왼쪽 목록·관제가 읽는다). 답은 카드와 같은 함수로 보낸다(talk-view의 press). */
     openAsk() {
       const { state, ask } = now();

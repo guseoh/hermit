@@ -31,6 +31,9 @@ export function stateKey(state) {
 
 export function stateName(state) { return STATE_NAMES[stateKey(state)]; }
 
+// 답이 끝난 뒤에도 뒤에서 도는 일. 상태가 아니라 상태 옆에 붙이는 까닭이다. null은 모르는 것이라 0으로 읽지 않는다.
+export const backgroundText = count => (count === null ? '백그라운드 작업 확인 안 됨' : count > 0 ? '백그라운드 작업 ' + count : '');
+
 export function isApprovalWait(waitKind) { return waitKind === 'approval' || waitKind === 'permission'; }
 
 export function waitName(waitKind) { return isApprovalWait(waitKind) ? STATE_NAMES.approval : waitKind === 'auth' ? STATE_NAMES.auth : STATE_NAMES.input; }
@@ -56,4 +59,4 @@ export const STEP_NAMES = Object.freeze({
 
 export function stepName(status) { return STEP_NAMES[status] ?? String(status ?? ''); }
 
-if (typeof window !== 'undefined') window.hermitStateNames = { STATE_NAMES, STEP_NAMES, stateKey, stateName, waitName, isApprovalWait, stepName };
+if (typeof window !== 'undefined') window.hermitStateNames = { STATE_NAMES, STEP_NAMES, stateKey, stateName, waitName, isApprovalWait, stepName, backgroundText };

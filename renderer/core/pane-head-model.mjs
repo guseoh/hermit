@@ -40,8 +40,8 @@ export function paneHeadModel({ item = null, run = null, canApprove = false, can
   if (item.state === 'working') return { kind: 'working', text: nowText(item, run), code: false, actions: ['abort'] };
   // 이 세션이 할 일은 끝났고 검사만 돈다(설계 4.3의 '완료 · 검사 중').
   if (rep.id === 'working') return { kind: 'done', text: [STATE_NAMES.done, rep.reason].join(' · '), code: false, actions: ['changes'] };
-  if (item.state === 'done') return { kind: 'done', text: nowText(item, run), code: false, actions: ['changes'] };
-  return { kind: 'idle', text: '', code: false, actions: [] };
+  if (item.state === 'done') return { kind: 'done', text: rep.reason ? label : nowText(item, run), code: false, actions: ['changes'] };
+  return { kind: 'idle', text: rep.reason, code: false, actions: [] };
 }
 
 // 여러 칸 가운데 맨 위 줄에 닿는 칸. 닿지 않고 탭이 하나뿐이면 탭 줄을 숨기고 패널 머리만 둔다.

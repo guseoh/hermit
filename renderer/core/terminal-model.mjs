@@ -6,7 +6,7 @@
 //   결과:     lastResult(셸에서 마지막으로 끝난 명령 { ok, at, duration, seen })
 // 이 파일은 DOM 없이 node --test로 검사한다. 앱에서는 window.hermitTerminalModel로 쓴다.
 
-import { STATE_NAMES, waitName } from './state-names.mjs';
+import { STATE_NAMES, backgroundText, waitName } from './state-names.mjs';
 import { compactAge } from './time-format.mjs';
 
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 시작 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
@@ -73,9 +73,10 @@ export function classify(entry = {}) {
   // v2 D1: 정렬 상태는 그대로 두고 두 신호만 글자로 알린다. 백그라운드 작업이 끊김 표시보다 앞선다(아직 일이 돈다).
   //   bgwait: 에이전트가 입력을 받는 중이지만 뒤에서 작업이 돈다. interrupted: 사용자가 턴을 끊었다(실패 아님).
   let signal = null;
-  if (!isShell && live && (state === 'idle' || state === 'starting')) {
-    if ((entry.backgroundTasks ?? 0) > 0) { signal = 'bgwait'; text = '백그라운드 작업 ' + entry.backgroundTasks; }
-    else if (entry.interrupted) { signal = 'interrupted'; text = '중단됨'; }
+  if (!isShell && live && ['idle', 'starting', 'done'].includes(state)) {
+    const behind = backgroundText(entry.backgroundTasks);
+    if (behind) { signal = 'bgwait'; text = state === 'done' ? text + ' · ' + behind : behind; }
+    else if (entry.interrupted && state !== 'done') { signal = 'interrupted'; text = '중단됨'; }
   }
 
   // 시간: 도는 중이면 시작부터 경과, 대기 중이면 대기 시작부터, 아니면 마지막 활동부터.
@@ -207,7 +208,7 @@ export function projectLabels(entries) {
 
 // 트레이와 유휴 자동 업데이트가 읽는 개수. 작업 세션만이 아니라 열린 터미널 전체(프로필로 연 에이전트·일반 셸)를 센다.
 //  working: 에이전트 턴이 도는 터미널. waiting: 승인·입력 대기와 아직 확인하지 않은 에이전트 완료·실패.
-//  busy: 앱을 다시 시작하면 끊기는 일. 셸에서 도는 명령, 턴 신호 없이 실행 중인 CLI, 끝나지 않은 파이프라인.
+//  busy: 앱을 다시 시작하면 끊기는 일. 셸에서 도는 명령, 턴 신호 없이 실행 중인 CLI, 답이 끝난 뒤에도 도는 일, 끝나지 않은 파이프라인.
 const finishedPipelines = new Set(['completed', 'failed', 'aborted']);
 export function activityCounts(items = [], pipelines = []) {
   let working = 0, waiting = 0, busy = 0;
@@ -216,6 +217,7 @@ export function activityCounts(items = [], pipelines = []) {
     if (item?.state === 'working') working++;
     else if (item?.state === 'waiting' || unseenAgentEnd) waiting++;
     else if (item?.state === 'running' || item?.noSignal) busy++;
+    if (item?.backgroundTasks > 0 && ['done', 'idle'].includes(item.state)) busy++;
   }
   for (const run of pipelines ?? []) if (run && !finishedPipelines.has(run.status)) busy++;
   return { working, waiting, busy };

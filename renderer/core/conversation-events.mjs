@@ -16,10 +16,10 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
  * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
- * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, turn: number, text: string, entries: { text: string, status: string }[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
+ * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, turn: number, text: string, entries: { text: string, status: string }[] }, usage: any, options: Option[], background: number|null, unknown: Record<string, number> }} Conversation
  */
 
-/** generation: 연결 번호. 다시 붙을 때마다 커진다. before: 지난 턴(어떻게 끝났는지). background: 뒤에서 도는 일의 수. @returns {Conversation} */
+/** generation: 연결 번호. 다시 붙을 때마다 커진다. before: 지난 턴(어떻게 끝났는지). background: 뒤에서 도는 일의 수. 끊겨서 모르면 null. @returns {Conversation} */
 export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, before: [], items: [], asks: [], plan: null, usage: null, options: [], background: 0, unknown: {} });
 
 const running = state => Boolean(state.turn && !state.turn.end);
@@ -165,7 +165,8 @@ function foldLink(state, event) {
   // off: 쉬어서 우리가 내렸다. lost: 끊겼다. 어느 쪽이든 그 연결에 물린 요청에는 더 답할 수 없다.
   const closed = running(state) ? finish(state, { reason: 'lost' }, event) : { ...state, asks: state.asks.map(ask => ask.status === 'open' ? { ...ask, status: 'expired', closedAt: time(event) } : ask) };
   const items = closed.items.some(item => item.steer === 'sending') ? closed.items.map(item => item.steer === 'sending' ? { ...item, steer: 'unknown' } : item) : closed.items;
-  return { ...closed, items, background: 0, link: event.status === 'off' ? 'off' : 'lost' };
+  // 뒤에서 돌던 일이 있었으면 아직 도는지 모른다(null). 끝났다고 하지 않는다.
+  return { ...closed, items, background: closed.background > 0 ? null : closed.background, link: event.status === 'off' ? 'off' : 'lost' };
 }
 
 /**

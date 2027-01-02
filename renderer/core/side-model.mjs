@@ -102,7 +102,9 @@ export function askText(item, run = null) {
 
 export function nowText(item, run = null) {
   if (!item) return '';
-  const { reason } = workState(item);
+  const { id, reason } = workState(item);
+  // 끝난 답 뒤에 남은 일은 답을 가리지 않고 앞에 붙인다.
+  if (reason && (id === 'done' || id === 'idle')) return [reason, (id === 'done' ? run?.reply?.text : '') || run?.prompt?.text].filter(Boolean).join(' · ');
   if (reason) return reason;
   if (item.state === 'waiting') return askText(item, run);
   if (item.state === 'failed') return item.detectedSummary || (Number.isInteger(item.exitCode) && item.exitCode !== 0 ? `종료 코드 ${item.exitCode}` : item.text || stateName('failed'));

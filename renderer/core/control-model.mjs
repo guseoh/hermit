@@ -5,6 +5,7 @@
 //  - 오늘: 실행 기록에서 센 숫자. 기록이 잘렸으면 '이상'으로, 읽지 못했으면 모르는 값으로 둔다.
 import { LANE_WINDOW_MS, laneSegments, spanText, statusOf } from './side-model.mjs';
 import { stepsOf } from './task-graph.mjs';
+import { leftBehind } from './work-state.mjs';
 import { canDismiss } from './run-attention.mjs';
 
 export const controlViews = [{ id: 'flow', title: '흐름' }, { id: 'runs', title: '실행 기록' }];
@@ -110,7 +111,7 @@ export function splitFlow(items, { runOf, inRun = new Set(), asked = new Set(), 
     if (inRun.has(item.id)) continue;
     const state = statusOf(item), still = !taskBlocks(runOf(item), now).length;
     if (still && state === 'failed' && asked.has(item.id)) continue;
-    (still && state === 'idle' && !item.unseen ? quiet : rows).push(item);
+    (still && state === 'idle' && !item.unseen && !leftBehind(item) ? quiet : rows).push(item);
   }
   return { rows, quiet };
 }

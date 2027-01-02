@@ -494,7 +494,8 @@ function tabTooltip(item) {
     : effectiveAgent
       ? [hermitAgents.name(effectiveAgent) || effectiveAgent, modelLabel, '터미널'].filter(Boolean).join(' · ')
       : item.activePane ? paneTitle(item.activePane.launcher) : '';
-  const meta = [kind, env ? '시작 환경 · ' + env.detail : '', where].filter(Boolean).join(' · ');
+  const behind = item.isAgentChat ? window.hermitAgentChat?.activeChats?.get?.(item.chatId)?.status?.().backgroundTasks : item.activePane?.exited ? 0 : item.activePane?.screenBackground;
+  const meta = [kind, window.hermitStateNames.backgroundText(behind), env ? '시작 환경 · ' + env.detail : '', where].filter(Boolean).join(' · ');
   return tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
 }
 function tabIcon(tab) {
