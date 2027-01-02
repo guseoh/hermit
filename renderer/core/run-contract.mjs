@@ -14,6 +14,7 @@ const REASONS = { pinned: '직접 고정', 'project-role': '프로젝트 역할'
 export function assignmentSource(node) {
   const given = node?.assignment;
   if (!given) return node?.pinned ? REASONS.pinned : '시작할 때 정함';
+  if (given.reason === 'once') return '이번만 바꿈';
   if (given.pinned || node.pinned) return REASONS.pinned;
   const reason = String(given.reason ?? '');
   if (reason.startsWith('fallback:')) return '대체 규칙';

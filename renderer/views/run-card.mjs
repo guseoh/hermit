@@ -5,6 +5,7 @@
 // - 주 동작은 버튼 하나, 나머지는 ⋯ 메뉴. 상태는 색 테두리가 아니라 아이콘과 글자로 보인다.
 // 순수 함수(상태 판정·묶기·이유 줄·카드 모델)는 DOM 없이 node --test로 검증한다(test/run-card.test.cjs).
 
+import { activeCount } from '../core/dag.mjs';
 import { verifyResult, checkKind } from '../agents/verify-result.mjs';
 import { STATE_NAMES, STEP_NAMES, stateKey } from '../core/state-names.mjs';
 import { minutesText } from '../core/time-format.mjs';
@@ -40,6 +41,7 @@ export function dagNodeState(node) {
 export function dagRunState(run) {
   if (!run) return 'idle';
   if (run.status === 'blocked') return (run.nodes ?? []).some(node => node.status === 'blocked' && node.blockedReason === 'gate') ? 'approval' : 'confirm';
+  if (run.paused && ['running', 'integrating'].includes(run.status) && !run.integration && !activeCount(run)) return 'idle'; // 도는 것이 없는데 작업 중이라고 하지 않는다
   if (run.status === 'integrating') return run.integration?.status === 'conflict' ? 'failed' : 'confirm';
   return { running: 'working', completed: 'done', failed: 'failed', aborted: 'exited', interrupted: 'blocked' }[run.status] ?? 'idle';
 }
@@ -208,7 +210,7 @@ export function dagCardModel(run, { now = Date.now(), summaryLine = undefined, a
     id: run.id,
     status: run.status,
     state,
-    stateLabel: stateText(state),
+    stateLabel: run.paused && state === 'idle' ? '멈춤' : stateText(state),
     title: firstLine(run.goal, 80) || '리드 계획',
     goal: String(run.goal ?? ''),
     cwd: run.cwd ?? '',

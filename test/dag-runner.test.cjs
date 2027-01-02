@@ -140,3 +140,16 @@ test('U7-C resolveStartOptions·integrate:false·prUrl 형식 검사', async () 
   const badSaved = normalizeSavedDagRun(JSON.parse(JSON.stringify(reviewRun)));
   assert.equal(badSaved.integration.prUrl, '', 'GitHub PR URL 형식이 아니면 버린다');
 });
+
+test('새 단계 멈춤: 저장하고 다시 읽어도 멈춰 있고, 옛 저장본은 멈추지 않은 것이다', async () => {
+  const { normalizeSavedDagRun, reconcileRestoredRun } = await load('agents/dag-runner.mjs');
+  const saved = { kind: 'dag', id: 'pipe-p', status: 'running', order: ['a', 'b'], nodes: [{ id: 'a', instruction: 'x', status: 'done' }, { id: 'b', instruction: 'x', status: 'pending', once: { provider: 'codex', model: 'm', effort: 3 } }] };
+  assert.equal(normalizeSavedDagRun(saved).paused, undefined);
+  const again = normalizeSavedDagRun(JSON.parse(JSON.stringify(normalizeSavedDagRun({ ...saved, paused: { at: 5 } }))));
+  assert.deepEqual(again.paused, { at: 5 });
+  assert.deepEqual(again.nodes[1].once, { provider: 'codex', model: 'm', effort: null });
+  assert.equal(normalizeSavedDagRun({ ...saved, nodes: [{ id: 'a', instruction: 'x', once: { provider: 'x' } }] , order: ['a'] }).nodes[0].once, undefined);
+  reconcileRestoredRun(again);
+  const { nextRunnable } = await load('core/dag.mjs');
+  assert.deepEqual(nextRunnable(again), []);
+});

@@ -315,3 +315,45 @@ test('diamond retry joins B2 and C1 once, rejects stale approval and late succes
   send('d','aborted',1);
   assert.equal(send('d','agent-done',1).ok,false);
 });
+
+test('새 단계 멈춤: 도는 단계는 끝까지 가고, 이어 가면 남은 단계만 시작한다', async () => {
+  const { activeCount, applyNodeEvent, createDagRun, nextRunnable, setPaused } = await load('dag.mjs');
+  const run = createDagRun({ plan: { version: 1, goal: 'g', nodes: [node('a'), node('b', { dependsOn: ['a'] }), node('c', { dependsOn: ['b'] })] }, cwd: 'C:/r' });
+  assert.deepEqual(nextRunnable(run), ['a']);
+  applyNodeEvent(run, { type: 'start', nodeId: 'a' });
+  assert.equal(setPaused(run, true, 7), true);
+  assert.equal(setPaused(run, true), false, '두 번 눌러도 그대로다');
+  assert.deepEqual(run.paused, { at: 7 });
+  applyNodeEvent(run, { type: 'launched', nodeId: 'a', attempt: 1, taskId: 't' });
+  applyNodeEvent(run, { type: 'agent-done', nodeId: 'a', attempt: 1 });
+  applyNodeEvent(run, { type: 'checked', nodeId: 'a', attempt: 1, headSha: 'a'.repeat(40), changed: [] });
+  assert.equal(run.nodes[0].status, 'done', '멈춘 사이 끝난 단계의 결과는 남는다');
+  assert.deepEqual([nextRunnable(run), activeCount(run)], [[], 0]);
+  assert.equal(setPaused(run, false), true);
+  assert.deepEqual(nextRunnable(run), ['b']);
+  run.status = 'aborted';
+  assert.equal(setPaused(run, true), false);
+});
+
+test('멈춘 단계에 늦게 온 완료는 새 시도를 덮지 않고, 이번만 고른 담당은 한 번만 쓴다', async () => {
+  const { applyNodeEvent, createDagRun, nextRunnable, rerunNode } = await load('dag.mjs');
+  const { resolveAssignment, assignmentLabel } = await load('agent-policy.mjs');
+  const run = createDagRun({ plan: { version: 1, goal: 'g', nodes: [node('a', { provider: 'claude' })] }, cwd: 'C:/r' }), a = run.nodes[0];
+  nextRunnable(run); applyNodeEvent(run, { type: 'start', nodeId: 'a' }); applyNodeEvent(run, { type: 'launched', nodeId: 'a', attempt: 1, taskId: 't' });
+  assert.equal(applyNodeEvent(run, { type: 'aborted', nodeId: 'a', attempt: 1 }).ok, true);
+  assert.deepEqual([a.status, a.error, run.status], ['failed', '중단됨', 'blocked']);
+  assert.equal(applyNodeEvent(run, { type: 'agent-done', nodeId: 'a', attempt: 1 }).ok, false);
+  assert.equal(rerunNode(run, 'a', { once: { provider: 'codex', model: 'gpt-x', effort: 'high' } }).ok, true);
+  const given = resolveAssignment(a, { remaining: () => 1 });
+  assert.deepEqual([given.provider, given.model, given.effort, given.reason], ['codex', 'gpt-x', 'high', 'once'], '한도가 적어도 고른 것을 쓴다');
+  assert.equal(assignmentLabel(given), '이번만 Codex · gpt-x');
+  assert.deepEqual([a.provider, a.pinned], ['claude', false], '계획의 담당은 그대로다');
+  nextRunnable(run); applyNodeEvent(run, { type: 'start', nodeId: 'a' });
+  assert.equal(a.attempt, 2);
+  assert.equal(applyNodeEvent(run, { type: 'agent-done', nodeId: 'a', attempt: 1 }).ok, false, '지난 시도의 늦은 완료');
+  applyNodeEvent(run, { type: 'agent-failed', nodeId: 'a', attempt: 2 });
+  rerunNode(run, 'a');
+  assert.equal(a.once, null, '그냥 다시 실행하면 계획대로다');
+  rerunNode(run, 'a', { once: { provider: '없는 것' } });
+  assert.equal(a.once, null);
+});
