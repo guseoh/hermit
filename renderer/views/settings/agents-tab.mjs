@@ -430,7 +430,7 @@ function buildAgentPolicyCard() {
         model,
         chain,
         select([['', 'CLI 기본'], ...efforts.effortLevels(rule.provider).map(value => [value, efforts.effortLabel(value)])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
-        select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
+        select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, id === 'review' && value === 'default' ? 'CLI 기본 (Codex는 읽기 전용)' : PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
         toggle(Boolean(rule.pinned), value => update(id, { pinned: value }), id + ' 고정')
       ];
       for (const cell of cells) { const td = el('td'); td.append(cell); tr.append(td); }

@@ -39,6 +39,7 @@ export function runRules(run) {
     { label: '쓰기 범위', value: writes.length ? `${writes.length}단계 지정${open.length ? ` · ${open.length}단계 제한 없음` : ''}` : '제한 없음', enforced: writes.length ? 'after' : 'none' },
     { label: '필수 검사', value: required.length ? [...new Set(required.map(node => node.verify.profile))].join(', ') : '없음', enforced: required.length ? 'after' : 'none' },
     ...(optional.length ? [{ label: '선택 검사', value: [...new Set(optional.map(node => node.verify.profile))].join(', '), enforced: 'after' }] : []),
+    ...(nodes.some(node => node.role === 'review' && node.assignment?.provider === 'codex' && node.assignment.permission === 'plan') ? [{ label: '리뷰 권한', value: 'Codex 읽기 전용', enforced: 'before' }] : []),
     ...(goals.length ? [{ label: '병합 전 확인', value: `목표 ${goals.length}개`, enforced: 'before' }] : []),
     { label: '자동 고침', value: limit ? `${use.used}/${limit}번 씀${use.waiting ? ` · ${use.waiting}개 승인 대기` : ''}` : '끔', enforced: 'before' }
   ];
