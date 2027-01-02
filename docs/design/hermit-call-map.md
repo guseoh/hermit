@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 304개
+### IPC 채널 308개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -238,7 +238,7 @@
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings/agents-tab.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
 |`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs, renderer/views/settings-hub.mjs 외 4|
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/chat-turn-view.mjs 외 1|
-|`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
+|`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, renderer/views/web-preview.mjs|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
 |`pipeline-list`|invoke|pipelineList|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs|
 |`pipeline-problems`|invoke|pipelineProblems|main.cjs|—|renderer/agents/orchestrator.mjs|
@@ -248,8 +248,12 @@
 |`pipeline-save`|invoke|pipelineSave|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs|
 |`preset-export`|invoke|presetExport|main/ipc/presets.cjs|—|renderer/views/preset-share.mjs|
 |`preset-import`|invoke|presetImport|main/ipc/presets.cjs|—|renderer/views/preset-share.mjs|
-|`preview-capture`|invoke|previewCapture|main/ipc/preview-capture.cjs|—|workbench-tools.js|
+|`preview-capture`|invoke|previewCapture|main/ipc/preview-capture.cjs|—|renderer/views/web-preview.mjs|
+|`preview-log`|event|—|—|—|—|
+|`preview-pick`|invoke|previewPick|main/ipc/preview-inspect.cjs|—|renderer/views/web-preview.mjs|
+|`preview-pick-stop`|invoke|previewPickStop|main/ipc/preview-inspect.cjs|—|renderer/views/web-preview.mjs|
 |`preview-result`|event|—|—|main.cjs|—|
+|`preview-watch`|invoke|previewWatch|main/ipc/preview-inspect.cjs|—|renderer/views/web-preview.mjs|
 |`project-scripts-list`|invoke|projectScriptsList|main/ipc/project-scripts.cjs|—|—|
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`provider-catalog`|invoke|providerCatalog|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|

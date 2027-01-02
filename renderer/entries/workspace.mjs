@@ -4,6 +4,7 @@ import '../git/review-notes-panel.mjs';
 import '../git/git-statusbar.mjs';
 import '../git/changes-extra.mjs';
 import '../views/related-files.mjs';
+import '../views/web-preview.mjs';
 import '../git/hunk-stage.mjs';
 import '../git/commit-secrets.mjs';
 import '../git/identity-prefs.mjs';

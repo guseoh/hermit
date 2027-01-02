@@ -341,5 +341,13 @@ contextBridge.exposeInMainWorld('workbench', {
     return () => ipcRenderer.off('theme-changed', listener);
   },
   previewCapture: rect => ipcRenderer.invoke('preview-capture', rect),
+  previewWatch: (name, on) => ipcRenderer.invoke('preview-watch', name, on),
+  previewPick: name => ipcRenderer.invoke('preview-pick', name),
+  previewPickStop: name => ipcRenderer.invoke('preview-pick-stop', name),
+  onPreviewLog: callback => {
+    const listener = (_, name, value) => callback(name, value);
+    ipcRenderer.on('preview-log', listener);
+    return () => ipcRenderer.removeListener('preview-log', listener);
+  },
   stageCReady: true
 });
