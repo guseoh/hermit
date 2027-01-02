@@ -14,6 +14,8 @@
 /* B14: xterm.css의 뷰포트 기본 배경(#000)이 소수점 폭 가장자리로 비쳐, 밝은 테마에서 터미널 둘레에 1px 회색 선이 생겼다.
    스크롤 요소가 스킴 배경을 칠하므로 뷰포트는 비운다(어두운 테마에서는 원래 보이지 않던 선). */
 .pane-screen .xterm .xterm-viewport { background-color: transparent; }
+/* 보이는 커서는 xterm이 그린다. 투명한 입력칸의 커서까지 깜빡이면 유휴 중에도 합성이 반복된다. */
+.pane-screen .xterm .xterm-helper-textarea { caret-animation: manual; }
 .terminal-pane .shell-start-banner {
   position: absolute;
   left: 12px;
@@ -66,14 +68,15 @@
 .agent-chat-tab .chat-timeline {
   background: var(--surface-canvas);
   padding: 20px clamp(16px, 4%, 34px);
-  gap: 24px;
+  --chat-gap: 24px;
+  gap: var(--chat-gap);
 }
 .agent-chat-tab .chat-timeline .chat-turn {
   width: min(100%, 760px);
   margin-inline: auto;
 }
 .agent-chat-tab .chat-user-band {
-  max-width: 90%;
+  max-width: var(--chat-code-width, 90%);
   padding: 12px 16px;
   border: 1px solid var(--line-strong);
   border-radius: 16px 16px 4px 16px;

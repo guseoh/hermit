@@ -43,4 +43,7 @@ function mapCells(width, height) {
   return layout && { ...layout, cells: layout.cells.map(cell => ({ ...cell, name: panelName(panels[cell.index]), go: () => goToPanel(panels[cell.index], items) })) };
 }
 
-window.hermitSplitMinimap = { mapCells };
+/** 지도를 그릴 만큼 나눴는가. 아니면 부르는 쪽이 폭을 재지 않는다. */
+const hasMap = () => snapshot().panels.length >= MAP_MIN_PANELS;
+
+window.hermitSplitMinimap = { mapCells, hasMap };

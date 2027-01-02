@@ -34,10 +34,14 @@ export function createTalkSync() {
  */
 export function pairTurns(turns, state) {
   const own = turns.filter(turn => turn.role !== 'system'), used = new Set(), latest = own.at(-1)?.startedAt ?? 0, pairs = [];
+  let next = 0;
   for (const conv of [...state.before, ...(state.turn ? [state.turn] : [])]) {
     if (!conv.startedAt) { if (!own.length) pairs.push({ n: conv.n, conv, turn: null }); continue; } // 지난 글: 이미 저장된 것이 있으면 그것을 쓴다
+    // 시간순으로 이어진 줄은 앞에서부터 다시 찾지 않는다.
+    while (next < own.length && used.has(own[next])) next++;
     // 보내는 중에 창이 꺼진 줄은 시작 시각이 조금 이르다.
-    const turn = own.find(item => !used.has(item) && item.startedAt === conv.startedAt) ?? own.find(item => !used.has(item) && item.status === 'streaming' && conv.by === 'user' && item.startedAt <= conv.startedAt) ?? null;
+    const turn = next === own.length ? null : own[next].startedAt === conv.startedAt ? own[next]
+      : own.find(item => !used.has(item) && item.startedAt === conv.startedAt) ?? own.find(item => !used.has(item) && item.status === 'streaming' && conv.by === 'user' && item.startedAt <= conv.startedAt) ?? null;
     if (turn) used.add(turn);
     if (turn || conv.startedAt > latest) pairs.push({ n: conv.n, conv, turn });
   }

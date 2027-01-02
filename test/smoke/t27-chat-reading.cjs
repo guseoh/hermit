@@ -68,6 +68,18 @@ module.exports = async ({ evaluate, command, sleep, waitFor, shot, assert, fixtu
     assert.equal(done.foot, '1분 1초');
     await evaluate(`${host}.querySelector('.chat-timeline').scrollTop = 99999; 0`);
     await shot('t27-chat-done');
+
+    // 4) 결과를 못 받은 도구도 요청이 끝나면 멈춘다. 도구가 그대로라고 건너뛰면 끝난 요청에서 시간이 계속 흐른다.
+    await evaluate(`(__read.turns.push({ id: 't-read-2', userText: '하나 더', startedAt: Date.now() - 5000, status: 'streaming', assistantText: '', tools: [], attachments: [] }), 0)`);
+    await send({ type: 'resume' });
+    await send({ type: 'tool-start', id: 'd', name: 'Bash', input: q({ command: 'npm test' }) });
+    const dur = `${host}.querySelector('[data-turn-id="t-read-2"] .chat-step-dur.live-time')`;
+    await waitFor(() => evaluate(`!!${dur}`), '도는 도구의 시간이 흐른다');
+    await send({ type: 'done', durationMs: 6000 });
+    await waitFor(() => evaluate(`__read.turns.at(-1).status !== 'streaming'`), '요청이 끝난다');
+    await sleep(300);
+    assert.equal(await evaluate(`__read.turns.at(-1).tools[0].done === true`), false, '결과는 오지 않았다');
+    assert.equal(await evaluate(`!!${dur}`), false, '결과를 못 받은 도구의 시간도 멈춘다');
   } finally {
     await command('Emulation.clearDeviceMetricsOverride');
     await evaluate(`(async () => { const c = window.__read; if (c) { c.turns.length = 0; await closeDocumentTab(c.tab); } delete window.__read; delete window.__node; return 0; })()`);

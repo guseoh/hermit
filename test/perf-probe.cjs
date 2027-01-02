@@ -23,7 +23,7 @@ const evaluate = async expr => (await command('Runtime.evaluate', { expression: 
 async function waitFor(fn, ms = 30000) { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => null); if (v) return v; await sleep(100); } throw new Error('timeout'); }
 function procs(rootPid) {
   const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
-    'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64e6 });
+    'Get-CimInstance Win32_Process | Select-Object @{n="kind";e={if($_.CommandLine -match "--type=([a-z-]+)"){$Matches[1]}else{$_.Name}}},ProcessId,ParentProcessId,Name,WorkingSetSize,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64e6 });
   const all = JSON.parse(out); const set = new Set([rootPid]); let grew = true;
   while (grew) { grew = false; for (const p of all) if (set.has(p.ParentProcessId) && !set.has(p.ProcessId)) { set.add(p.ProcessId); grew = true; } }
   return all.filter(p => set.has(p.ProcessId));
@@ -52,14 +52,16 @@ function procs(rootPid) {
     await sleep(30000);
     const b = procs(app.pid), end = performance.now(), sampleMs = Math.round(end - start);
     const [stillFocused, endVisibility] = await evaluate('[document.hasFocus(), document.visibilityState]');
-    const cpuMs = b.reduce((s, p) => s + cpu(p) - cpu(a.find(x => x.ProcessId === p.ProcessId)), 0);
+    const deltas = b.map(p => cpu(p) - cpu(a.find(x => x.ProcessId === p.ProcessId)));
+    const cpuMs = deltas.reduce((sum, ms) => sum + ms, 0);
+    const cpuByProcess = b.map((p, i) => ({ kind: p.kind, ms: Math.round(deltas[i]) }));
     const mb = key => Math.round(b.reduce((s, p) => s + Number(p[key]), 0) / 1048576);
     const heap = (await command('Runtime.getHeapUsage')).result.usedSize;
     const dom = (await command('Memory.getDOMCounters')).result;
     console.log(JSON.stringify({ readyMs: ready, nav: JSON.parse(nav), sample: i + 1, elapsedMs: Date.now() - t0,
       idleHeapMB: Math.round(heap / 1048576 * 10) / 10, dom, processes: b.map(p => p.Name + ':' + Math.round(p.WorkingSetSize / 1048576)),
       workingSetMB: mb('WorkingSetSize'), privateMB: mb('PrivatePageCount'), focused, stillFocused, visibility, endVisibility, sampleMs,
-      cpuMs: Math.round(cpuMs), idleCpuPct30s: +(cpuMs / 30000 * 100).toFixed(2), measuredCpuPct: +(cpuMs / sampleMs * 100).toFixed(2) }, null, samples === 1 ? 1 : 0));
+      cpuByProcess, cpuMs: Math.round(cpuMs), idleCpuPct30s: +(cpuMs / 30000 * 100).toFixed(2), measuredCpuPct: +(cpuMs / sampleMs * 100).toFixed(2) }, null, samples === 1 ? 1 : 0));
     a = b;
     start = end;
   }

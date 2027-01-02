@@ -23,11 +23,13 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile })
 
     // 1) 숨은 동안: 파일이 여러 번 바뀌어도 읽지 않는다.
     await hide(true);
+    assert.equal(await evaluate('Boolean(gitPollTimer)'), false, '창이 숨으면 변경 목록의 타이머도 끈다');
     const before = await evaluate('__gitSeen');
     for (const name of ['h1.txt', 'h2.txt', 'h3.txt']) { put(name); await sleep(700); }
     await sleep(1000);
     assert.deepEqual([await evaluate('__gitSeen'), await dirty()], [before, 1], '숨은 동안 Git을 읽지 않는다');
     await hide(false);
+    assert.equal(await evaluate('Boolean(gitPollTimer)'), true, '열린 변경 목록의 주기 확인을 다시 시작한다');
     await waitFor(async () => await dirty() === 4 && await evaluate('__gitSeen') > before, '보이면 따라잡는다', 10000);
 
     // 2) 엿보기 카드
@@ -44,6 +46,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, profile })
     // 3) 접힌 패널: 폴더를 옮겨도 감시가 따라가고, 바뀐 브랜치를 하단이 알아챈다.
     await evaluate(`toggleSidebar('results-panel', true); ensureGitWatch(null); hermitGitStatusbar.refresh(true); 0`);
     await waitFor(() => evaluate(`gitWatching && gitWatchedCwd === ${JSON.stringify(cwd)}`), '접혀 있어도 감시한다', 10000);
+    assert.equal(await evaluate('Boolean(gitPollTimer)'), false, '패널을 접으면 변경 목록의 타이머만 끈다');
     git('switch', '-c', 'moved');
     await waitFor(() => evaluate(`hermitGitStatusbar.current?.current === 'moved'`), '브랜치를 따라간다', 12000);
   } finally {

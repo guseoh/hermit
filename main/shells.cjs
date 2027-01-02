@@ -79,23 +79,53 @@ function run(file, args, options = {}) {
   });
 }
 
+// pwsh 버전 확인은 PowerShell을 한 번 띄운다(약 0.4초). 실행 파일이 그대로면 지난번에 확인한 버전을 쓴다.
+let cacheFile = null;
+function useShellCache(file) { cacheFile = file; }
+
+// Store 별칭은 파일이 바뀌지 않아도 링크 대상 경로에 버전이 들어 있다. 알아볼 수 없는 파일은 null(기억하지 않는다).
+function shellStamp(file) {
+  try {
+    const entry = fs.lstatSync(file);
+    const target = entry.isSymbolicLink() ? fs.readlinkSync(file) : '';
+    if (!entry.size || (entry.isSymbolicLink() && !target)) return null;
+    return [entry.size, Math.round(entry.mtimeMs), target].join('|');
+  } catch { return null; }
+}
+
+async function pwshVersion(file, refresh, runFile) {
+  const stamp = cacheFile ? shellStamp(file) : null;
+  if (stamp && !refresh) {
+    try {
+      const hit = JSON.parse(await fs.promises.readFile(cacheFile, 'utf8')).pwsh;
+      if (hit.file === file && hit.stamp === stamp && parsePwshVersion(hit.version) === hit.version) return hit.version;
+    } catch { /* 없거나 깨진 캐시는 다시 확인한다. */ }
+  }
+  const version = parsePwshVersion(await runFile(file, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']));
+  if (stamp && version) await fs.promises.writeFile(cacheFile, JSON.stringify({ pwsh: { file, stamp, version } })).catch(() => {});
+  return version;
+}
+
 let cache = null;
-async function detectShells({ refresh = false, env = process.env } = {}) {
+async function detectShells({ refresh = false, env = process.env, runFile = run } = {}) {
   if (cache && !refresh) return cache;
-  const pending = (async () => {
-    let pwsh = null;
+  const findPwsh = async () => {
     for (const file of pwshCandidates(env)) {
       if (!present(file)) continue;
-      const version = parsePwshVersion(await run(file, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']));
-      if (version) { pwsh = { file, version }; break; }
+      const version = await pwshVersion(file, refresh, runFile);
+      if (version) return { file, version };
     }
-    let wsl = null;
-    const wslFile = path.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'wsl.exe');
-    if (present(wslFile)) {
-      const listed = await run(wslFile, ['--list', '--quiet'], { encoding: 'buffer' });
-      const distros = listed ? parseWslList(listed) : [];
-      if (distros.length) wsl = { file: wslFile, distros };
-    }
+    return null;
+  };
+  const findWsl = async () => {
+    const file = path.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'wsl.exe');
+    if (!present(file)) return null;
+    const listed = await runFile(file, ['--list', '--quiet'], { encoding: 'buffer' });
+    const distros = listed ? parseWslList(listed) : [];
+    return distros.length ? { file, distros } : null;
+  };
+  const pending = (async () => {
+    const [pwsh, wsl] = await Promise.all([findPwsh(), findWsl()]);
     const gitbash = gitBashCandidates(env).find(present) ?? null;
     const cmdFile = path.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
     return { pwsh, wsl, gitbash: gitbash ? { file: gitbash } : null, cmd: present(cmdFile) ? { file: cmdFile } : null };
@@ -159,4 +189,4 @@ function customSpec(spec, exists = present) {
   return { file, args: [...args], env: Object.fromEntries(entries) };
 }
 
-module.exports = { pwshCandidates, gitBashCandidates, parsePwshVersion, parseWslList, detectShells, profileEntries, launchSpec, customSpec, present };
+module.exports = { pwshCandidates, gitBashCandidates, parsePwshVersion, parseWslList, useShellCache, shellStamp, detectShells, profileEntries, launchSpec, customSpec, present };

@@ -260,7 +260,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     api.openLink(links[0].url).catch(report);
   }
   // 창으로 돌아왔을 때 클립보드에 새 채팅 주소가 있으면 지금 작업에 연결할지 묻는다(같은 주소는 한 번만).
-  let offered = sessionStorage.getItem('hermit-chat-offered') ?? '';
+  // sessionStorage는 처음 읽을 때 화면 스레드를 수십 ms 세운다(저장소 프로세스의 답을 기다림). 시작할 때가 아니라 주소가 있을 때 읽는다.
+  let offered = null;
   window.addEventListener('focus', async () => {
     // 이 모듈은 renderer/workspace보다 먼저 실행되므로, 시작 중에 온 focus에서는 아직 작업 함수가 없을 수 있다.
     if (trip && typeof panes !== 'undefined') {
@@ -272,7 +273,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!task) return;
     let text = '';
     try { text = String(await api.readClipboard() ?? '').trim(); } catch { return; }
-    if (!isChatUrl(text, settings.customUrl) || text === offered || task.chatLinks?.some(link => link.url === text)) return;
+    if (!isChatUrl(text, settings.customUrl)) return;
+    offered ??= sessionStorage.getItem('hermit-chat-offered') ?? '';
+    if (text === offered || task.chatLinks?.some(link => link.url === text)) return;
     offered = text;
     sessionStorage.setItem('hermit-chat-offered', text);
     toast('클립보드의 채팅 주소를 “' + task.name + '”에 연결할까요?', { kind: 'info', timeout: 8000, action: { label: '연결', run: () => linkChat(task, text) } });

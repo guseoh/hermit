@@ -124,11 +124,13 @@ async function restoreWorkbenchLayout() {
       showWorkAreaTab(sessionTabs.get(last?.id)?.workArea === area ? sessionTabs.get(last.id) : area.tabOrder.at(-1), area);
     } else if (area.current?.placeholder) area.current.onShow();
   }
-  // T22: 배치에 없던(어느 탭도 가져가지 않은) 살아 있는 터미널은 셸 탭으로 다시 붙여 잃지 않게 한다.
+  // 배치에 빠진 직접 실행도 서비스의 실행기로 붙어야 같은 실행 ID로 시작을 알린다.
   // 가려진 작업 세션 탭은 볼 때 붙으므로 그 작업 ID의 터미널은 남겨 둔다.
   for (const live of window.hermitServiceLive?.remaining(new Set(sessionTabs.keys())) ?? []) {
     try {
-      await openWorkspace(live.cwd, ['shell', 'pwsh'].includes(live.meta?.launcher) ? live.meta.launcher : 'shell', undefined, undefined, workAreaFor(), false, next => {
+      const launcher = live.meta?.launcher;
+      const direct = live.meta?.direct && isAgentLauncher(launcher);
+      await openWorkspace(live.cwd, direct || launcher === 'pwsh' ? launcher : 'shell', undefined, undefined, workAreaFor(), false, next => {
         next.attachLive = live;
         if (uuidPattern.test(live.meta?.historyId ?? '')) next.historyId = live.meta.historyId;
       });

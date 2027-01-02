@@ -1314,16 +1314,18 @@ function initSettingsHub() {
   });
 }
 
-initSettingsHub();
+// 설정 화면은 처음 쓸 때 만든다. 시작 때 만들면 열지도 않은 화면의 요소 2,500개를 늘 들고 있는다.
+const built = use => (...args) => { initSettingsHub(); return use(...args); };
 
 window.openTerminalSettings = () => { openAppSettings(); selectTab('terminal'); };
 window.hermitSettingsHub = {
-  selectTab,
-  refresh: refreshActiveTab,
+  ensure: initSettingsHub, // 창을 열기 직전에 openAppSettings가 부른다
+  selectTab: built(selectTab),
+  refresh: built(refreshActiveTab),
   currentTab: () => activeTab,
-  selectPage,
-  reveal: revealSetting,
+  selectPage: built(selectPage),
+  reveal: built(revealSetting),
   currentPage: () => activePage.id,
-  pages: [...pageButtons.keys()],
+  pages: pageGroups().flatMap(({ pages }) => pages.map(page => page.id)),
   tabs: TABS.map(tab => tab.id)
 };

@@ -78,7 +78,7 @@ function attach(pane) {
     const id = window.hermitTerminalConfig?.runningAgent(pane);
     const cfg = configs.get(id);
     if (!cfg?.enabled ||
-        buffer.viewportY !== buffer.baseY) { line.hidden = true; return; }
+        buffer.viewportY !== buffer.baseY) { if (!line.hidden) line.hidden = true; return; }
     const begin = buffer.baseY;
     const end = Math.min(buffer.cursorY+8,term.rows-1);
     let busy = id === 'codex' && [2,3,4].some(offset =>
@@ -117,10 +117,10 @@ function attach(pane) {
       line.style.fontFamily = term.options.fontFamily;
       line.style.fontSize = term.options.fontSize+'px';
       paint(line,parts);
-      line.hidden = false;
+      if (line.hidden) line.hidden = false;
       return;
     }
-    line.hidden = true;
+    if (!line.hidden) line.hidden = true;
   }
   const render = term.onRender(sync);
   const scroll = term.onScroll(sync);
@@ -130,7 +130,7 @@ function attach(pane) {
   // 숨은 패인은 렌더링이 보류될 수 있으므로 셸 복귀 신호에서 즉시 지운다.
   const returned = event => {
     if (event.detail !== pane.id) return;
-    line.hidden = true;
+    if (!line.hidden) line.hidden = true;
     lastLimits = '';
     limitsAt = 0;
   };

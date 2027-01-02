@@ -21,7 +21,7 @@ export function createComposerSuggest({ textarea, suggestPop, getContext } = {})
   let activeTrigger = null;
 
   function hide() {
-    suggestPop.hidden = true;
+    if (!suggestPop.hidden) suggestPop.hidden = true;
     suggestItems = [];
     activeTrigger = null;
   }

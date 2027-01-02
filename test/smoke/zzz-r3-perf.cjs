@@ -25,6 +25,9 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       let hiddenRenders = 0;
       const subs = hidden.map(p => p.terminal.onRender(() => { hiddenRenders++; }));
       const counts = {};
+      let statusWrites = 0;
+      const status = new MutationObserver(list => { statusWrites += list.length; });
+      for (const pane of __r3p) status.observe(pane.section.querySelector('.hermit-codex-line'), { attributes: true, attributeFilter: ['hidden'] });
       const observer = new MutationObserver(list => { for (const m of list) { if (m.target.closest?.('.xterm')) continue; const key = (m.target.id || String(m.target.className || m.target.nodeName).split(' ')[0]) + ':' + (m.attributeName || m.type); counts[key] = (counts[key] || 0) + 1; } });
       observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
       let longFrames = 0, last = performance.now(), run = true;
@@ -42,14 +45,15 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       }
       api.input(shown.id, '\\x15');
       await new Promise(r => setTimeout(r, 600));
-      run = false; observer.disconnect(); subs.forEach(s => s.dispose());
+      run = false; observer.disconnect(); status.disconnect(); subs.forEach(s => s.dispose());
       echo.sort((a, b) => a - b);
       const newOutputWrites = Object.entries(counts).filter(([k]) => k.startsWith('terminal-new-output')).reduce((s, [, v]) => s + v, 0);
       const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      return { sidebarRenders: renders() - renders0, hiddenRenders, domMutOutsideXterm: Object.values(counts).reduce((a, b) => a + b, 0), newOutputWrites, longFrames,
+      return { sidebarRenders: renders() - renders0, hiddenRenders, statusWrites, domMutOutsideXterm: Object.values(counts).reduce((a, b) => a + b, 0), newOutputWrites, longFrames,
         echoP50: Math.round(echo[6]), echoMax: Math.round(echo.at(-1)), renderer: shown.renderer, top };
     })()`);
     console.log('PERF r3 ' + JSON.stringify(result));
+    assert.equal(result.statusWrites, 0, '일반 셸 출력마다 숨긴 CLI 상태줄을 다시 쓰지 않는다');
     // 셸이 실제로 출력했는지(측정이 빈손이 아닌지) 확인한다.
     await waitFor(() => evaluate(`(() => { const b = __r3p[0].terminal.buffer.active; for (let i = 0; i < b.length; i++) if (/^perf \\d+/.test(b.getLine(i)?.translateToString(true) ?? '')) return true; return false; })()`), 'hidden shell output');
     for (const [key, max] of Object.entries(limits)) assert.ok(result[key] <= max, 'perf ' + key + ' ' + result[key] + ' > ' + max + ' ' + JSON.stringify(result));

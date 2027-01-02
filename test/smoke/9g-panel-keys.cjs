@@ -10,6 +10,14 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert }) => {
     await command('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     await sleep(150);
   };
+  // 48px 띠도 패널 자체는 보인다. 이때 첫 Alt+1은 목록을 펼친다.
+  const left = () => evaluate(`[document.body.dataset.left, byId('window-project-toggle').getAttribute('aria-expanded')]`);
+  if (await evaluate('document.body.dataset.left === "rail" && !document.body.dataset.overlay')) {
+    assert.deepEqual(await left(), ['rail', 'false']);
+    await press('1');
+    assert.deepEqual(await left(), ['open', 'true']);
+    assert.equal(await evaluate('document.activeElement?.closest(".terminal-pane")?.dataset.paneId === window.__panelKeys.pane.id'), true);
+  }
   for (const [digit, id] of [['1', 'workspaces-panel'], ['2', 'results-panel']]) {
     const before = await collapsed(id);
     await press(digit);

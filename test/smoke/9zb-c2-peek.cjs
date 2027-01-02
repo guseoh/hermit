@@ -8,6 +8,7 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
   await evaluate(`api.input(${JSON.stringify(id)}, "Write-Output peek-hello-1\\r").then(() => 0)`);
   await waitFor(() => evaluate(`${pane}.records.some(r => r.output.includes('peek-hello-1'))`), 'first output', 20000);
   await evaluate('tasksSidebar(); 0');
+  await ui.showLeft();
   await ui.showAll();
   const rowMain = `${ui.row(id)}?.querySelector('${ui.main}')`;
   const peek = async () => {
@@ -26,6 +27,7 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
 
   // 2) 행에서 Space: 카드가 열리고 화면 글이 보이며 포커스가 카드로 간다(행 단추의 클릭=이동은 일어나지 않는다).
   await evaluate(`${rowMain}.focus(); 0`);
+  assert.equal(await evaluate(`document.activeElement === ${rowMain}`), true, '미리 볼 줄에 포커스가 있다');
   await key(' ', 'Space', 32, ' ');
   await waitFor(() => evaluate('!!document.querySelector(".peek-card")'), 'peek opens on Space');
   await sleep(150);
