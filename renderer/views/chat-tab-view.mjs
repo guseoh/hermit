@@ -16,6 +16,7 @@ import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } fro
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurns, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { createTalkView } from './talk-view.mjs';
+import { bindFind } from './chat-find.mjs';
 import { needsWorktree } from './chat-worktree.mjs';
 
 export const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -336,6 +337,7 @@ export function createChatView(chat) {
       end: last && last.status !== 'streaming' ? { status: last.status, ms: last.durationMs ?? 0 } : null };
   } });
   timelineWrap.append(timeline, jumpBtn);
+  const find = bindFind(host, { id: chatId, timelineWrap, timeline, focusEditor: () => chat.input.composerBar.focus() });
 
   // 계획 진행 한 줄. 입력칸 위에 놓인다(chat-tab-input.mjs).
   const checklist = document.createElement('div');
@@ -620,6 +622,7 @@ export function createChatView(chat) {
   }
 
   function close() {
+    find.close({ focus: false });
     reading.close();
     placeVersion++;
     pace.stop();
