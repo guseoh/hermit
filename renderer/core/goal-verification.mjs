@@ -101,6 +101,20 @@ export function goalsOf(run) {
     manualReviews: Object.fromEntries(Object.entries(saved?.manualReviews ?? {}).filter(([, item]) => head && item.headSha === head))
   });
 }
+/**
+ * 목표 하나의 근거: 무엇을 봤고 어느 커밋이었나. 근거가 없으면 null이다. moved: 그 뒤 코드가 바뀌었다.
+ * @returns {{ what: string, commit: string, at: number, moved: boolean } | null}
+ */
+export function goalEvidence(run, item) {
+  const saved = normalizeGoalEvidence(run?.goalEvidence), node = item.nodeId ? run.nodes.find(entry => entry.id === item.nodeId) : null;
+  const tell = (what, head, at, now = run?.integration?.headSha) => ({ what, commit: sha(head)?.slice(0, 7) ?? '', at: Number(at) || 0, moved: Boolean(sha(head) && now && head !== now) });
+  const told = (profile, result) => (result?.verdict ? tell(`${profile} ${result.verdict}`, result.headSha, result.at, node ? node.headSha : undefined) : null);
+  if (node) return told(item.profile, node.verifyResult);
+  if (item.kind === 'profilePassed') return told(item.profile, saved?.profileResults[item.profile]);
+  if (item.kind === 'artifactExists') { const found = saved?.artifacts[item.path]; return found ? tell(`${item.path} ${found.exists ? '있음' : '없음'}`, saved.artifactsHead, saved.at) : null; }
+  const review = item.kind === 'manualReview' ? saved?.manualReviews[item.id] : null;
+  return review?.approved ? tell('사람이 확인함', review.headSha, review.at) : null;
+}
 // 병합해도 되는가. 목표를 적지 않은 실행은 예전 기준을 따른다.
 export const goalsAllowMerge = run => { const { goalsConfigured, verdict } = goalsOf(run); return !goalsConfigured || verdict === 'satisfied'; };
 

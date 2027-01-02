@@ -1,5 +1,6 @@
 // Phase 8A & 8B & 8C: Execution Map workspace dialog with zoom/pan/fit, keyboard list,
 // topological levels preserving plan order, selected path highlight, observed timing & bottlenecks, and goal verdict.
+import { goalList } from './goal-list.mjs';
 import { summarizeRunCost } from '../core/workflow-cost.mjs';
 import { executionPath, analyzeExecutionTiming } from '../core/execution-path.mjs';
 import { goalsOf } from '../core/goal-verification.mjs';
@@ -143,6 +144,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
     add(metrics, 'span', `병목 · ${top.title} (${top.cause} ${durationText(top.waitMs, { precise: true })} · ${top.action})`);
   }
 
+  if (run.goals?.length) dialog.append(goalList(run, goalEval));
   const controls = add(dialog, 'div', '', 'exec-map-controls');
   const zoomLabel = add(controls, 'span', '100%');
   const body = add(dialog, 'div', '', 'exec-map-body');

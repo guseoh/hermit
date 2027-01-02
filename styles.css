@@ -1532,6 +1532,15 @@ button.run-chip:hover { background: var(--muted); }
 .tool-form .tool-check input { display: inline-block; width: 14px; height: 14px; margin: 0; flex: none; }
 .run-rules { padding-left: 20px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .run-rules > summary { width: max-content; cursor: pointer; }
+.run-goals { padding-left: 20px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.run-goals > summary { cursor: pointer; overflow-wrap: anywhere; }
+.goal-list { display: grid; gap: 4px; margin: 6px 0 2px; padding: 0; list-style: none; font-size: var(--text-xs); }
+.goal-list li { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+.goal-mark { flex: none; display: inline-flex; margin-top: 3px; }
+.goal-body { min-width: 0; overflow-wrap: anywhere; }
+.goal-name { display: block; color: var(--foreground); }
+.goal-body small { color: var(--muted-foreground); font-size: inherit; }
+.exec-map-dialog > .goal-list { max-height: 22vh; padding: 4px 16px; overflow: auto; }
 .run-rules-list { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 3px 12px; margin: 6px 0 2px; }
 .run-rules-list dt { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-rules-list dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }

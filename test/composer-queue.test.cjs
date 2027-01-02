@@ -96,3 +96,35 @@ test('대기열은 상태 신호(OSC 7501)만으로 안 완료·유휴에는 다
   assert.equal(sendingState('done', { evidence: 'osc', hook: false, turn: { source: 'osc' } }, null), 'idle');
   assert.equal(sendingState('done', { evidence: 'osc', hook: false, turn: { source: 'osc' } }, 'working'), 'working');
 });
+
+test('고치는 동안 옛 글이 나가지 않고, 순서는 그대로다', async () => {
+  const q = (await load()).createPromptQueue();
+  const [a, b, c] = ['하나', '둘', '셋'].map(text => q.enqueue('p', { text }));
+  assert.equal(q.hold('p', b.id), true);
+  assert.equal(q.nextReady('p', 'done').item.id, a.id, '앞의 것은 나간다');
+  q.ack('p', a.id);
+  assert.equal(q.nextReady('p', 'done').action, 'none', '고치는 것 앞에서 멈춘다. 뒤의 것이 앞지르지 않는다');
+  assert.equal(q.replace('p', b.id, { text: '둘 고침' }).text, '둘 고침');
+  assert.equal(q.replace('p', b.id, { text: '   ' }), null, '빈 글로 바꾸지 않는다');
+  q.hold('p', null);
+  assert.deepEqual(q.list('p').map(item => item.text), ['둘 고침', '셋']);
+  const next = q.nextReady('p', 'done');
+  assert.equal(next.item.text, '둘 고침');
+  // 이미 보내는 중이면 고치지도 꺼내지도 못한다.
+  assert.deepEqual([q.hold('p', b.id), q.replace('p', b.id, { text: 'x' }), q.take('p', b.id), q.isSending('p', b.id), q.isSending('p', c.id)], [false, null, null, true, false]);
+});
+
+test('꺼낸 글은 보내지 못하면 제자리로 돌아온다', async () => {
+  const q = (await load()).createPromptQueue();
+  const [a, b] = ['하나', '둘', '셋'].map(text => q.enqueue('p', { text, attachments: ['a.js'] }));
+  const taken = q.take('p', b.id);
+  assert.deepEqual([taken.item.text, taken.index, q.list('p').length], ['둘', 1, 2]);
+  q.putBack('p', taken);
+  assert.deepEqual(q.list('p').map(item => [item.text, item.attachments.length]), [['하나', 1], ['둘', 1], ['셋', 1]]);
+  q.putBack('p', taken);
+  assert.equal(q.list('p').length, 3, '두 번 돌려놓지 않는다');
+  // 그사이 줄이 줄었으면 끝에 둔다. 지운 것을 고치던 표시도 남지 않는다.
+  const last = q.take('p', q.list('p')[2].id); q.hold('p', a.id); q.remove('p', a.id); q.remove('p', b.id); q.putBack('p', last);
+  assert.equal(q.nextReady('p', 'idle').item.text, '셋');
+  assert.equal(q.take('p', '없음'), null);
+});

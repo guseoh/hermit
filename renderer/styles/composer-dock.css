@@ -121,6 +121,9 @@
   font-size: var(--text-xs);
 }
 .composer-chip-rm:hover { color: var(--foreground); }
+.composer-chip-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer-chip[data-sending] { color: var(--muted-foreground); }
+.composer-queue-edit { flex: 1 1 100%; min-width: 0; padding: 5px 8px; resize: vertical; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--canvas); color: var(--foreground); font: inherit; line-height: 1.5; }
 .composer-mini-btn {
   min-height: 20px;
   height: 20px;

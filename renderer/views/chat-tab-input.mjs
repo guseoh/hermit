@@ -6,6 +6,7 @@ import { modelLock } from './talk-link.mjs';
 import { setPlace } from './chat-worktree.mjs';
 import { composePayload } from '../core/composer-queue.mjs';
 import { talkPermission, talkPermissions } from '../core/talk-model.mjs';
+import { el, icon } from '../ui/morph.mjs';
 
 const CHAT_QUEUE_KEY = 'hermit-chat-queue-v1';
 
@@ -169,8 +170,67 @@ export function createChatInput(chat) {
     composerBar.sync();
   }
 
+  // ── 차례를 기다리는 글: 그 자리에서 고치고, 차례를 건너 지금 보낸다
+  let editing = null; // { id, box }. 입력칸에 쓰던 글과 섞이지 않게 대기열 줄 안에서 고친다
+  function editQueued(item) {
+    endEdit();
+    if (!queue.hold(chatId, item.id)) return;
+    const box = el('textarea', { class: 'composer-queue-edit', rows: String(Math.min(6, item.text.split('\n').length)), 'aria-label': '차례를 기다리는 글 고치기', title: 'Enter 저장 · Esc 되돌리기 · Shift+Enter 줄 바꿈' });
+    box.value = item.text;
+    box.onkeydown = event => {
+      if (event.isComposing || !['Enter', 'Escape'].includes(event.key) || (event.key === 'Enter' && event.shiftKey)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Enter' && !queue.replace(chatId, item.id, { text: box.value })) { toast('빈 글로 바꿀 수 없습니다. 지우려면 ×를 누르세요.', { kind: 'info', timeout: 3000 }); return; }
+      finishEdit();
+    };
+    editing = { id: item.id, box };
+    renderQueueBar();
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function endEdit() { editing = null; queue.hold(chatId, null); }
+  function finishEdit() {
+    endEdit();
+    renderQueueBar();
+    composerBar.focus();
+    if (!chat.streaming) drainChatQueue(); // 고치는 사이 차례가 왔을 수 있다
+  }
+  const canSendNow = () => (chat.streaming ? chat.talk?.canSteer() === true : !sendingDraft);
+  async function sendQueuedNow(id) {
+    if (!canSendNow() || chat.link.heldByTerminal()) return;
+    const taken = queue.take(chatId, id);
+    if (!taken) return;
+    const { text, attachments } = taken.item, steering = chat.streaming;
+    renderQueueBar();
+    let why = '';
+    if (!steering) sendingDraft = true;
+    try {
+      if (steering) await chat.talk.steer(composePayload(text, attachments)); // 들어갔는지는 대화에 보인다
+      else if (!await chat.link.dispatchTurn(text, attachments)) why = '보내지 못했습니다.';
+    } catch (error) { why = error.message; }
+    finally { if (!steering) sendingDraft = false; }
+    if (!why) return;
+    queue.putBack(chatId, taken);
+    if (!steering) queue.setPaused(chatId, true); // 까닭을 본 뒤 사람이 다시 보낸다
+    if (chat.isOpen()) renderQueueBar();
+    else savePersistedChatQueue(chatId, queue.list(chatId));
+    toast(`지금 보내지 못해 제자리에 돌려놓았습니다. ${why}`, { kind: 'warn', timeout: 5000 });
+  }
+  function queueChip(item) {
+    if (editing?.id === item.id) return editing.box;
+    const line = item.text.split(/\r?\n/, 1)[0] || item.attachments.map(file => String(file?.path ?? file).split(/[\\/]/).at(-1)).join(', '), name = line.slice(0, 20), sending = queue.isSending(chatId, item.id);
+    const act = (glyph, label, run) => el('button', { class: 'composer-chip-rm', title: label, 'aria-label': `${name} ${label}`, onclick: run }, icon(glyph));
+    return el('span', { class: 'composer-chip queue', title: item.text, data: { sending } }, el('span', { class: 'composer-chip-line' }, line),
+      sending ? null : [
+        act('rename', '고치기', () => editQueued(item)),
+        canSendNow() ? act('arrow-up', chat.streaming ? '하던 일에 지금 끼워 넣기' : '지금 보내기', () => sendQueuedNow(item.id)) : null,
+        act('close', '지우기', () => { queue.remove(chatId, item.id); renderQueueBar(); })]);
+  }
+
   function renderQueueBar() {
-    const items = queue.list(chatId);
+    const items = queue.list(chatId), typing = editing && document.activeElement === editing.box;
+    if (editing && !items.some(item => item.id === editing.id)) endEdit();
     savePersistedChatQueue(chatId, items);
     if (!items.length) {
       queueSendFailed = false;
@@ -185,24 +245,12 @@ export function createChatInput(chat) {
     const head = document.createElement('span');
     head.className = 'composer-queue-head';
     const name = chat.talk ? '다음 차례' : '대기열';
-    head.textContent = queueSendFailed
-      ? `${name} ${items.length} · 보내지 못함`
+    head.textContent = editing ? `${name} ${items.length} · 고치는 중`
+      : queueSendFailed ? `${name} ${items.length} · 보내지 못함`
       : paused ? `${name} ${items.length} (일시정지)` : `${name} ${items.length}`;
     const chips = document.createElement('div');
     chips.className = 'composer-queue-chips';
-    for (const item of items) {
-      const chip = document.createElement('span');
-      chip.className = 'composer-chip queue';
-      chip.textContent = item.text.split(/\r?\n/, 1)[0].slice(0, 32);
-      chip.title = item.text;
-      const rm = document.createElement('button');
-      rm.type = 'button';
-      rm.className = 'composer-chip-rm';
-      rm.textContent = '×';
-      rm.onclick = () => { queue.remove(chatId, item.id); renderQueueBar(); };
-      chip.append(rm);
-      chips.append(chip);
-    }
+    chips.append(...items.map(queueChip));
     const pauseBtn = document.createElement('button');
     pauseBtn.type = 'button';
     pauseBtn.className = 'composer-mini-btn';
@@ -214,6 +262,7 @@ export function createChatInput(chat) {
       if (paused && !chat.streaming) drainChatQueue();
     };
     queueBar.replaceChildren(head, chips, pauseBtn);
+    if (typing) editing?.box.focus(); // 다시 그려도 고치던 자리를 지킨다
   }
 
   async function drainChatQueue() {

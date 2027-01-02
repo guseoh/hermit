@@ -60,6 +60,7 @@ export function createPromptQueue() {
   const queues = new Map();  // paneId -> Array<entry>
   const paused = new Set();  // paneId
   const sending = new Map(); // paneId -> itemId (보내는 중 중복 dispatch 방지)
+  const held = new Map();    // paneId -> itemId (고치는 중. 저장하지 않는다)
   let seq = 1;
 
   function ensure(paneId) {
@@ -106,8 +107,37 @@ export function createPromptQueue() {
     if (idx < 0) return false;
     arr.splice(idx, 1);
     if (sending.get(paneId) === id) sending.delete(paneId);
+    if (held.get(paneId) === id) held.delete(paneId);
     if (!arr.length) paused.delete(paneId);
     return true;
+  }
+
+  const free = (paneId, id) => (sending.get(paneId) === id ? null : queues.get(paneId)?.find(item => item.id === id) ?? null);
+  /** 고치는 동안 그 글 앞에서 멈춘다. id가 null이면 푼다. 이미 보내는 중이면 거절한다. */
+  function hold(paneId, id) {
+    if (!id) { held.delete(paneId); return true; }
+    if (!free(paneId, id)) return false;
+    held.set(paneId, id);
+    return true;
+  }
+  /** 글만 바꾼다. 자리와 첨부는 그대로다. 빈 글이나 보내는 중인 글은 바꾸지 않는다. */
+  function replace(paneId, id, { text }) {
+    const item = free(paneId, id), clean = String(text ?? '').trim();
+    if (!item || (!clean && !item.attachments.length)) return null;
+    item.text = clean;
+    return item;
+  }
+  /** 차례를 기다리지 않고 꺼낸다. 보내지 못하면 putBack으로 제자리에 돌려놓는다. */
+  function take(paneId, id) {
+    const item = free(paneId, id);
+    if (!item) return null;
+    const index = queues.get(paneId).indexOf(item);
+    remove(paneId, id);
+    return { item, index };
+  }
+  function putBack(paneId, taken) {
+    const list = ensure(paneId);
+    if (!list.includes(taken.item)) list.splice(Math.min(taken.index, list.length), 0, taken.item);
   }
 
   function clear(paneId) {
@@ -115,6 +145,7 @@ export function createPromptQueue() {
     queues.delete(paneId);
     paused.delete(paneId);
     sending.delete(paneId);
+    held.delete(paneId);
   }
 
   function isPaused(paneId) {
@@ -127,8 +158,8 @@ export function createPromptQueue() {
     else paused.delete(paneId);
   }
 
-  function isSending(paneId) {
-    return sending.has(paneId);
+  function isSending(paneId, id) {
+    return id ? sending.get(paneId) === id : sending.has(paneId);
   }
 
   // 전송에 성공한 뒤에만 맨 앞 항목을 뺀다(사이에 목록이 바뀌어 맨 앞이 다르면 빼지 않는다).
@@ -163,7 +194,7 @@ export function createPromptQueue() {
       paused.add(paneId);
       return newlyPaused ? { action: 'paused', reason: state } : { action: 'none' };
     }
-    if (paused.has(paneId) || sending.has(paneId)) return { action: 'none' };
+    if (paused.has(paneId) || sending.has(paneId) || held.get(paneId) === arr[0].id) return { action: 'none' };
     if (state === 'done' || state === 'idle') {
       const item = arr[0];
       sending.set(paneId, item.id);
@@ -172,5 +203,5 @@ export function createPromptQueue() {
     return { action: 'none' };
   }
 
-  return { enqueue, enqueueFront, list, remove, clear, isPaused, setPaused, isSending, ack, fail, nextReady };
+  return { enqueue, enqueueFront, list, remove, hold, replace, take, putBack, clear, isPaused, setPaused, isSending, ack, fail, nextReady };
 }
