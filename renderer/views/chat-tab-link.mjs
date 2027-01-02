@@ -65,6 +65,7 @@ export function createChatLink(chat) {
         tools: t.tools,
         usage: t.usage ?? null,
         durationMs: t.durationMs ?? 0,
+        firstMs: Number.isFinite(t.firstMs) ? t.firstMs : null,
         status: t.status,
         ...(t.errorMessage ? { errorMessage: t.errorMessage } : {}),
         ...(t.role === 'system' ? { role: 'system', report: t.report ?? '', forwarded: Boolean(t.forwarded), receiptRef: t.receiptRef ?? null } : {}),

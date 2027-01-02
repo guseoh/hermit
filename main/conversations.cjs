@@ -91,6 +91,7 @@ function sanitizeTurn(turn) {
     tools,
     usage: turn.usage && typeof turn.usage === 'object' ? { ...turn.usage } : null,
     durationMs: Number.isFinite(turn.durationMs) ? turn.durationMs : 0,
+    ...(Number.isFinite(turn.firstMs) ? { firstMs: turn.firstMs } : {}), // 첫 글이나 첫 도구가 오기까지. 모르면 적지 않는다
     status: String(turn.status ?? 'done'),
     ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {}),
     // U5-E 리드: 시스템 턴(노드 결과 보고, 모델에 보내지 않음)과 승인한 계획.

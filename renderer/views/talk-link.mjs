@@ -138,8 +138,9 @@ export function createTalk(chat, hooks) {
       const conv = turnOf(state, n);
       if (turn.status !== 'streaming' || !conv?.end) { chat.view.scheduleTurnRender(turn); continue; }
       turn.talk.record = turnRecord(state, n);
-      const { status, errorMessage, durationMs } = turn.talk.record;
+      const { status, errorMessage, durationMs, firstMs } = turn.talk.record;
       turn.durationMs = durationMs;
+      turn.firstMs = firstMs;
       if (conv.end.reason === 'past') { turn.status = status; chat.view.scheduleTurnRender(turn); } // 지난 글. 끝났다고 알리지 않는다
       else ended.push([turn, status, errorMessage, conv.end.reason]);
     }

@@ -325,3 +325,15 @@ test('보낼 답: 읽는 규칙이 그대로 되읽고, 거절에는 적던 글�
   assert.deepEqual(back(answerResult(question, { action: 'accept', content: { a: false, b: '', c: 0, d: 'x' } })), [['answer', '1:0', { action: 'accept', content: { a: false, c: 0 } }]]);
   assert.deepEqual(answerResult(question, { action: 'decline', content: { a: '적던 글' } }), { action: 'decline' });
 });
+
+test('첫 응답: 첫 글이나 첫 도구가 온 때를 한 번만 적고, 모르면 비워 둔다', async () => {
+  const { emptyConversation, foldAll } = await import('../renderer/core/conversation-events.mjs'), { turnRecord } = await import('../renderer/core/talk-model.mjs');
+  const ask = { type: 'prompt', promptId: 1, text: '해줘', at: 1000 }, end = { type: 'done', promptId: 1, reason: 'end', at: 9000 };
+  const first = (...events) => turnRecord(foldAll(emptyConversation(), [ask, ...events, end]), 1).firstMs;
+  assert.equal(first({ type: 'delta', thought: true, text: '음', at: 1500 }, { type: 'tool', toolId: 't', kind: 'read', status: 'running', at: 2800 }, { type: 'delta', text: '답', at: 5000 }), 1800, '도구가 먼저 왔다');
+  assert.equal(first({ type: 'delta', text: '', at: 1200 }, { type: 'delta', text: '답', at: 3000 }), 2000);
+  assert.equal(first(), null, '답 없이 끝났다');
+  assert.equal(first({ type: 'delta', text: '답' }), null, '시각을 모른다');
+  const past = foldAll(emptyConversation(), [{ type: 'past', messageId: 'm', text: '전' }, { type: 'delta', text: '답', at: 3000 }]);
+  assert.equal(turnRecord(past, 1).firstMs, null, '이어 연 대화의 지난 글');
+});
