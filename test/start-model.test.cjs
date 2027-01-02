@@ -72,7 +72,11 @@ test('방향키는 보이는 항목을 돌고, 저장값은 아는 것만 받는
   const { moveChoice, normalizeStartPrefs } = await load();
   const groups = [{ items: [{ id: 'a' }, { id: 'b' }] }, { items: [{ id: 'c' }] }];
   assert.deepEqual([moveChoice(groups, 'c', 1), moveChoice(groups, 'a', -1), moveChoice(groups, 'x', 1), moveChoice([], 'a', 1)], ['a', 'c', 'a', null]);
-  assert.deepEqual(normalizeStartPrefs({ agent: 'rm', view: 'x', shells: ['a', 1, 'b', 'c', 'd'] }), { agent: 'claude', view: 'terminal', shells: ['a', 'b', 'c'] });
+  assert.deepEqual(normalizeStartPrefs({ agent: 'rm', view: 'x', shells: ['a', 1, 'b', 'c', 'd'] }), { agent: 'claude', view: 'terminal', taskView: 'chat', shells: ['a', 'b', 'c'] });
   const once = normalizeStartPrefs({ agent: 'codex', view: 'chat' });
   assert.deepEqual(normalizeStartPrefs(once), once);
+  // 새 작업은 채팅이 기본이다. 예전에 저장된 view는 고른 것이 아니라 시작할 때마다 적힌 값이라 새 작업에 쓰지 않는다.
+  assert.equal(normalizeStartPrefs(null).taskView, 'chat');
+  assert.deepEqual([normalizeStartPrefs({ view: 'terminal' }).taskView, normalizeStartPrefs({ view: 'terminal' }).view], ['chat', 'terminal']);
+  assert.equal(normalizeStartPrefs({ taskView: 'terminal' }).taskView, 'terminal', '터미널로 시작했으면 기억한다');
 });
