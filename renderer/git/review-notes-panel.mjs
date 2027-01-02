@@ -2,6 +2,8 @@
 // 에이전트 작업에 보내거나 현재 브랜치의 GitHub PR에 줄 코멘트로 올린다. 노트 형식·정렬은 review-notes.js.
 // renderer/workspace에서 옮겼다. 바깥(refreshGit·openPatch)이 쓰는 함수만 window로 내보낸다.
 // 저장소(root)별로 노트를 모은다. 'workbench-' 키라서 상태 파일에도 저장된다.
+import { addToDraft } from '../ui/draft-insert.mjs';
+
 const reviewNotesKey = 'workbench-review-notes-v1';
 let reviewNoteStore = reviewNotes.load(localStorage.getItem(reviewNotesKey));
 let reviewNotesSending = false;
@@ -261,20 +263,13 @@ byId('send-review-notes').onclick = async () => {
     const activeTab = typeof workAreaFor === 'function' ? workAreaFor()?.current : null;
     const activeChat = activeTab?.isAgentChat ? window.hermitAgentChat?.activeChats?.get?.(activeTab.chatId) : null;
     if (activeChat?.composerBar) {
-      const existing = activeChat.composerBar.getValue?.() || '';
-      if (existing.trim()) {
-        const ok = await confirmAction({
-          title: '기존 초안 뒤에 리뷰 의견을 추가할까요?',
-          target: activeTab.name || '현재 대화',
-          result: `기존 초안을 유지하고 뒤에 리뷰 노트 ${notes.length}개를 한 번만 덧붙입니다. 자동 전송하지 않습니다.`,
-          confirmLabel: '뒤에 추가'
-        });
-        if (!ok) return;
-        activeChat.composerBar.setValue?.(existing.trimEnd() + '\n\n' + message);
-      } else {
-        activeChat.composerBar.setValue?.(message);
-      }
-      activeChat.composerBar.focus?.();
+      const added = await addToDraft(activeChat, message, { ask: {
+        title: '기존 초안 뒤에 리뷰 의견을 추가할까요?',
+        target: activeTab.name || '현재 대화',
+        result: `기존 초안을 유지하고 뒤에 리뷰 노트 ${notes.length}개를 한 번만 덧붙입니다. 자동 전송하지 않습니다.`,
+        confirmLabel: '뒤에 추가'
+      } });
+      if (!added) return;
       toast(`리뷰 초안 ${notes.length}개를 입력창에 담았습니다. 확인 후 직접 전송하세요.`, { kind: 'info', timeout: 3000 });
       return;
     }

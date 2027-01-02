@@ -15,7 +15,7 @@ function describeWorkTab(tab) {
     return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, historyId: historyIdFor(tab), ...(tab.customName ? { customName: tab.customName } : {}) } : null;
   }
   if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
-  if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
+  if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress, previewWidth: tab.previewWidth };
   if (tab.control) return { type: 'control', view: tab.controlView };
   if (tab.orchestration) return { type: 'orchestration' };
   if (tab.fileView) return window.hermitMediaView.describe(tab);

@@ -1006,7 +1006,14 @@ body.panel-maximized #panel-tree .workspace-split[data-max-path] > * { flex: 1; 
 .preview-toolbar input { flex: 1 1 130px; min-width: 0; min-height: 32px; padding: 3px 8px; }
 .preview-toolbar button { min-height: 32px; }
 .preview-panel .tool-error { margin: 6px 10px; }
-.preview-panel iframe { min-width: 0; min-height: 0; width: 100%; flex: 1 1 0; border: 0; background: #fff; }
+.preview-toolbar .preview-width { flex: none; width: auto; min-height: 32px; padding: 3px 6px; }
+.preview-toolbar .preview-errors-btn { color: var(--danger); }
+.preview-stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+.preview-stage.is-sized { background: var(--muted); }
+.preview-stage iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; background: #fff; transform-origin: 0 0; }
+.quote-button { position: fixed; inset: auto; margin: 0; align-items: center; gap: 5px; height: 26px; min-height: 26px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--popover, var(--card)); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-notice); }
+.quote-button:popover-open { display: inline-flex; }
+.quote-button .workbench-icon { width: 13px; height: 13px; }
 /* Floating note window (Orca opens new notes here; maximize moves the note into a tab) */
 .floating-notes {
   position: fixed; z-index: 31; --note-top: auto; top: var(--note-top); right: clamp(8px, 100vw - 596px, 64px); bottom: min(calc(var(--status-h) + 56px), 12vh);
@@ -1029,10 +1036,6 @@ body.panel-maximized #panel-tree .workspace-split[data-max-path] > * { flex: 1; 
 .floating-notes-tools .workbench-icon, .floating-notes-bar > .icon-button .workbench-icon { width: 15px; height: 15px; }
 .floating-notes-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .floating-notes-body > .work-document { flex: 1; min-height: 0; }
-.preview-toolbar input { flex: 1 1 130px; min-width: 0; min-height: 32px; padding: 3px 8px; }
-.preview-toolbar button { min-height: 32px; }
-.preview-panel .tool-error { margin: 6px 10px; }
-.preview-panel iframe { min-width: 0; min-height: 0; width: 100%; flex: 1 1 0; border: 0; background: #fff; }
 
 /* Terminal command chips (xterm decorations). xterm toggles display itself; never override it. */
 .xterm .xterm-decoration-container .command-chip {
