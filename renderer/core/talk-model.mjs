@@ -2,7 +2,7 @@
 // 상태는 conversation-events.mjs가 정한다. 여기서는 어떻게 부르고 묶어 보일지만 정하고, 모르는 것은 모른다고 적는다.
 import { parsePatch, textPatch } from '../git/diff.mjs';
 import { dangerMarks } from './approval-request.mjs';
-import { askDetail, blank, endText } from './conversation-events.mjs';
+import { ENDS, askDetail, blank, endText } from './conversation-events.mjs';
 
 /**
  * @typedef {import('./conversation-events.mjs').Conversation} Conversation
@@ -115,6 +115,23 @@ function endPiece(turn) {
   const quiet = end.reason === 'cancelled';
   const text = quiet ? WHO[end.by] ?? WHO.agent : endText(end) || (end.reason === 'failed' ? '실패했습니다.' : end.reason === 'auth' ? '로그인이 필요합니다. 터미널에서 로그인한 뒤 다시 보내세요.' : '어떻게 끝났는지 듣지 못했습니다. 결과를 확인하세요.');
   return { type: 'end', key: 'end', refs: [end], tone: quiet ? 'quiet' : 'error', text: end.reason === 'lost' ? text + ' 하던 일이 어디까지 됐는지 모릅니다.' : text };
+}
+
+/** @typedef {{ text?: boolean, models?: boolean, compact?: boolean, login?: boolean, error?: boolean }} EndFacts 이 채팅에서 할 수 있는 것 */
+/** @type {Record<string, [string, ((facts: EndFacts) => unknown)?]>} */
+const END_ACTS = {
+  restore: ['글 되살리기', facts => facts.text], model: ['모델 바꾸기', facts => facts.models], handoff: ['다른 에이전트로 이어받기'], login: ['터미널에서 로그인', facts => facts.login],
+  compact: ['압축 명령 넣기', facts => facts.compact], changes: ['변경 보기'], error: ['오류 복사', facts => facts.error]
+};
+const END_ORDER = { cancelled: ['restore'], limit: ['model', 'handoff', 'restore'], auth: ['login', 'restore'], full: ['compact', 'model', 'restore'], lost: ['changes', 'restore'], unknown: ['changes', 'restore'] };
+/**
+ * 잘 끝나지 않은 요청 다음에 할 수 있는 일(셋까지). 어디까지 됐는지 모르면 다시 보내기보다 한 일을 보는 것이 먼저다. 어느 것도 스스로 보내지 않는다.
+ * @param {EndFacts} facts @returns {{ id: string, label: string }[]}
+ */
+export function endActions(end, facts = {}) {
+  if (!end || ['end', 'rest', 'past'].includes(end.reason)) return [];
+  const ids = END_ORDER[end.reason] ?? (Object.hasOwn(ENDS, end.reason) ? ['restore', 'error'] : END_ORDER.unknown);
+  return ids.filter(id => !END_ACTS[id][1] || END_ACTS[id][1](facts)).map(id => ({ id, label: END_ACTS[id][0] }));
 }
 
 /**

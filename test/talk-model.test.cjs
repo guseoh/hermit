@@ -75,6 +75,26 @@ test('끝난 까닭: 다 한 것과 멈춘 것과 모르는 것을 가린다', a
   assert.equal(denied.turnPieces(later, 1).at(-1).text, denied.pieces.at(-1).text, '다음 요청이 와도 앞 요청의 까닭은 그대로다');
 });
 
+test('끝난 까닭마다 다음에 할 일이 다르고, 모르는 것을 먼저 다시 보내라고 하지 않는다', async () => {
+  const { endActions } = await import('../renderer/core/talk-model.mjs'), all = { text: true, models: true, compact: true, login: true, error: true };
+  const ids = (reason, facts = all) => endActions({ reason }, facts).map(act => act.id);
+  assert.deepEqual(['cancelled', 'limit', 'auth', 'full', 'lost', 'failed', 'max', 'refusal', '처음 보는 말'].map(reason => ids(reason)), [
+    ['restore'], ['model', 'handoff', 'restore'], ['login', 'restore'], ['compact', 'model', 'restore'], ['changes', 'restore'], ['restore', 'error'], ['restore', 'error'], ['restore', 'error'], ['changes', 'restore']]);
+  for (const reason of ['end', 'rest', 'past']) assert.deepEqual(ids(reason), []);
+  assert.deepEqual(endActions(undefined, all), []);
+  // 할 수 없는 것은 보이지 않는다: 글 없이 스스로 연 턴, 모델이 잠긴 채팅, 압축을 모르는 CLI
+  assert.deepEqual(ids('full', { text: true }), ['restore']);
+  assert.deepEqual(ids('limit', {}), ['handoff']);
+});
+test('대화가 너무 긴 것은 CLI가 이름으로 알린 때만 안다', async () => {
+  const { createAcpReader } = await import('../renderer/core/acp-events.mjs');
+  const idle = error => createAcpReader(1, 2)({ method: 'session/update', params: { update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'error', error } } }).find(event => event.type === 'idle').reason;
+  assert.equal(idle({ code: -32603, message: 'x', data: { codexErrorInfo: 'contextWindowExceeded' } }), 'full');
+  assert.equal(idle({ code: -32603, message: 'context window exceeded' }), 'failed', '글의 낱말로 짐작하지 않는다');
+  const { endText } = await import('../renderer/core/conversation-events.mjs');
+  assert.match(endText({ reason: 'full', message: 'Codex turn failed.' }), /길이를 넘었습니다/);
+});
+
 test('끼워 넣은 글과 답한 질문이 제자리에 남는다', async () => {
   const { pieces } = await play('v2-steer');
   const steer = pieces.find(p => p.type === 'steer');

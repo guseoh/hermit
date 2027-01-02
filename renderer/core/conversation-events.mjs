@@ -234,11 +234,11 @@ export function turnFiles(state, turn = turnNo(state)) {
   return { files: [...files.values()], mayMiss: tools.some(tool => !['edit', 'read', 'search', 'think'].includes(tool.kind) && tool.status !== 'denied') };
 }
 
-const ENDS = { end: 'done', rest: 'idle', past: 'idle', cancelled: 'aborted', limit: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };
+export const ENDS = { end: 'done', rest: 'idle', past: 'idle', cancelled: 'aborted', limit: 'failed', full: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };
 /** @type {Record<string, string>} */
-const WHY = { max: '정해진 길이나 횟수에 닿아 멈췄습니다.', refusal: '에이전트가 요청을 거절했습니다.', limit: '사용 한도에 닿았습니다.', lost: '연결이 끊겼습니다.' };
+const WHY = { max: '정해진 길이나 횟수에 닿아 멈췄습니다.', refusal: '에이전트가 요청을 거절했습니다.', limit: '사용 한도에 닿았습니다.', full: '대화가 모델이 읽을 수 있는 길이를 넘었습니다.', lost: '연결이 끊겼습니다.' };
 /** 끝난 까닭의 글. CLI가 말한 것이 먼저다. 모르면 빈 글. */
-export const endText = end => end?.message || WHY[end?.reason] || '';
+export const endText = end => (end?.reason === 'full' ? WHY.full : end?.message || WHY[end?.reason] || '');
 /**
  * 지금 상태. 이름은 state-names.mjs의 열쇠다. ask: 먼저 답할 요청(작업 중에도 있을 수 있다).
  * @param {Conversation} state @returns {{ state: string, ask: Ask|null, detail: string }}

@@ -1523,6 +1523,7 @@ export function createComposerBar({
     renderAttachBar,
     hideSuggest,
     openModelPopover,
+    modelLocked: () => modelChip.disabled || modelChip.hidden,
     closeModelPopover,
     setSwitchStatus,
     destroy
