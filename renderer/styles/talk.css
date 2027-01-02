@@ -49,6 +49,7 @@
 .talk-quiet, .talk-end, .talk-asked { margin:4px 0; color:var(--muted-foreground); font-size:var(--text-xs); overflow-wrap:anywhere; }
 .talk-end { margin-top:10px; font-size:var(--text-sm); }
 .talk-end[data-tone="error"] { color:var(--state-failed); }
+.talk-end-acts { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:8px 0 2px; }
 .talk-asked { display:flex; gap:10px; padding-left:12px; border-left:1px solid var(--border-strong); font-size:var(--text-sm); }
 .talk-asked-name { min-width:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .talk-asked b { min-width:0; font-weight:600; color:var(--foreground); overflow-wrap:anywhere; }

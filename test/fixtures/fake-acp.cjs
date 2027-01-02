@@ -74,6 +74,9 @@ const TURNS = {
   },
   큰답(id) { say(id, 'x'.repeat(3 * 1024 * 1024)); state(id, 'idle', { stopReason: 'end_turn' }); },
   한도(id) { const message = 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at 11:59 PM.'; say(id, message); state(id, 'idle', { stopReason: 'error', error: { code: -32003, message } }); },
+  길다(id) { state(id, 'idle', { stopReason: 'error', error: { code: -32603, message: 'Codex turn failed.', data: { message: 'Codex turn failed.', codexErrorInfo: 'contextWindowExceeded' } } }); },
+  로그인(id) { state(id, 'idle', { stopReason: 'error', error: { code: -32000, message: 'Authentication required' } }); },
+  실패(id) { state(id, 'idle', { stopReason: 'error', error: { code: -32603, message: '서버가 답하지 않습니다' } }); },
   죽기(id) { say(id, '하다가'); setTimeout(() => process.exit(9), 20); },
   안멈춤(id) { stubborn.add(id); TURNS.고치기(id); }, // 취소에 답하지 않는다. 닫아 달라면 말없이 닫힌다
   멈춤() {}, // 끼워 넣은 글을 받으면 그것에 답하고 끝난다

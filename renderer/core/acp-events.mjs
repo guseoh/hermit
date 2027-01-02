@@ -69,7 +69,8 @@ function planEvent(update) {
 export const optionsOf = list => (list ?? []).map(option => ({ id: option.configId ?? option.id, label: option.name ?? '', value: option.currentValue ?? null,
   choices: (option.options ?? []).flatMap(item => item.options ?? [item]).map(item => compact({ value: item.value, label: item.name ?? String(item.value), hint: item.description })) }));
 
-const reasonOf = error => error.code === AUTH ? 'auth' : error.code === LIMIT ? 'limit' : error.code === LOST || (error.data && 'exitCode' in error.data) ? 'lost' : 'failed';
+// full: 대화가 모델이 읽을 수 있는 길이를 넘었다. Codex가 이름으로 알려 줄 때만 안다.
+const reasonOf = error => error.data?.codexErrorInfo === 'contextWindowExceeded' ? 'full' : error.code === AUTH ? 'auth' : error.code === LIMIT ? 'limit' : error.code === LOST || (error.data && 'exitCode' in error.data) ? 'lost' : 'failed';
 // 둘째 줄부터는 CLI의 기록(경로가 섞인다)이라 첫 줄만 보인다.
 const failure = error => ({ reason: reasonOf(error), message: String(error.message ?? '').split('\n', 1)[0].slice(0, 400) });
 function stateEvents(update) {

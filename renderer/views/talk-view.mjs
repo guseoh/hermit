@@ -3,13 +3,14 @@
 //  - 같은 조각은 같은 노드를 쓴다. 답이 흘러오는 동안에도 펼친 줄과 고른 글자가 풀리지 않는다.
 //  - 답할 카드는 대화 맨 끝 한 자리에 두고, 포커스를 빼앗지 않는다. 쓰던 답은 카드가 닫힐 때까지 지킨다.
 import { conversationState } from '../core/conversation-events.mjs';
-import { askCard, questionContent, turnPieces } from '../core/talk-model.mjs';
+import { askCard, endActions, questionContent, turnOf, turnPieces } from '../core/talk-model.mjs';
 import { durationText } from '../core/time-format.mjs';
 import { keepOpen } from '../ui/keep-open.mjs';
 import { liveTime } from '../ui/live-time.mjs';
 import { el, icon } from '../ui/morph.mjs';
 import { renderMarkdownInto } from './chat-turn-view.mjs';
 import { commandNodes, dangerLines } from './danger-text.mjs';
+import { isAgent } from './provider-ui.mjs';
 
 const ROWS = 12;
 const ICONS = { read: 'file-text', search: 'search', execute: 'terminal', edit: 'file-pen', think: 'sparkles' };
@@ -51,6 +52,7 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
   });
   fit.observe(timeline);
   fit.observe(tail);
+  let ends = null; // 마지막 요청 밑의 다음에 할 일
   const cards = new Map(), queued = new Set(); // 열린 요청의 카드, '다음 차례로' 옮긴 끼워 넣기
 
   // ── 턴의 조각
@@ -82,7 +84,16 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
     asked(entry, piece) {
       entry.node.replaceChildren(...piece.lines.map(([name, said]) => el('p', { class: 'talk-asked' }, el('span', { class: 'talk-asked-name', title: name }, name), el('b', {}, said))), ...(piece.plan ? [markdown(piece.plan, 'talk-plan')] : []));
     },
-    end(entry, piece) { entry.node.replaceChildren(el('p', { class: 'talk-end', data: { tone: piece.tone }, role: piece.tone === 'error' ? 'alert' : null }, piece.text)); }
+    end(entry, piece) {
+      entry.node.replaceChildren(el('p', { class: 'talk-end', data: { tone: piece.tone }, role: piece.tone === 'error' ? 'alert' : null }, piece.text));
+      if (!piece.last) return;
+      const { turn } = entry, known = !isAgent(chat.provider);
+      const acts = endActions(turnOf(turn.talk.state, turn.talk.n).end, { text: Boolean(turn.userText || turn.attachments.length), models: !chat.input.composerBar.modelLocked(), compact: chat.provider === 'codex', login: known, error: Boolean(piece.text) });
+      const run = { restore: () => chat.input.restoreDraft(turn.userText, turn.attachments), model: () => setTimeout(chat.input.composerBar.openModelPopover), /* 이 누름이 창 밖을 누른 것으로 읽히지 않게 */ compact: () => chat.input.restoreDraft('/compact'),
+        handoff: () => openHandoff(chat.link.handoffSource(), { reason: 'quota' }), error: () => copy(piece.text), changes: () => { openReview('changes'); refreshGit(true); },
+        login: () => openWorkspace(chat.workCwd || undefined, chat.provider, undefined, localStorage.getItem('agent-exe-' + chat.provider) || undefined, chat.tab.workArea) };
+      if (acts.length) entry.node.append(ends = el('div', { class: 'talk-end-acts', role: 'group', 'aria-label': '다음에 할 일' }, acts.map((act, i) => button(act.label, i ? 'talk-link' : 'talk-act', () => Promise.resolve(run[act.id]()).catch(report)))));
+    }
   };
   // 접었다 펴는 한 줄. 속은 펼 때 그린다.
   function lineOf(entry, onOpen) {
@@ -121,7 +132,9 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
       turn.mdHost.remove();
       turn.talkNodes = new Map();
     }
-    const nodes = turn.talkNodes, seen = new Set();
+    const nodes = turn.talkNodes, seen = new Set(), end = pieces.at(-1)?.type === 'end' ? pieces.at(-1) : null;
+    if (end) { end.last = state.turn?.n === n; end.refs = [...end.refs, end.last]; } // 다음에 할 일은 마지막 요청에만 둔다
+    if (state.turn?.n === n && !end) ends?.remove();
     let at = turn.talkHost.firstChild;
     for (const piece of pieces) {
       let entry = nodes.get(piece.key);

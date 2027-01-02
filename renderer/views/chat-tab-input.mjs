@@ -143,6 +143,18 @@ export function createChatInput(chat) {
     renderQueueBar();
     return false;
   }
+  /** 지난 요청의 글과 첨부를 입력칸에 넣고 멈춘다. 쓰던 글은 지우지 않는다. */
+  async function restoreDraft(text, attachments = []) {
+    const now = composerBar.getValue();
+    if (now.trim() && !await confirmAction({ title: '쓰던 글 뒤에 붙일까요?', target: text.slice(0, 120), result: '쓰던 글은 그대로 두고 다음 줄에 붙입니다.', confirmLabel: '뒤에 붙이기' })) return;
+    if (!chat.isOpen()) return;
+    const kept = composerBar.getValue(), held = new Set(composerBar.getAttachments().map(file => file?.path ?? file));
+    composerBar.setValue([kept.trimEnd(), text].filter(Boolean).join('\n\n'));
+    for (const file of attachments) if (!held.has(file?.path ?? file)) composerBar.addAttachment(file);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    composerBar.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }
   async function sendDraft(text, attachments) {
     sendingDraft = true;
     try {
@@ -299,5 +311,5 @@ export function createChatInput(chat) {
     composerBar.destroy();
   }
 
-  return { footer, textarea, composerBar, suggestion, permNote, renderQueueBar, drainChatQueue, addToQueue, useTalk, stop, restoreQueue, close };
+  return { footer, textarea, composerBar, suggestion, permNote, renderQueueBar, drainChatQueue, addToQueue, restoreDraft, useTalk, stop, restoreQueue, close };
 }
