@@ -4,6 +4,7 @@ import efforts from '../../core/efforts.cjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 import { agoText } from '../../core/time-format.mjs';
+import { setSuggestionsOn, suggestionsOn } from '../prompt-suggestion.mjs';
 import { setTalkEnabled, talkEnabled } from '../talk-link.mjs';
 
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
@@ -465,6 +466,13 @@ function buildTalkCard() {
   return { element: card('일하는 중에 묻는 채팅 (실험)', codex, agy, el('p', 'settings-hub-muted', '새로 여는 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다.')), rows: { codex, agy } };
 }
 
+// 다음 요청부터 바로 바뀐다. 터미널에서 직접 띄운 Claude Code의 제안은 CLI 설정을 따르므로 여기서 다루지 않는다.
+function buildSuggestionCard() {
+  const line = row('Claude', '답이 끝나면 다음에 할 만한 요청을 입력칸에 흐리게 보입니다. Tab으로 채우고, 보내기는 직접 누릅니다. 사용량이 약간 늘어납니다.', toggle(suggestionsOn(), setSuggestionsOn, 'Claude 채팅의 프롬프트 제안'));
+  line.id = 'settings-prompt-suggestions';
+  return { element: card('프롬프트 제안', line, el('p', 'settings-hub-muted', '대화의 두 번째 답부터 나옵니다. Codex와 Antigravity는 이 기능이 없습니다.')), line };
+}
+
 function buildHandoffPrefsCard() {
   const box = el('div', 'settings-hub-card');
   const head = el('div', 'settings-hub-card-head');
@@ -714,11 +722,12 @@ export function buildInstructionsTab() {
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
   const talk = buildTalkCard();
+  const suggestion = buildSuggestionCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', handoff.element), onPage('tools', agents.element));
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', suggestion.element), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
-    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); handoff.refresh(); agents.refresh(false); },
+    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); suggestion.line.querySelector('input').checked = suggestionsOn(); handoff.refresh(); agents.refresh(false); },
     dirty: instructions.dirty
   };
 }

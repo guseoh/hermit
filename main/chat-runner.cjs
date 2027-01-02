@@ -44,6 +44,11 @@ function parseClaudeStreamEvent(line) {
   if (typeof obj.session_id === 'string' && obj.session_id) {
     out.push({ type: 'session', sessionId: obj.session_id });
   }
+  // 답이 끝난 뒤에 온다. CLI가 예상한 다음 요청 한 줄이다.
+  if (obj.type === 'prompt_suggestion') {
+    const text = typeof obj.suggestion === 'string' ? obj.suggestion.replace(/\s+/g, ' ').trim() : '';
+    return text && text.length <= 300 ? [{ type: 'suggestion', text }] : [];
+  }
   if (obj.type === 'stream_event' && obj.event) {
     const ev = obj.event;
     if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && typeof ev.delta.text === 'string') {
@@ -200,7 +205,9 @@ function resolveChatExecutable(file) {
   return found;
 }
 
-function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode, model = null, effort = null, capabilities = null }) {
+const canSuggest = (provider, wanted, capabilities) => provider === 'claude' && wanted === true && capabilities?.promptSuggestions?.supported === true;
+
+function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode, model = null, effort = null, suggest = false, capabilities = null }) {
   const safeSession = typeof sessionId === 'string' && uuidPattern.test(sessionId) ? sessionId : null;
   const stdin = String(prompt ?? '');
   const can = provider === 'agy' ? { model: { supported: false }, effort: { supported: false } } : capabilities; // agy의 이 방식에는 모델을 넘기지 않는다
@@ -220,6 +227,7 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
     if (safeModel) args.push(capabilities.model.flag || '--model', safeModel);
     if (safeEffort) args.push(capabilities.effort.flag || '--effort', safeEffort);
 
+    if (canSuggest(provider, suggest, capabilities)) args.push('--prompt-suggestions', 'true');
     args.push(...chatPermissionArgs('claude', permissionMode, capabilities));
     return { command: executable, args, stdin };
   }
@@ -260,6 +268,7 @@ function chatProcessEnv(provider, extra, base = process.env, platform = process.
   return env;
 }
 
+const SUGGEST_MS = Number(process.env.HERMIT_SUGGEST_MS) || 20000;
 function createChatRunner({ probe, shellExe, sendEvent, providers=require('./provider-adapter.cjs').providers, onUsage=null }) {
   const streams=new Map();
   // 승인 대기: 요청 ID → {chatId, resolve, timer}. 답이 없으면 APPROVAL_MS 뒤 거절(기본 거절, 설계 §4.4).
@@ -381,7 +390,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
         signal?.throwIfAborted();
         if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
         const spec = buildSpawnSpec(provider, resolveChatExecutable(found.file), { prompt: String(req.prompt).trim(), sessionId: req.sessionId,
-          permissionMode: req.permissionMode ?? 'default', model: req.model ?? null, effort: req.effort ?? null, capabilities: req.capabilities ?? null });
+          permissionMode: req.permissionMode ?? 'default', model: req.model ?? null, effort: req.effort ?? null, suggest: req.suggest === true, capabilities: req.capabilities ?? null });
         const shell = cmdShellSpawn(spec.command);
         const child = spawn(shell.command, spec.args, { cwd: req.cwd, windowsHide: true, shell: shell.shell,
           env: chatProcessEnv(provider, req.extraEnv) });
@@ -433,27 +442,32 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     const startedP = new Promise((resolve, reject) => { spawned = resolve; failStart = reject; });
     const adapter = createAdapter(builtinTransport(req, pid => { didStart = true; spawned(pid); }), runtime, { owner: 'chat', doneState: 'exited' });
     const controller = new AbortController();
-    const entry = { controller, cancel: true, builtin: true };
+    // tail: 답은 끝났고 CLI가 제안을 만드는 중이다. 새 요청이 오면 기다리지 않고 끝내고, 제안이 오래 걸려도 끝낸다.
+    const entry = { controller, cancel: true, builtin: true, tail: null };
     streams.set(chatId, entry);
     const usage = { provider };
+    const suggest = canSuggest(provider, req.suggest, req.capabilities);
     const execution = adapter.execute({ id: chatId, project: req.cwd || null, session: req.sessionId || undefined, signal: controller.signal,
       onEvent: event => {
         if (streams.get(chatId) !== entry || controller.signal.aborted || event.type !== 'passthrough') return;
         if (event.value?.type === 'done') { usage.costUsd = event.value.costUsd ?? null; usage.sessionId = event.value.sessionId ?? null; }
+        if (event.value?.type === 'done' && suggest) entry.tail ??= setTimeout(() => controller.abort(), SUGGEST_MS);
         sendEvent({ chatId, ...event.value });
       } });
     // 띄우기 전(찾기 실패, 그 사이 취소)에 끝나면 예전처럼 send()가 거절된다.
     entry.settled = execution.then(() => null, error => error).then(error => {
+      clearTimeout(entry.tail);
       if (streams.get(chatId) !== entry) return;
       streams.delete(chatId);
       if (!didStart) return failStart(controller.signal.aborted ? new Error('취소된 실행입니다.') : error ?? new Error('실행하지 못했습니다.'));
-      if (!error || error.code === 'EXIT_AFTER_DONE') return onUsage?.({ ...usage, chatId });
+      if (!error || entry.tail || error.code === 'EXIT_AFTER_DONE') return onUsage?.({ ...usage, chatId });
       sendEvent(controller.signal.aborted || error.name === 'AbortError' ? { chatId, type: 'aborted' } : { chatId, type: 'error', message: error.message });
     });
     return startedP.then(pid => ({ ok: true, chatId, pid }));
   }
 
   async function send(req) {
+    if (streams.get(req?.chatId)?.tail) await abort(req.chatId); // 이미 끝난 답이라 화면에 알릴 것이 없다
     if (req?.provider === 'agy' || (['claude', 'codex'].includes(req?.provider) && builtinOn())) return sendBuiltin(req);
     const provider=providers.get(req.provider);
     if(provider)return sendStream(req,provider);
