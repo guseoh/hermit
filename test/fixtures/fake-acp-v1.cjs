@@ -21,7 +21,9 @@ const sessions = new Map(), past = new Map(), prompts = new Map(), waiting = new
 let asks = 0, buffer = '';
 
 log({ start: process.pid, args: process.argv.slice(2), cwd: process.cwd(), runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, cap: process.env.HERMIT_CAP ?? null, pane: process.env.HERMIT_PANE_ID ?? null });
-const say = (id, text) => update(id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+// 1.5.28부터 답에 번호가 붙고, 그 번호까지만 복사할 수 있다(agy의 변경 기록)
+const old = mode === 'old-fork', stepOf = (id, n) => 'step-' + id.slice(0, 8) + '-' + n;
+const say = (id, text, n = past.get(id)?.length ?? 0) => update(id, { sessionUpdate: 'agent_message_chunk', ...(old || plain ? {} : { messageId: stepOf(id, n) }), content: { type: 'text', text } });
 function end(id, stopReason = 'end_turn') { const request = prompts.get(id); if (request === undefined) return; prompts.delete(id); send({ id: request, result: { stopReason } }); }
 const made = () => '0' + randomUUID().slice(1); // 진짜 에이전트처럼, 프로세스가 바뀌어도 제가 만든 대화를 안다(known)
 const known = id => { if (id.startsWith('0') && !sessions.has(id)) { sessions.set(id, fresh()); past.set(id, Array(PAST).fill('지난 요청')); } }; // 다른 때 만든 대화
@@ -44,14 +46,21 @@ const REPLY = {
   initialize({ clientCapabilities, clientInfo }) {
     if (!clientCapabilities || !clientInfo) fail(-32602, 'Invalid params');
     if (plain) return { protocolVersion: 1, agentCapabilities: { loadSession: mode === 'load-only' }, agentInfo: { name: 'fake-plain', version: '2.0' } };
-    return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, close: {}, load: {}, ...(mode === 'no-fork' ? {} : { fork: {} }) } }, agentInfo: { name: 'fake-v1', version: '1' } };
+    return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, close: {}, load: {}, ...(mode === 'no-fork' ? {} : { fork: {} }) } }, agentInfo: { name: 'fake-v1', version: old ? '1.5.27' : '1.6.7' } };
   },
   'session/new'() { const id = made(); sessions.set(id, fresh()); return opened(id); },
-  'session/fork'({ sessionId }) { const id = made(); opened(sessionId); sessions.set(id, { ...sessions.get(sessionId) }); past.set(id, [...(past.get(sessionId) ?? [])]); return opened(id); },
+  'session/fork'({ sessionId, _meta }) {
+    const id = made(), at = _meta?.jetbrains?.air?.fork?.messageId;
+    opened(sessionId);
+    const all = past.get(sessionId) ?? [], n = at === undefined ? all.length : all.findIndex((_, i) => stepOf(sessionId, i + 1) === at) + 1;
+    if (at !== undefined && !n) fail(-32602, 'Invalid params: unknown messageId ' + at);
+    sessions.set(id, { ...sessions.get(sessionId) }); past.set(id, all.slice(0, n));
+    return opened(id);
+  },
   'session/resume': ({ sessionId }) => opened(sessionId), // 이어 붙기만 한다. 지난 글은 보내지 않는다
   'session/load'({ sessionId }) {
     const answer = opened(sessionId);
-    for (const text of past.get(sessionId) ?? []) { update(sessionId, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }); say(sessionId, text + '의 답'); }
+    for (const [i, text] of (past.get(sessionId) ?? []).entries()) { update(sessionId, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }); say(sessionId, text + '의 답', i + 1); }
     update(sessionId, { sessionUpdate: 'usage_update', used: 1200, size: 1048576 });
     return answer;
   },

@@ -92,6 +92,7 @@ function sanitizeTurn(turn) {
     usage: turn.usage && typeof turn.usage === 'object' ? { ...turn.usage } : null,
     durationMs: Number.isFinite(turn.durationMs) ? turn.durationMs : 0,
     ...(Number.isFinite(turn.firstMs) ? { firstMs: turn.firstMs } : {}), // 첫 글이나 첫 도구가 오기까지. 모르면 적지 않는다
+    ...(answerIdOf(turn.answerId) ? { answerId: turn.answerId } : {}), // CLI가 답에 붙인 번호
     status: String(turn.status ?? 'done'),
     ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {}),
     // U5-E 리드: 시스템 턴(노드 결과 보고, 모델에 보내지 않음)과 승인한 계획.
@@ -107,6 +108,7 @@ function sanitizeTurn(turn) {
   };
 }
 
+const answerIdOf = value => typeof value === 'string' && value.length > 0 && value.length <= 200;
 const RUN_ID_RE = /^pipe-[\w-]{1,60}$/;
 const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 function refOf(ref) {
@@ -164,6 +166,7 @@ function normalizeConversation(raw) {
     ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
     ...(issue ? { issue } : {}),
     ...(typeof raw.forkedFrom === 'string' && SESSION_RE.test(raw.forkedFrom) ? { forkedFrom: raw.forkedFrom } : {}), // 복사해 온 원래 대화의 번호. sessionId가 없으면 아직 복사하지 못한 것이다
+    ...(typeof raw.forkedFrom === 'string' && SESSION_RE.test(raw.forkedFrom) && answerIdOf(raw.forkedAt) ? { forkedAt: raw.forkedAt } : {}), // 그 대화의 이 답까지만
     ...(verification ? { verification } : {}),
     ...(compareOf(raw.compare) ? { compare: compareOf(raw.compare) } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)

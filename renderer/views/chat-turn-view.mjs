@@ -644,7 +644,7 @@ function drawFoot(view, turn, talk) {
   const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
   const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
   const took = turn.status === 'streaming' ? 0 : turn.durationMs ?? 0;
-  const footSig = `${took}|${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}`;
+  const footSig = `${took}|${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}|${view.canBranchAt(turn)}`;
   if (turn.footSig !== footSig) {
     turn.footSig = footSig;
     turn.foot.replaceChildren();
@@ -714,6 +714,15 @@ function drawFoot(view, turn, talk) {
         toast('답변을 복사했습니다.', { kind: 'info', timeout: 1800 });
       };
       items.push(copyResp);
+    }
+    if (view.canBranchAt(turn)) {
+      const branch = document.createElement('button');
+      branch.type = 'button';
+      branch.className = 'chat-foot-link chat-foot-branch';
+      branch.textContent = '여기서 갈라내기…';
+      branch.title = '이 답까지의 대화만 복사해 새 worktree에서 이어 갑니다';
+      branch.onclick = () => view.branchAt(turn);
+      items.push(branch);
     }
     // v2 C1: 마지막 답에는 다음 할 일 두 개(변경 보기 · 인계)를 바로 둔다. 예전에는 머리줄 메뉴에만 있었다.
     if (turn === view.turns.at(-1) && turn.status === 'done' && !view.leadState) {

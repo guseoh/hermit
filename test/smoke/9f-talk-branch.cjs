@@ -59,6 +59,22 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, shot, profile, path,
     await shot('talk-branch-compare');
     await press('#compare-columns button', '이 채팅 열기');
 
+    // ── 고른 답에서 갈라내기: 앞의 답에만 있고, 그 답까지만 복사한다
+    const at = one => evaluate(`[...${host(one)}.querySelectorAll('.chat-turn')].map(n => !!n.querySelector('.chat-foot-branch'))`);
+    await say(id, '둘'); await say(id, '셋');
+    await waitFor(async () => JSON.stringify(await at(id)) === '[true,true,false]', 'fork buttons');
+    await evaluate(`${chat(id)}.tab.area?.panel && activateWorkAreaTab(${chat(id)}.tab); ${host(id)}.querySelectorAll('.chat-foot-branch')[1].click(); 0`);
+    await waitFor(() => evaluate(`!!document.querySelector('dialog[open]')`), 'asked to fork');
+    assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /고른 답까지의 대화만.*파일은 지금 상태/s);
+    await shot('talk-branch-at');
+    await press('dialog[open] button', '나눠서 열기');
+    const part = () => evaluate(`[...hermitAgentChat.activeChats.values()].find(c => c.branch.forkedAt)?.chatId ?? null`);
+    await waitFor(part, 'partial copy opened');
+    const some = await part();
+    await waitFor(async () => (await count(some)) === 2 && !!(await state(some)).sessionId, 'two answers read');
+    assert.deepEqual([await evaluate(`${chat(some)}.turns.map(t => t.userText)`), await count(id)], [['답', '둘'], 3], '원래 대화는 그대로다');
+    await evaluate(`(async () => { await closeTab(${chat(some)}.tab, { confirm: false }); return 0; })()`);
+
     // ── 닫았다 열어도 같은 묶음이다
     await evaluate(`(async () => { await closeTab(${chat(copy)}.tab, { confirm: false }); return 0; })()`);
     assert.equal((await labels(id)).includes('결과 비교…'), false, '하나만 열려 있으면 견줄 것이 없다');

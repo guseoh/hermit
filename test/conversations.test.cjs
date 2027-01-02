@@ -269,6 +269,9 @@ test('F-3 갈라진 대화의 묶음과 기준을 남기고, 모양이 틀리면
     const compare = { group: '11111111-2222-4333-8444-555555555563', base: 'a'.repeat(40), path: 'C:\\work\\demo', root: 'C:\\work\\demo', branch: 'agent/x-11111111' };
     await store.save({ id, title: 'x', provider: 'agy', forkedFrom: 'sess_abc', compare, turns: [] });
     assert.deepEqual([(await store.load(id)).compare, (await store.load(id)).forkedFrom], [compare, 'sess_abc'], '대화 번호의 모양은 에이전트마다 다르다');
+    await store.save({ id, title: 'x', provider: 'agy', forkedFrom: 'sess_abc', forkedAt: 'step-2', turns: [{ id: 't-1', answerId: 'step-1', firstMs: 1800 }, { id: 't-2', answerId: 3, firstMs: 'x' }] });
+    const cut = await store.load(id);
+    assert.deepEqual([cut.forkedAt, cut.turns.map(turn => [turn.answerId, turn.firstMs])], ['step-2', [['step-1', 1800], [undefined, undefined]]], '고른 답과 첫 응답 시간을 남긴다');
     for (const bad of [{ ...compare, base: '--output=x' }, { ...compare, group: 'x' }, { ...compare, path: 'demo' }, 'x']) {
       await store.save({ id, title: 'x', provider: 'agy', compare: bad, turns: [] });
       assert.equal((await store.load(id)).compare, undefined);

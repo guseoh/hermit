@@ -152,3 +152,28 @@ test('사용자가 설치한 agy.exe만 띄우고, 앱의 열쇠는 물려주지
   await assert.rejects(provider(null).command(), error => error.code === 'START' && /찾지 못/.test(error.message));
   await assert.rejects(provider(script).command(), error => error.code === 'START' && /터미널/.test(error.message));
 });
+
+test('고른 답까지만 복사하고, 할 줄 모르거나 없는 번호면 전부 복사하지 않고 멈춘다', async t => {
+  const { links, open, reach, view, sent } = await setup(t);
+  open('a');
+  for (const text of ['하나', '둘', '셋']) { await links.send('a', text); await reach('a', 'done'); }
+  const source = view('a').session, { turnRecord } = await import('../renderer/core/talk-model.mjs'), at = turnRecord(view('a').state, 2).answerId;
+  assert.ok(at, 'CLI가 붙인 번호를 안다');
+  open('b', { fork: source, forkAt: at });
+  await links.load('b');
+  assert.deepEqual(view('b').state.items.filter(item => item.type === 'user').map(item => item.text), ['하나', '둘']);
+  assert.deepEqual(view('a').state.items.filter(item => item.type === 'user').length, 3, '원래 대화는 그대로다');
+  assert.deepEqual(sent('session/fork')[0].params._meta, { jetbrains: { air: { fork: { messageId: at } } } });
+  open('c', { fork: source, forkAt: 'step-x' });
+  await assert.rejects(links.load('c'), /messageId/);
+  assert.equal(view('c').session, null);
+
+  const old = await setup(t, { mode: 'old-fork' });
+  old.open('a');
+  await old.links.send('a', '하나');
+  const { session, capabilities } = await old.reach('a', 'done');
+  assert.deepEqual([capabilities.fork, capabilities.forkAt], [true, false]);
+  old.open('b', { fork: session, forkAt: 'step-1' });
+  await assert.rejects(old.links.load('b'), /고른 답까지만/);
+  assert.equal(old.sent('session/fork').length, 0);
+});

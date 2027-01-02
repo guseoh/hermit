@@ -180,7 +180,9 @@ async function createLinks({ providers, agents = _name => null, registry = runti
       const copied = Boolean(!own && conv.fork);
       if (copied) {
         if (!server.capabilities.fork) throw coded('이 CLI는 대화를 복사할 수 없습니다.', 'UNSUPPORTED');
-        const made = await server.rpc.call('session/fork', { sessionId: conv.fork, ...place }, { timeoutMs: RESUME_MS });
+        // 고른 답까지만 복사할 줄 모르면 전부 복사하지 않고 멈춘다. 사용자가 고른 것과 다른 대화가 된다.
+        if (conv.forkAt && !server.capabilities.forkAt) throw coded('이 CLI는 고른 답까지만 복사할 수 없습니다.', 'UNSUPPORTED');
+        const made = await server.rpc.call('session/fork', { sessionId: conv.fork, ...place, ...(conv.forkAt ? { _meta: { jetbrains: { air: { fork: { messageId: conv.forkAt } } } } } : {}) }, { timeoutMs: RESUME_MS });
         if (!made?.sessionId) throw coded('CLI가 대화 번호를 주지 않았습니다.', 'FAILED');
         own = made.sessionId; // 여기서부터는 제 번호가 있는 대화다. 아래에서 읽지 못해도 다시 복사하지 않는다
       }
@@ -235,12 +237,12 @@ async function createLinks({ providers, agents = _name => null, registry = runti
   // ── 바깥에서 부르는 것
   const optionsFor = (provider, options) => providerOf(provider)?.options?.(options) ?? options;
   const snapshot = id => { const conv = conversations.get(id); return conv ? { id, provider: conv.provider, cwd: conv.cwd, project: conv.project, seq: conv.seq, session: conv.session, capabilities: conv.capabilities, state: conv.state, now: conversationState(conv.state) } : null; };
-  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. fork: 복사해서 열 대화의 번호(session이 없을 때만). known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
-  function open({ id, provider, cwd, project = cwd, session = null, fork = null, known = false, executable = undefined, options = {} }) {
+  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. fork: 복사해서 열 대화의 번호(session이 없을 때만). forkAt: 그 대화의 이 답까지만. known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
+  function open({ id, provider, cwd, project = cwd, session = null, fork = null, known = false, executable = undefined, options = {}, forkAt = null }) {
     if (ended) throw coded('대화 연결이 끝났습니다.', 'ENDED');
     if (!providerOf(provider)) throw coded('대화로 쓸 수 없는 CLI입니다: ' + provider, 'MISSING');
     if (conversations.has(id) || (session && [...conversations.values()].some(conv => conv.provider === provider && conv.session === session))) throw coded('이미 열린 대화입니다.', 'BUSY');
-    conversations.set(id, { id, provider, cwd, project, session, fork, known, executable, wanted: new Map(Object.entries(optionsFor(provider, options))), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
+    conversations.set(id, { id, provider, cwd, project, session, fork, forkAt, known, executable, wanted: new Map(Object.entries(optionsFor(provider, options))), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
       server: null, read: null, held: null, capabilities: null, attaching: null, sending: false, attempt: 0, lease: null });
     return snapshot(id);
   }

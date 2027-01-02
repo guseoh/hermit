@@ -11,7 +11,7 @@ import { chatBlock, copyQuestion, moveWay } from '../core/move-rules.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist } from '../core/lead-chat.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
-import { branchChat, canBranch } from './chat-branch.mjs';
+import { branchChat, canBranch, canBranchAt } from './chat-branch.mjs';
 import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurns, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
@@ -117,7 +117,14 @@ export function createChatView(chat) {
   branchBtn.title = '지금까지의 대화를 복사해 새 worktree에서 이어 가고, 두 쪽의 변경을 나란히 봅니다';
   branchBtn.hidden = true;
   branchBtn.onclick = () => branchChat(chat);
-  const syncBranch = () => { branchBtn.hidden = !canBranch(chat); };
+  let forksAt = false;
+  const syncBranch = () => {
+    branchBtn.hidden = !canBranch(chat);
+    const now = chat.talk?.canForkAt() === true;
+    if (now === forksAt) return;
+    forksAt = now; // 이미 그린 답에도 '여기서 갈라내기'를 더하거나 뺀다
+    for (const turn of turns) if (turn.answerId) chat.view?.scheduleTurnRender(turn);
+  };
 
   const recentBtn = document.createElement('button');
   recentBtn.type = 'button';
@@ -478,6 +485,7 @@ export function createChatView(chat) {
     get leadState() { return chat.leadState; },
     get tail() { return talk?.tail ?? null; },
     drawTalk: turn => talk.draw(turn),
+    canBranchAt: turn => canBranchAt(chat, turn), branchAt: turn => branchChat(chat, turn),
     syncPlanCard, turns, restoreTurnCheckpoint, handoffBtn, reading
   };
   const renderAll = (list, options) => renderTurns(turnView, list, options);
