@@ -279,6 +279,7 @@ contextBridge.exposeInMainWorld('workbench', {
   transcriptList: () => ipcRenderer.invoke('transcript-list'),
   transcriptRead: spec => ipcRenderer.invoke('transcript-read', spec),
   knowledgeSearch: spec => ipcRenderer.invoke('knowledge-search', spec),
+  subagentList: spec => ipcRenderer.invoke('subagent-list', spec),
   instructionTrace: spec => ipcRenderer.invoke('instruction-trace', spec),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──

@@ -14,7 +14,7 @@ const scopes = { project: '프로젝트', global: '사용자', memory: '자동 �
 let open = false;
 let now = { key: null, data: null, error: null, busy: false };
 
-const specOf = item => {
+export const specOf = item => {
   const run = item.pane?.runId ? liveRuns.get(item.pane.runId) : null;
   return { provider: item.agent, id: run?.session ?? item.pane?.session?.id ?? item.task?.sessionId ?? item.task?.threadId ?? null, cwd: item.cwd };
 };

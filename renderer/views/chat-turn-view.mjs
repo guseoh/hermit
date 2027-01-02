@@ -644,7 +644,7 @@ function drawFoot(view, turn, talk) {
   const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
   const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
   const took = turn.status === 'streaming' ? 0 : turn.durationMs ?? 0;
-  const footSig = `${took}|${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}|${view.canBranchAt(turn)}`;
+  const footSig = `${took}|${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${view.canBranchAt(turn)}|${turn === view.turns.at(-1)}`;
   if (turn.footSig !== footSig) {
     turn.footSig = footSig;
     turn.foot.replaceChildren();
