@@ -856,6 +856,8 @@ Windows x64, Node 22.17.1, Electron 45.3.3. 임시 프로필을 쓰고 Electron 
 - 함께 고친 결함: 의견을 한 번 못 읽으면 본 표시가 지워져, 다음에 읽혔을 때 옛 의견이 모두 새 의견으로 알려졌다.
 - 시험: 단위 `approval-request`·`talk-model`·`work-state`·`control-room`·`conversation-events`·`ui-v2-bundle-d`·`pr-feedback`, 화면 `t30-not-reassuring`(새로, 밝은·어두운 테마). 실제 GitHub에는 읽기 질의만 보내 모양을 확인했다.
 - 기대가 바뀐 시험: `conversation-events`의 '끊기면 배경 0'은 모르는 것을 0으로 적던 것이라 `null`로 바꿨다.
+- 화면 묶음이 한도(2.1MB)에 1.4KB만 남아 있어 넘쳤다. 한도를 올리지 않고, 빌드가 한글을 `\uXXXX`로 늘려 적던 것을 UTF-8로 바꿔 1.96MB로 줄였다.
+- 결과: 단위 1,507개 통과, 린트·타입 새 오류 없음, 관련 화면 시험 28개 통과. 화면 시험 전체와 실제 Codex·Claude 요청은 미실행.
 - 하지 않은 것: GitHub에서 해결 표시나 답글 달기, Claude 채팅의 배경 작업 수(대화 연결이 아니어서 수를 받지 못한다).
 
 ## 남은 일 (2026-12-31, 정리한 설계 문서에서 옮김)
