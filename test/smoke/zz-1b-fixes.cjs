@@ -59,6 +59,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     // ── S16·S17: 창 크기가 같아도 분할선으로 머리 단계가 바뀌고, 빠르게 옮겨도 머리와 탭이 같은 세션이다.
     const second = await evaluate('newShellTab().then(pane => pane.id)');
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(second)})?.atPrompt === true`), 'second shell', 30000);
+    // 셸 이름은 목록이 정한 뒤 다음 프레임에 머리로 온다. 그 사이를 재면 세션이 섞인 것처럼 보인다(CI에서 한 번 실패).
+    await waitFor(() => evaluate(`(() => { const area = panes.get(${JSON.stringify(second)}).tab.workArea, pane = area.current.activePane; return !pane || area.panel.querySelector('.pane-head .ph-name')?.textContent === hermitSidePanel.title(paneItem(pane)); })()`), 'head settled');
     const mixed = await evaluate(`(() => { const area = panes.get(${JSON.stringify(second)}).tab.workArea, tabsHere = [...area.tabOrder], wrong = [];
       for (let i = 0; i < 12; i++) {
         const tab = tabsHere[i % tabsHere.length]; showWorkAreaTab(tab, area);
