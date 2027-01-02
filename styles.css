@@ -2210,3 +2210,8 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .chat-overview-row { display: flex; align-items: center; justify-content: flex-start; gap: 7px; width: 100%; height: auto; min-height: 26px; padding: 3px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--text-xs); font-weight: 400; text-align: left; }
 .chat-overview-row:hover { background: var(--accent); }
 .chat-overview-row > small { flex: 1; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: inherit; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+/* 설정 · 실리는 글과 훅: 목록이 길어도 쪽이 길어지지 않게 안에서 민다 */
+.loaded-pane { display: flex; flex-direction: column; gap: 12px; }
+.loaded-list { max-height: 260px; overflow: auto; }
+.loaded-list .settings-hub-row > div { min-width: 0; }
+.loaded-list .settings-hub-badges { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 50%; }

@@ -222,6 +222,7 @@ contextBridge.exposeInMainWorld('workbench', {
   agentHubInstructions: cwd => ipcRenderer.invoke('agent-hub-instructions', cwd),
   agentHubRead: (cwd, filePath) => ipcRenderer.invoke('agent-hub-read', cwd, filePath),
   agentHubWrite: (cwd, filePath, content) => ipcRenderer.invoke('agent-hub-write', cwd, filePath, content),
+  agentHubLoaded: cwd => ipcRenderer.invoke('agent-hub-loaded', cwd),
   agentHubMcp: cwd => ipcRenderer.invoke('agent-hub-mcp', cwd),
   agentSkillStatus: () => ipcRenderer.invoke('agent-skill-status'),
   agentSkillInstall: ids => ipcRenderer.invoke('agent-skill-install', ids),
