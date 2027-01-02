@@ -3,6 +3,7 @@
 import { el, icon } from '../ui/morph.mjs';
 import { approvalRequest } from '../core/approval-request.mjs';
 import { spanText } from '../core/side-model.mjs';
+import { commandNodes, dangerLines } from './danger-text.mjs';
 
 const runOf = pane => (pane?.runId ? liveRuns.get(pane.runId) ?? null : null);
 
@@ -60,8 +61,8 @@ function draw() {
       ...row('폴더', item.cwd),
       ...row('범위', [item.branch ? '브랜치 ' + item.branch : '', item.task?.worktree ? '이 작업의 worktree' : ''].filter(Boolean).join(' · ')),
       ...row('기다림', Number.isFinite(item.waitingSince) ? spanText(Date.now() - item.waitingSince) : '')),
-    request.text ? el('pre', { class: 'ad-command', tabindex: '0', 'aria-label': request.complete ? '요청 전체' : '요청 일부' }, request.text) : null,
-    request.danger ? el('p', { class: 'ad-danger' }, icon('alert'), request.danger + '.') : null,
+    request.text ? el('pre', { class: 'ad-command', tabindex: '0', 'aria-label': request.complete ? '요청 전체' : '요청 일부' }, commandNodes(request.text, request.marks)) : null,
+    request.danger ? el('p', { class: 'ad-danger' }, icon('alert'), dangerLines(request.dangers)) : null,
     note ? el('p', { class: 'ad-note', role: 'status' }, note) : null,
     el('footer', { class: 'ad-acts' }, go, el('span', { class: 'ad-gap' }), answer(false, 'nx-btn'),
       request.complete ? answer(true, 'nx-btn' + (request.danger ? '' : ' primary')) : null)

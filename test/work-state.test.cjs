@@ -62,3 +62,23 @@ test('5분 동안 신호가 없으면 확인 안 됨이고, 근거가 있으면 
   assert.equal(signalLostSince(item('working', { signalAt: 0 }), NOW), 0, '받은 신호가 없으면 시간을 잴 수 없다');
   assert.equal(signalLostSince(item('done', { signalAt: 1 }), NOW), 0);
 });
+
+test('답이 끝났어도 뒤에서 도는 일을 함께 말한다. 상태와 묶음은 그대로다', async () => {
+  const { workState, workStateText } = await load('work-state.mjs');
+  const { nowText } = await load('side-model.mjs');
+  const { paneHeadModel } = await load('pane-head-model.mjs');
+  const { activityCounts } = await load('terminal-model.mjs');
+  const done = item('done', { backgroundTasks: 2 }), idle = item('idle', { backgroundTasks: 1 }), run = { reply: { text: '고쳤습니다' }, prompt: { text: '고쳐 줘' } };
+  assert.deepEqual([workState(done, NOW).group, workStateText(done), workState(idle, NOW).group, workStateText(idle)], ['done', '완료 · 백그라운드 작업 2', 'idle', '유휴 · 백그라운드 작업 1']);
+  assert.deepEqual([nowText(done, run), nowText(idle, run)], ['백그라운드 작업 2 · 고쳤습니다', '백그라운드 작업 1 · 고쳐 줘']);
+  assert.deepEqual([paneHeadModel({ item: done, run, now: NOW }), paneHeadModel({ item: idle, run, now: NOW })].map(({ kind, text }) => [kind, text]),
+    [['done', '완료 · 백그라운드 작업 2'], ['idle', '백그라운드 작업 1']]);
+  // 모르는 것(null)은 0이 아니다. 아무 말이 없으면(undefined·0) 적지 않는다.
+  assert.equal(workStateText(item('idle', { backgroundTasks: null })), '유휴 · 백그라운드 작업 확인 안 됨');
+  assert.deepEqual([undefined, 0].map(backgroundTasks => workStateText(item('done', { backgroundTasks }))), ['완료', '완료']);
+  // 답할 것·실패·하는 일이 앞이고, 셸과 끝난 터미널에는 붙지 않는다.
+  for (const [entry, text] of [[item('waiting', { waitKind: 'approval' }), '승인 대기'], [item('failed'), '실패'], [item('working'), '작업 중'], [item('idle', { agent: 'shell' }), '유휴'], [item('idle', { exited: true }), '종료됨']])
+    assert.deepEqual([workState({ ...entry, backgroundTasks: 3 }, NOW).label, workState({ ...entry, backgroundTasks: 3 }, NOW).reason], [text, '']);
+  // 유휴 자동 업데이트는 뒤에서 도는 일이 있으면 미룬다.
+  assert.deepEqual(activityCounts([done, idle, item('idle')]), { working: 0, waiting: 1, busy: 2 });
+});

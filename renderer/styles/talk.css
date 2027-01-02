@@ -88,6 +88,9 @@ dialog.talk-review[open] {
 .talk-ask-warn .nx-i { flex:none; display:inline-flex; width:14px; height:14px; }
 .talk-ask-warn .nx-i svg { width:14px; height:14px; }
 .talk-ask-warn[hidden] { display:none; }
+/* 되돌리기 어려운 명령(views/danger-text.mjs). 터미널의 승인 상세 창도 쓴다. */
+.danger-mark { background:none; color:inherit; font-weight:600; text-decoration:underline 1px var(--state-waiting); text-underline-offset:3px; }
+.danger-lines { display:flex; flex-direction:column; min-width:0; }
 .talk-plan { max-height:320px; overflow:auto; padding:4px 12px; border-radius:var(--r-xs); background:var(--canvas); }
 .talk-ask-acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .talk-act { display:inline-flex; align-items:center; gap:7px; min-height:28px; max-width:100%; padding:3px 12px; border:1px solid var(--border-strong); border-radius:var(--r-xs); background:var(--canvas); color:var(--foreground); font-size:var(--text-sm); font-weight:550; text-align:left; overflow-wrap:anywhere; }

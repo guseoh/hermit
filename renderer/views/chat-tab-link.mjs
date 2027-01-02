@@ -128,8 +128,9 @@ export function createChatLink(chat) {
       if (asked) return { state: 'waiting', waitKind: 'approval', since: Number(asked.dataset.askedAt) || last?.startedAt || null };
       return { state: 'working', since: last?.startedAt ?? null };
     }
-    if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
-    return { state: 'idle', since: resultAt || last?.startedAt || null };
+    const backgroundTasks = chat.talk?.backgroundCount();
+    if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true, backgroundTasks };
+    return { state: 'idle', since: resultAt || last?.startedAt || null, backgroundTasks };
   }
   /** 답을 기다리는 요청 하나 { id, kind, text, allow, deny }. 외부 공급자의 도구 승인은 내용을 다 본 자리에서만 허락한다. */
   function openAsk() {
@@ -404,7 +405,7 @@ export function createChatLink(chat) {
     },
     // 입력칸과 목록에 보이는 것이 바뀐 때만 다시 그린다(답은 초당 수십 번 온다).
     changed() {
-      const { talk } = chat, sig = [talk?.canSteer(), talk?.canQueue(), talk?.stopping(), talk?.waiting()?.state, chat.streaming, chat.conversationTitle()].join();
+      const { talk } = chat, sig = [talk?.canSteer(), talk?.canQueue(), talk?.stopping(), talk?.waiting()?.state, String(talk?.backgroundCount()), chat.streaming, chat.conversationTitle()].join();
       if (sig === talkSig) return;
       talkSig = sig;
       chat.input.composerBar.sync();

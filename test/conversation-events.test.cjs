@@ -299,7 +299,11 @@ test('뒤에서 도는 일의 수를 알고, CLI만 죽어 상태를 모른다�
   assert.equal(work.background, 1);
   const unsure = foldAll(work, update({ sessionUpdate: 'state_update', state: 'unknown', background: [] }));
   assert.deepEqual([conversationState(unsure).state, unsure.background, unsure.unknown], ['working', 0, {}]);
-  assert.equal(foldAll(work, [{ type: 'link', status: 'lost', generation: 1 }]).background, 0);
+  // 끊기면 그 일이 아직 도는지 모른다. 0으로 바꾸지 않고, 다시 붙어 알려 오면 그 수를 쓴다. 원래 없었으면 그대로 0이다.
+  const cut = foldAll(work, [{ type: 'link', status: 'lost', generation: 1 }]);
+  assert.equal(cut.background, null);
+  assert.equal(foldAll(cut, [{ type: 'link', status: 'on', generation: 2 }, { type: 'background', count: 0, generation: 2 }]).background, 0);
+  assert.equal(foldAll(emptyConversation(1), [{ type: 'link', status: 'lost', generation: 1 }]).background, 0);
 });
 
 test('가린 비밀 값으로 접어도 답한 것이고, 전해지지 않은 답은 만료다', async () => {

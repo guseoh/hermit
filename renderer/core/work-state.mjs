@@ -1,7 +1,7 @@
 // 대표 상태(설계 4.3). 목록·탭·패널 머리·관제·세션 현황이 모두 이 판정 하나를 그린다.
 // 사실(프로세스·훅·단계·검사)은 item에 따로 있고, 여기서는 그 가운데 무엇을 먼저 보일지만 정한다. DOM 없이 시험한다.
 // 순서: 지금 답할 요청 → 진행을 막는 문제 → 모르는 것 → 지금 하는 일과 결과.
-import { STATE_NAMES, isApprovalWait, waitName } from './state-names.mjs';
+import { STATE_NAMES, backgroundText, isApprovalWait, waitName } from './state-names.mjs';
 import { agoText } from './time-format.mjs';
 
 const MINUTE = 60 * 1000;
@@ -43,15 +43,20 @@ export function workState(item, now = Date.now()) {
   if (state === 'working') return make('working');
   // 구현이 끝났어도 그 결과를 검사하고 있으면 작업은 아직 끝나지 않았다.
   if (item?.checking || step?.status === 'verifying') return make('working', { reason: STATE_NAMES.checking });
-  if (state === 'done') return make('done');
+  // 답은 끝났고 다음 글을 받지만 뒤에서 도는 일이 남았다. 상태는 그대로 두고 까닭으로 적는다.
+  const reason = item?.agent === 'shell' || item?.exited ? '' : backgroundText(item?.backgroundTasks);
+  if (state === 'done') return make('done', { reason });
   if (item?.exited) return make('exited', { group: 'idle' });
-  if (item?.signal === 'interrupted') return make('aborted', { group: 'idle' });
-  return make('idle');
+  if (item?.signal === 'interrupted' && !reason) return make('aborted', { group: 'idle' });
+  return make('idle', { reason });
 }
 
 export const workStateName = item => workState(item).label;
 /** "막힘 · 충돌한 파일 2개"처럼 까닭까지. */
 export const workStateText = item => { const { label, reason } = workState(item); return reason ? label + ' · ' + reason : label; };
+
+/** 답은 끝났지만 뒤에서 도는 일이 남았으면 그 말. 그런 줄은 쉬는 것으로 접지 않는다. */
+export const leftBehind = item => { const { id, reason } = workState(item); return id === 'done' || id === 'idle' ? reason : ''; };
 
 // 상태 보기의 묶음. 사람이 필요한 순서다.
 export const statusGroups = Object.freeze([

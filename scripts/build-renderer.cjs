@@ -38,6 +38,7 @@ async function buildRenderer() {
       outfile: path.join(outdir, 'styles.css'),
       bundle: true,
       minify: true,
+      charset: 'utf8',
       target: 'chrome140',
       plugins: [cssAssetPlugin],
       logLevel: 'warning'
@@ -52,6 +53,7 @@ async function buildRenderer() {
       bundle: true,
       splitting: true,
       minify: true,
+      charset: 'utf8', // 기본값(ascii)은 한글 한 글자를 여섯 글자(\uXXXX)로 늘린다
       keepNames: true,
       format: 'esm',
       platform: 'browser',

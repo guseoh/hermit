@@ -9,6 +9,7 @@ import { keepOpen } from '../ui/keep-open.mjs';
 import { liveTime } from '../ui/live-time.mjs';
 import { el, icon } from '../ui/morph.mjs';
 import { renderMarkdownInto } from './chat-turn-view.mjs';
+import { commandNodes, dangerLines } from './danger-text.mjs';
 
 const ROWS = 12;
 const ICONS = { read: 'file-text', search: 'search', execute: 'terminal', edit: 'file-pen', think: 'sparkles' };
@@ -168,11 +169,12 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
       if (card.busy || card.dismiss || cards.get(card.id) !== card) return;
       const body = el('div', { class: 'talk-review-body', tabindex: '0' },
         el('p', {}, model.cwd || chat.workCwd || '폴더 미확인'),
-        model.command ? el('pre', {}, model.command) : null,
+        model.command ? el('pre', {}, commandNodes(model.command, model.marks)) : null,
         model.plan ? el('pre', {}, model.plan) : null,
         model.files.map(file => el('div', {}, el('strong', {}, file.path), diffBody(file, true, null))),
         model.others.map(name => el('p', {}, name)),
-        [model.reason, model.danger, model.problem].filter(Boolean).map(text => el('p', {}, text)));
+        model.reason ? el('p', {}, model.reason) : null,
+        model.danger || model.problem ? el('p', { class: 'talk-ask-warn' }, icon('shield-alert'), dangerLines(model.dangers, [model.problem])) : null);
       const close = () => { dialog.close(); dialog.remove(); card.dismiss = null; };
       const dismiss = () => { close(); chat.input.composerBar.focus(); };
       const positives = model.complete ? options.map(item =>
@@ -213,10 +215,10 @@ export function createTalkView({ chat, timeline, reading, nearEnd }) {
     }), ...model.others.map(file => el('p', { class: 'talk-ask-file', title: file }, file))];
     const node = el('section', { class: 'talk-ask', tabindex: '-1', role: 'group', 'aria-label': model.title, data: { ask: card.id, kind: model.plan ? 'plan' : 'approval', careful: model.careful } },
       el('header', {}, icon(model.command ? 'square-terminal' : model.plan ? 'list-checks' : 'file-pen'), el('strong', {}, model.title), el('span', { class: 'talk-ask-where', title: model.cwd }, where)),
-      model.command ? el('pre', { class: 'talk-ask-cmd', tabindex: '0', 'aria-label': '명령' }, model.command) : null,
+      model.command ? el('pre', { class: 'talk-ask-cmd', tabindex: '0', 'aria-label': '명령' }, commandNodes(model.command, model.marks)) : null,
       model.plan ? markdown(model.plan, 'talk-plan') : null, ...files,
       model.reason ? el('p', { class: 'talk-ask-why' }, '이유: ' + model.reason) : null,
-      model.danger || model.problem ? el('p', { class: 'talk-ask-warn' }, icon('shield-alert'), [model.danger, model.problem].filter(Boolean).join(' · ')) : null,
+      model.danger || model.problem ? el('p', { class: 'talk-ask-warn' }, icon('shield-alert'), dangerLines(model.dangers, [model.problem])) : null,
       el('div', { class: 'talk-ask-acts' }, acts, deny && !model.plan ? actButton('거절하고 다르게 시키기…', 'talk-link', () => reply(card, { optionId: deny.id }, 'input')) : null),
       model.ends ? el('p', { class: 'talk-quiet' }, '거절하면 이 요청이 끝납니다.') : null);
     const compact = actButton('승인 요청 · 전체 내용 확인', 'talk-act talk-compact', () => review());

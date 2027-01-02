@@ -1,6 +1,7 @@
 // 대화 상태를 화면 조각으로 바꾼다(명세 6절 B-4). DOM도 IPC도 없다.
 // 상태는 conversation-events.mjs가 정한다. 여기서는 어떻게 부르고 묶어 보일지만 정하고, 모르는 것은 모른다고 적는다.
 import { parsePatch, textPatch } from '../git/diff.mjs';
+import { dangerMarks } from './approval-request.mjs';
 import { askDetail, blank, endText } from './conversation-events.mjs';
 
 /**
@@ -172,7 +173,7 @@ export function askCard(state, ask) {
   const files = command.command || plan ? [] : detail.diffs.map((diff, i) => ({ key: 'f' + i, path: diff.path, name: baseName(diff.path), change: diff.change, verb: CHANGED[diff.change] ?? '바꿈', ...diffRows(diff) }));
   const others = command.command || plan ? [] : detail.files.filter(file => !detail.diffs.some(diff => samePath(diff.path) === samePath(file)));
   return { id: ask.id, kind: ask.kind, blocking: true, title: plan ? '이 계획대로 할까요?' : command.command ? '이 명령을 실행할까요?' : files.length || others.length ? '파일을 이렇게 바꿀까요?' : ask.title || '허락할까요?',
-    ...command, plan, files, others, complete: detail.complete && files.every(file => !file.truncated && !file.unknown), cwd: detail.cwd, reason: ask.reason, danger: detail.danger, problem: detail.problem, careful: !plan && (detail.review || Boolean(detail.danger) || !detail.complete),
+    ...command, plan, files, others, complete: detail.complete && files.every(file => !file.truncated && !file.unknown), cwd: detail.cwd, reason: ask.reason, danger: detail.danger, dangers: detail.dangers, marks: dangerMarks(command.command), problem: detail.problem, careful: !plan && (detail.review || Boolean(detail.danger) || !detail.complete),
     ends: !plan && ask.options.some(option => !option.allow && option.ends), buttons: optionButtons(ask, plan, Boolean(detail.danger) || (!plan && !detail.complete)) };
 }
 /** 알림에 쓸 한 줄. @param {Conversation} state @param {Ask} ask */

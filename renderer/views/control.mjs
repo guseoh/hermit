@@ -16,7 +16,7 @@ import { minutesText } from '../core/time-format.mjs';
 import { reviewOrder, syncReviewBatch } from '../core/control-model.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { runSummary, stepGlyph } from '../core/run-attention.mjs';
-import { workStateName, workStateText } from '../core/work-state.mjs';
+import { leftBehind, workStateName, workStateText } from '../core/work-state.mjs';
 import { formatEvidence } from '../agents/orchestrator.mjs';
 import { checkKind, nodeCheck, stepCheck } from '../agents/verify-result.mjs';
 import { orchestrationPart } from './orchestration.mjs';
@@ -160,7 +160,7 @@ function laneNode(blocks, label) {
 function rowEnd(item) {
   const state = statusOf(item);
   const text = ['waiting', 'blocked', 'unconfirmed'].includes(state) ? workStateText(item) : ['working', 'failed'].includes(state) ? side().nowText(item) || workStateName(item)
-    : [state === 'done' ? workStateName(item) : '', Number.isFinite(item.since) ? spanText(Date.now() - item.since, { ago: true }) : ''].filter(Boolean).join(' ');
+    : [[state === 'done' ? workStateName(item) : '', Number.isFinite(item.since) ? spanText(Date.now() - item.since, { ago: true }) : ''].filter(Boolean).join(' '), leftBehind(item)].filter(Boolean).join(' · ');
   return el('span', { class: 'ct-end', data: { state }, title: text }, state === 'idle' ? null : glyphOf(window.hermitGlyphs.glyphState(item)), el('span', {}, text));
 }
 function itemRow(item, project, plain = false) {

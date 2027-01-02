@@ -13,7 +13,7 @@ import { workSummary } from '../core/work-groups.mjs';
 import { createBroadcast } from './broadcast.mjs';
 import { ciTag } from '../core/pull-model.mjs';
 import { lineCountText, summaryOf } from '../core/review-rules.mjs';
-import { countedGroups, workStateText } from '../core/work-state.mjs';
+import { countedGroups, leftBehind, workStateText } from '../core/work-state.mjs';
 
 export const sidePrefsKey = 'hermit-side-v1';
 
@@ -157,13 +157,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const current = isCurrent(item);
     const name = title(item);
     const info = when(item);
-    const plain = !current && !['waiting','failed'].includes(info.state) && !item.hookTrouble && (dense || info.state === 'idle');
+    const behind = leftBehind(item); // 고르지 않아도 적는다
+    const plain = !current && !['waiting','failed'].includes(info.state) && !item.hookTrouble && !behind && (dense || info.state === 'idle');
     const now = nowText(item, runOf(item));
     const shape = kind || (current ? 'selected' : plain ? 'plain' : 'normal');
     const needsReply = ['waiting', 'failed'].includes(info.state);
     const repeated = info.state === 'waiting' && shownRequests.get(item.id) === now;
     const covered = needsReply && boxShown.has(item.id); // 까닭과 단추는 '기다리는 일'(또는 관제)이 맡는다
-    const picked = covered ? { now: '', lines: 1, strip: null, meta: null } : needsReply ? { now: repeated ? info.name : now || info.name, lines: 2, strip: null, meta: null } : item.hookTrouble ? { now: item.hookTrouble.text, lines: 2, strip: null, meta: null } : current ? selectedParts(item) : null;
+    const picked = covered ? { now: '', lines: 1, strip: null, meta: null } : needsReply ? { now: repeated ? info.name : now || info.name, lines: 2, strip: null, meta: null } : item.hookTrouble ? { now: item.hookTrouble.text, lines: 2, strip: null, meta: null } : current ? selectedParts(item) : behind ? { now, lines: 2, strip: null, meta: null } : null;
     const text = picked ? picked.now : project ? [item.project, item.branch].filter(Boolean).join(' · ') : '';
     const main = el('button', { class: 'sn-row-main', data: { act: 'go' }, 'aria-current': current ? 'true' : null, title: [name, now && now !== name ? now : '', item.cwd].filter(Boolean).join('\n'),
       'aria-label': [name, info.name, info.time, item.project].filter(Boolean).join(', ') },
@@ -281,12 +282,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 같은 작업의 세션은 한 묶음으로. 모두 쉬고 있으면 묶지 않고 유휴로 접는다.
     const works = window.hermitWorkGroups?.groups(loose) ?? new Map();
     for (const [id, members] of works) {
-      if (!filtering && members.every(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen)) { works.delete(id); continue; }
+      if (!filtering && members.every(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen && !leftBehind(item))) { works.delete(id); continue; }
       for (const item of members) loose.splice(loose.indexOf(item), 1);
     }
-    const split = filtering ? { shown: loose, idle: [] } : splitIdle(loose, item => isCurrent(item) || overlaps.has(item.id)); // 경고가 붙은 줄은 접지 않는다
+    const split = filtering ? { shown: loose, idle: [] } : splitIdle(loose, item => isCurrent(item) || overlaps.has(item.id) || Boolean(leftBehind(item))); // 경고가 붙은 줄과 일이 남은 줄은 접지 않는다
     // 접을 것이 파이프라인뿐이어도 유휴 하나를 함께 넣어 줄 수를 아낀다.
-    const idle = settled.length && !split.idle.length ? loose.filter(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen) : split.idle;
+    const idle = settled.length && !split.idle.length ? loose.filter(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen && !leftBehind(item)) : split.idle;
     const shown = loose.filter(item => !idle.includes(item));
     const opened = idleOpen.has(idleKey);
     for (const item of items) {
@@ -308,7 +309,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         shapes.push('normal', ...Array(node.childElementCount - 1).fill('stage'));
       } else if (shown.includes(item)) {
         nodes.push(row(item, { dense }));
-        shapes.push(isCurrent(item) ? selectedShape(selectedParts(item).lines) : statusOf(item) === 'idle' ? 'plain' : 'normal');
+        shapes.push(isCurrent(item) ? selectedShape(selectedParts(item).lines) : statusOf(item) === 'idle' && !leftBehind(item) ? 'plain' : 'normal');
       }
     }
     if (idle.length + settled.length) {

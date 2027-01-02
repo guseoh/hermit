@@ -104,6 +104,9 @@ test('위험하거나 다 알지 못하는 요청: 넓게 허락하는 단추를
   const card = async more => { const { state, askCard } = await build([{ type: 'approval', askId: '1:0', title: 'x', options, ...more }]); return askCard(state, state.asks[0]); };
   const push = await card({ command: 'git push --force' });
   assert.deepEqual([push.careful, push.danger !== '', push.buttons.map(b => b.role)], [true, true, ['allow', 'deny']]);
+  const shell = await card({ command: `pwsh.exe -Command 'rm -rf dist; npm publish'` });
+  assert.deepEqual([shell.careful, shell.dangers, shell.marks.map(mark => shell.command.slice(mark.from, mark.to)), shell.buttons.map(b => b.role)],
+    [true, ['파일을 지웁니다', '밖에 공개하거나 병합합니다'], ['rm -rf', 'npm publish'], ['allow', 'deny']], '감싼 명령도 본다. 자리는 보이는 글에서 짚는다');
   const blind = await card({ files: ['C:\\w\\a.ts'] });
   assert.equal(blind.complete, false, '원문을 받지 못하면 허용하지 않는다');
   assert.equal(push.complete, true, '위험하지만 원문이 있는 경우는 상세 검토한다');

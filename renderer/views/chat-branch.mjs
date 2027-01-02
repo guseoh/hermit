@@ -1,7 +1,7 @@
 // 갈라서 견주기(명세 7절 F-3): 지금까지의 대화를 복사해 따로 만든 worktree에서 이어 가고, 두 쪽의 변경을 결과 비교 화면(compare.mjs)에서 나란히 본다.
 // 대화를 복사할 줄 아는 에이전트인지는 연결이 알려 준다(capabilities.fork). 모르거나 못 하면 단추가 없다.
 import { chatBlock } from '../core/move-rules.mjs';
-import { STATE_NAMES, waitName } from '../core/state-names.mjs';
+import { workStateText } from '../core/work-state.mjs';
 
 const opening = new Set();
 const controllers = () => [...window.hermitAgentChat.activeChats.values()];
@@ -46,7 +46,7 @@ export async function branchChat(chat) {
 const candidate = chat => ({
   id: chat.chatId, label: chat.conversationTitle(), cwd: chat.compare.path, compareGroup: chat.compare.group,
   worktree: { root: chat.compare.root, head: chat.compare.base, branch: chat.compare.branch ?? '' },
-  get state() { const { state, waitKind } = chat.link.chatStatus(); return state === 'waiting' ? waitName(waitKind) : STATE_NAMES[state] ?? STATE_NAMES.idle; },
+  get state() { return workStateText(chat.link.chatStatus()); },
   get verification() { return chat.verification; }, set verification(record) { chat.verification = record; chat.link.scheduleConversationSave(); },
   open: () => activateWorkAreaTab(chat.tab)
 });

@@ -18,6 +18,9 @@
 
   const checkKey = (head, check) => head + ':' + check.workflow + '/' + check.name;
 
+  // 아직 남은 코드 의견. 해결됐는지 모르는 것(null)은 남은 쪽에 둔다.
+  const openComments = feedback => feedback.reviewComments.filter(comment => comment.resolved !== true);
+
   // seen이 없으면(처음 본 PR) 기존 리뷰·코멘트는 본 것으로 치고, 지금 실패 중인 체크만 조용히 보여 준다.
   function diffFeedback(feedback, seen) {
     const failed = feedback.checks.filter(check => check.failed);
@@ -25,16 +28,19 @@
     const checks = new Set(seen?.checks ?? []);
     const first = !seen || seen.number !== feedback.number;
     const isNew = item => !first && !ids.has(item.id);
+    const unknown = feedback.reviewCommentsUnknown === true, late = !first && seen.unread === true; // late: 처음 본 번에 의견을 못 읽었다
     const items = {
       failedChecks: failed.filter(check => !checks.has(checkKey(feedback.head, check))),
       reviews: feedback.reviews.filter(isNew),
       comments: feedback.comments.filter(isNew),
-      reviewComments: feedback.reviewComments.filter(isNew)
+      reviewComments: late ? [] : openComments(feedback).filter(isNew)
     };
     const next = {
       number: feedback.number,
       checks: failed.map(check => checkKey(feedback.head, check)),
-      ids: [...feedback.reviews, ...feedback.comments, ...feedback.reviewComments].map(item => item.id).slice(-500)
+      // 다 읽지 못한 번에는 전에 본 것을 지우지 않는다. 지우면 다음에 읽혔을 때 옛 의견이 새 의견이 된다.
+      ids: [...new Set([...(!first && (unknown || feedback.reviewCommentsPartial) ? ids : []), ...[...feedback.reviews, ...feedback.comments, ...feedback.reviewComments].map(item => item.id)])].slice(-500),
+      ...(unknown && (first || late) ? { unread: true } : {})
     };
     return { items, next, quiet: first };
   }
@@ -66,6 +72,15 @@
     return merged;
   }
 
+  // 모아 둔 항목을 방금 읽은 것에 맞춘다. 그사이 해결된 의견은 보내지 않는다. 읽지 못한 번에는 그대로 둔다.
+  function settleItems(items, feedback) {
+    if (!items || feedback.reviewCommentsUnknown) return items;
+    const now = new Map(feedback.reviewComments.map(comment => [comment.id, comment]));
+    return { ...items, reviewComments: items.reviewComments.map(comment => now.get(comment.id) ?? comment).filter(comment => comment.resolved !== true) };
+  }
+
+  const placeOf = comment => comment.path + (comment.outdated ? ' (지난 코드에 달린 의견' + (comment.line ? ' · 당시 ' + comment.line + '행' : '') + ')' : comment.line ? ':' + comment.line : '');
+
   const reviewStates = { APPROVED: '승인', CHANGES_REQUESTED: '수정 요청', COMMENTED: '코멘트', DISMISSED: '취소됨' };
 
   function composeMessage(feedback, items, logs = {}) {
@@ -90,9 +105,15 @@
     if (items.reviewComments.length) {
       parts.push('', '## 코드 리뷰 코멘트');
       for (const comment of items.reviewComments) {
-        parts.push('- ' + comment.path + (comment.line ? ':' + comment.line : '') + ' @' + comment.author + ':\n' + indent(cleanBody(comment.body)));
+        parts.push('- ' + placeOf(comment) + ' @' + comment.author + ':\n' + indent(cleanBody(comment.body)));
       }
     }
+    const gaps = [
+      feedback.reviewCommentsUnknown && '코드 의견은 읽지 못했습니다. PR에서 직접 확인해 주세요.',
+      feedback.reviewCommentsPartial && '코드 의견은 일부만 읽었습니다. 나머지는 PR에서 확인해 주세요.',
+      items.reviewComments.some(comment => comment.resolved === null) && '이미 해결된 의견이 섞여 있을 수 있습니다. 고치기 전에 지금 코드와 맞는지 보세요.'
+    ].filter(Boolean);
+    if (gaps.length) parts.push('', ...gaps);
     if (items.comments.length) {
       parts.push('', '## PR 댓글');
       for (const comment of items.comments) parts.push('- @' + comment.author + ':\n' + indent(cleanBody(comment.body)));
@@ -117,7 +138,7 @@
     }
   }
 
-  const api = { updateFollowups, cleanBody, diffFeedback, summary, mergeItems, composeMessage, count };
+  const api = { openComments, settleItems, updateFollowups, cleanBody, diffFeedback, summary, mergeItems, composeMessage, count };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.prFeedback = api;
 })(globalThis);

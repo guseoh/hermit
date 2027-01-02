@@ -16,10 +16,23 @@ const DESTRUCTIVE = [
   [/\b(?:curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^\n]*\|\s*(?:ba|z)?(?:sh|iex|Invoke-Expression)\b/i, '내려받은 스크립트를 바로 실행합니다'],
   [/\b(?:npm|pnpm|yarn)\s+publish\b|\bgh\s+(?:release\s+(?:create|delete)|repo\s+delete|pr\s+merge)\b/i, '밖에 공개하거나 병합합니다']
 ];
-export function destructiveReason(command) {
-  const text = String(command ?? '');
-  return DESTRUCTIVE.find(([pattern]) => pattern.test(text))?.[1] ?? '';
+const EVERY = DESTRUCTIVE.map(([pattern, reason]) => /** @type {[RegExp, string]} */ ([new RegExp(pattern.source, pattern.flags + 'g'), reason]));
+// 셸에 글로 넘긴 명령(pwsh -Command '…', bash -lc "…"). 여는 따옴표 바로 뒤가 명령의 시작이다. Codex는 명령을 늘 이렇게 감싼다.
+const SHELL_TEXT = /\b(?:pwsh|powershell|bash|zsh|sh|cmd)(?:\.exe)?["']?\s+(?:(?:--?[\w-]+|\/\w)\s+(?:[\w.]+\s+)?)+["']/gi;
+
+/**
+ * 되돌리기 어려운 자리 모두. 이어 붙인 명령에는 까닭이 여럿일 수 있어 처음 맞은 것에서 멈추지 않는다. 명령에 나온 순서다.
+ * @returns {{ from: number, to: number, reason: string }[]}
+ */
+export function dangerMarks(command) {
+  const text = String(command ?? '').replace(SHELL_TEXT, open => open.slice(0, -1) + ' '); // 길이가 같아 자리가 밀리지 않는다
+  return EVERY.flatMap(([pattern, reason]) => [...text.matchAll(pattern)].map(match => {
+    const lead = match[0].length - match[0].replace(/^[\s;&|(]+/, '').length;
+    return { from: match.index + lead, to: match.index + match[0].length, reason };
+  })).sort((a, b) => a.from - b.from);
 }
+const reasonsOf = marks => [...new Set(marks.map(mark => mark.reason))];
+export const destructiveReason = command => reasonsOf(dangerMarks(command)).join(' · ');
 
 const flat = text => String(text ?? '').replace(/\\/g, '/').replace(/[\s…]+/g, '').toLowerCase();
 
@@ -38,7 +51,7 @@ export function approvalRequest({ tools = [], screen = '', detail = '' } = {}) {
   else if (request.hidden) problem = '비밀 값처럼 보이는 내용이 있어 가렸습니다. 터미널에서 확인하세요.';
   else if (request.cut) problem = '너무 길어 일부만 읽었습니다. 터미널에서 전체 내용을 확인하세요.';
   const text = request && !request.hidden ? request.text : screen || detail || '';
-  const danger = destructiveReason(text);
+  const marks = dangerMarks(text), dangers = reasonsOf(marks), danger = dangers.join(' · ');
   const complete = !problem;
-  return { ...base, text, danger, complete, problem, review: !complete || Boolean(danger) || text.includes('\n') || text.length > LONG, key: [tool?.id ?? '', text, problem].join('\u0000') };
+  return { ...base, text, marks, dangers, danger, complete, problem, review: !complete || Boolean(danger) || text.includes('\n') || text.length > LONG, key: [tool?.id ?? '', text, problem].join('\u0000') };
 }

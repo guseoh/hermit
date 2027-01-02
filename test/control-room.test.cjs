@@ -32,6 +32,9 @@ test('줄 나누기: 작업은 한 자리에만 있고, 쉬는 작업은 따로 
   const { rows, quiet } = splitFlow(items, { runOf: entry => runs[entry.id] ?? null, inRun: new Set(['step']), asked: new Set(['failed', 'wait']), now });
   assert.deepEqual(rows.map(entry => entry.id), ['work', 'recent', 'unseen', 'wait']);
   assert.deepEqual(quiet.map(entry => entry.id), ['old']);
+  // 뒤에서 도는 일이 남았으면(모르는 것도) 쉬는 작업이 아니다.
+  const behind = [item('two', 'idle', { backgroundTasks: 2 }), item('lost', 'idle', { backgroundTasks: null }), item('none', 'idle', { backgroundTasks: 0 })];
+  assert.deepEqual(splitFlow(behind, { runOf: () => null, now }).quiet.map(entry => entry.id), ['none']);
   // 답할 것에 없는 실패는 어디에서도 사라지지 않는다.
   assert.deepEqual(splitFlow([item('failed', 'failed')], { runOf: () => null, now }).rows.map(entry => entry.id), ['failed']);
 });

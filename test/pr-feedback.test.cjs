@@ -93,3 +93,94 @@ test('전달한 체크는 같은 PR과 워크플로에서만 갱신하며 리뷰
   assert.equal(entry.reviews[0].resolved, false);
   assert.equal(other.latestHead, undefined);
 });
+
+// ── 해결됨·지난 코드·읽지 못함
+const thread = (id, more = {}, comment = {}) => ({ isResolved: false, isOutdated: false, path: 'a.js', line: 10, originalLine: 42, ...more,
+  comments: { pageInfo: { hasNextPage: false }, nodes: [{ databaseId: id, author: { login: 'kim', __typename: 'User' }, body: '의견 ' + id, createdAt: 't', url: 'u' + id, replyTo: null, ...comment }] } });
+const page = (nodes, next = null) => ({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: Boolean(next), endCursor: next }, nodes } } } } });
+const fail = async () => { throw new Error('gh'); };
+
+test('코드 의견을 묶음째 읽어 해결됨과 지난 코드를 안다. 번호는 지금까지와 같다', async () => {
+  const { readReviewComments } = require('../changes.cjs');
+  const asked = [], pages = [page([thread(11), thread(12, { isResolved: true })], 'c1'), page([thread(13, { isOutdated: true, line: null }, { author: { login: 'rabbit', __typename: 'Bot' }, replyTo: { databaseId: 11 } })])];
+  const read = await readReviewComments({ graphql: async after => { asked.push(after); return pages[asked.length - 1]; }, rest: fail });
+  assert.deepEqual(asked, [null, 'c1']);
+  assert.deepEqual([read.unknown, read.partial], [false, false]);
+  assert.deepEqual(read.comments.map(c => [c.id, c.author, c.line, c.resolved, c.outdated, c.replyTo]),
+    [['11', 'kim', 10, false, false, null], ['12', 'kim', 10, true, false, null], ['13', 'rabbit[bot]', 42, false, true, 11]]);
+});
+
+test('묶음을 못 읽으면 예전 방법으로 읽고 해결 여부는 모름으로 둔다. 둘 다 안 되면 없다고 하지 않는다', async () => {
+  const { readReviewComments } = require('../changes.cjs');
+  const rest = async () => [{ id: 11, user: { login: 'kim' }, body: 'x', path: 'a.js', line: null, original_line: 42, created_at: 't', html_url: 'u' }, { id: 12, user: null, body: '파일 전체', path: 'b.js', line: null, original_line: null, subject_type: 'file' }];
+  const old = await readReviewComments({ graphql: fail, rest });
+  assert.deepEqual(old.comments.map(c => [c.id, c.line, c.resolved, c.outdated]), [['11', 42, null, true], ['12', null, null, false]]);
+  // 답은 왔지만 PR이 비어 있어도 '의견 없음'이 아니다.
+  assert.equal((await readReviewComments({ graphql: async () => ({ data: { repository: { pullRequest: null } } }), rest })).comments.length, 2);
+  assert.deepEqual(await readReviewComments({ graphql: fail, rest: fail }), { comments: [], unknown: true, partial: false });
+  // 끝없이 넘기지 않는다. 다 읽지 못했으면 그렇게 말한다.
+  let calls = 0;
+  const many = await readReviewComments({ graphql: async () => page([thread(++calls)], 'c' + calls), rest: fail });
+  assert.deepEqual([many.partial, many.comments.length, calls], [true, 5, 5]);
+  const long = thread(1); long.comments.pageInfo.hasNextPage = true;
+  assert.equal((await readReviewComments({ graphql: async () => page([long]), rest: fail })).partial, true);
+});
+
+const note = (id, more = {}) => ({ id, author: 'kim', body: '의견 ' + id, path: 'a.js', line: 42, resolved: false, outdated: false, ...more });
+
+test('해결된 의견은 새 의견으로 세지 않고, 모르는 것은 센다', () => {
+  const seen = prFeedback.diffFeedback(feedback(), undefined).next;
+  const now = feedback({ reviewComments: [note('11'), note('12', { resolved: true }), note('13', { resolved: null }), note('14', { outdated: true })] });
+  const { items, next } = prFeedback.diffFeedback(now, seen);
+  assert.deepEqual(items.reviewComments.map(c => c.id), ['13', '14']);
+  assert.deepEqual(prFeedback.openComments(now).map(c => c.id), ['11', '13', '14']);
+  assert.ok(next.ids.includes('12'));
+});
+
+test('의견을 읽지 못한 번에는 본 것을 잊지 않는다. 다음에 읽혀도 옛 의견을 새것이라 하지 않는다', () => {
+  const seen = prFeedback.diffFeedback(feedback(), undefined).next, unread = feedback({ reviewComments: [], reviewCommentsUnknown: true });
+  const missed = prFeedback.diffFeedback(unread, seen).next;
+  assert.ok(missed.ids.includes('11'));
+  assert.equal(prFeedback.count(prFeedback.diffFeedback(feedback(), missed).items), 0);
+  // 처음 본 PR에서 못 읽었으면, 처음 읽힌 번의 의견을 이미 있던 것으로 친다. 그 다음부터가 새 의견이다.
+  let first = prFeedback.diffFeedback(unread, undefined).next;
+  first = prFeedback.diffFeedback(unread, JSON.parse(JSON.stringify(first))).next;
+  const read = prFeedback.diffFeedback(feedback(), first);
+  assert.equal(prFeedback.count(read.items), 0);
+  assert.deepEqual(prFeedback.diffFeedback(feedback({ reviewComments: [note('11'), note('12')] }), read.next).items.reviewComments.map(c => c.id), ['12']);
+});
+
+test('보내지 않은 의견이 그사이 해결되면 뺀다. 읽지 못했으면 그대로 둔다', () => {
+  const pending = { failedChecks: [], reviews: [], comments: [], reviewComments: [note('12'), note('13'), note('14')] };
+  const now = feedback({ reviewComments: [note('12', { resolved: true }), note('13', { outdated: true })] });
+  assert.deepEqual(prFeedback.settleItems(pending, now).reviewComments.map(c => [c.id, c.outdated]), [['13', true], ['14', false]]);
+  assert.equal(prFeedback.settleItems(pending, feedback({ reviewComments: [], reviewCommentsUnknown: true })).reviewComments.length, 3);
+  assert.equal(prFeedback.settleItems(null, now), null);
+});
+
+test('보내는 글: 지난 코드는 당시 줄이라고 적고, 읽지 못한 것과 모르는 것을 밝힌다', () => {
+  const only = reviewComments => ({ failedChecks: [], reviews: feedback().reviews, comments: [], reviewComments });
+  const write = (items, more) => prFeedback.composeMessage(feedback(more), only(items));
+  assert.match(write([note('14', { outdated: true })]), /- a\.js \(지난 코드에 달린 의견 · 당시 42행\) @kim:\n {2}의견 14/);
+  assert.match(write([note('15', { outdated: true, line: null })]), /- a\.js \(지난 코드에 달린 의견\) @kim/);
+  assert.match(write([note('13')]), /- a\.js:42 @kim/);
+  assert.doesNotMatch(write([note('13')]), /읽지 못|해결된/);
+  assert.match(write([note('13', { resolved: null })]), /이미 해결된 의견이 섞여 있을 수 있습니다/);
+  assert.match(write([], { reviewCommentsUnknown: true }), /코드 의견은 읽지 못했습니다/);
+  assert.match(write([note('13')], { reviewCommentsPartial: true }), /코드 의견은 일부만 읽었습니다/);
+});
+
+test('PR 정보에 의견의 수를 남긴다. 읽지 못했으면 0이 아니다', async () => {
+  const { pullFromFeedback, commentLine } = await import('../renderer/core/pull-model.mjs');
+  const line = more => commentLine(pullFromFeedback(feedback(more)));
+  assert.equal(line({ reviewComments: [note('1'), note('2', { resolved: true }), note('3', { outdated: true }), note('4', { resolved: true, outdated: true })] }), '코드 의견 2 · 지난 코드 1 · 해결됨 2');
+  assert.equal(line({ reviewComments: [note('2', { resolved: true })] }), '코드 의견 0 · 해결됨 1');
+  assert.equal(line({ reviewComments: [note('1', { resolved: null })] }), '코드 의견 1 · 해결 여부 모름');
+  assert.equal(line({ reviewComments: [note('1')], reviewCommentsPartial: true }), '코드 의견 1 · 일부만 읽음');
+  assert.equal(line({ reviewComments: [], reviewCommentsUnknown: true }), 'PR 의견을 읽지 못함');
+  assert.equal(line({ reviewComments: [] }), '');
+  // 의견을 묻지 않는 조회(병합 직전)는 앞서 알던 수를 지운 것도, 0도 아니다.
+  const kept = pullFromFeedback(feedback({ reviewComments: undefined }), pullFromFeedback(feedback()));
+  assert.equal(commentLine(kept), '코드 의견 1 · 해결 여부 모름');
+  assert.equal(commentLine({ number: 7 }), '');
+});

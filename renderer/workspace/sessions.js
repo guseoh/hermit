@@ -631,8 +631,12 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   const { items, next, quiet } = prFeedback.diffFeedback(feedback, task.prSeen);
   task.prSeen = next;
   persist();
-  if (!prFeedback.count(items)) return;
-  const pending = state.prFeedback?.feedback.number === feedback.number ? state.prFeedback.items : null;
+  const pending = state.prFeedback?.feedback.number === feedback.number ? prFeedback.settleItems(state.prFeedback.items, feedback) : null;
+  if (!prFeedback.count(items)) {
+    if (!pending || state.prFeedbackSending) return;
+    state.prFeedback = prFeedback.count(pending) ? { feedback, items: pending } : null;
+    return updateTaskStatus(task);
+  }
   state.prFeedback = { feedback, items: prFeedback.mergeItems(pending, items) };
   updateTaskStatus(task);
   if (quiet) return;
@@ -730,12 +734,25 @@ setTimeout(watchPullRequests, 8000);
 setInterval(watchPullRequests, prWatchInterval);
 
 // 모은 PR 피드백(실패한 체크 로그 일부·리뷰·코멘트)을 그 작업의 에이전트 터미널에 붙여 넣는다.
-async function sendPullRequestFeedback(task) {
+// 의견이 해결돼도 PR의 커밋과 검사는 그대로라 감시가 모른다. 보내기 직전에 한 번 더 읽어 끝난 의견을 뺀다(fresh: 방금 읽었다).
+async function sendPullRequestFeedback(task, { fresh = false, lookup = api.githubPrFeedback } = {}) {
   const state = runtime(task);
-  const pending = state.prFeedback;
+  let pending = state.prFeedback;
   if (!pending || state.prFeedbackSending) return;
   state.prFeedbackSending = true;
   try {
+    const now = fresh || !pending.items.reviewComments.length ? null : await lookup(task.cwd).catch(() => null);
+    if (now?.number === pending.feedback.number) {
+      const items = prFeedback.settleItems(pending.items, now);
+      state.pullRequest = window.hermitPullModel.pullFromFeedback(now, state.pullRequest);
+      state.prFeedback = pending = { feedback: now, items };
+      if (!prFeedback.count(items)) {
+        state.prFeedback = null;
+        updateTaskStatus(task);
+        toast('보낼 의견이 그사이 모두 해결됐습니다.', { kind: 'info', timeout: 4000 });
+        return;
+      }
+    }
     const logs = {};
     for (const check of pending.items.failedChecks.slice(0, 3)) {
       if (check.url) logs[check.url] = await api.githubCheckLog(task.cwd, check.url).catch(() => null);
@@ -760,15 +777,17 @@ async function sendPullRequestFeedback(task) {
 // 실패한 검사와 수정 요청을 지금 다시 읽어 붙여 넣는다. 감시가 모아 둔 것이 있으면 그것을 보낸다.
 async function fixPullRequest(task) {
   const state = runtime(task);
+  let fresh = false;
   if (!state.prFeedback) {
     const feedback = await api.githubPrFeedback(task.cwd);
     state.pullRequest = window.hermitPullModel.pullFromFeedback(feedback, state.pullRequest);
     const asked = feedback?.reviewDecision === 'CHANGES_REQUESTED';
-    const items = { failedChecks: feedback?.checks.filter(check => check.failed) ?? [], reviews: asked ? feedback.reviews : [], reviewComments: asked ? feedback.reviewComments : [], comments: [] };
-    if (!prFeedback.count(items)) { toast('지금은 실패한 검사나 수정 요청이 없습니다.', { kind: 'info', timeout: 4000 }); window.scheduleTerminalList?.(); return; }
+    const items = { failedChecks: feedback?.checks.filter(check => check.failed) ?? [], reviews: asked ? feedback.reviews : [], reviewComments: asked ? prFeedback.openComments(feedback) : [], comments: [] };
+    if (!prFeedback.count(items)) { toast(feedback?.reviewCommentsUnknown ? '실패한 검사는 없지만 PR 의견을 읽지 못했습니다. 잠시 뒤 다시 확인하세요.' : '지금은 실패한 검사나 수정 요청이 없습니다.', { kind: feedback?.reviewCommentsUnknown ? 'warn' : 'info', timeout: 4000 }); window.scheduleTerminalList?.(); return; }
     state.prFeedback = { feedback, items };
+    fresh = true;
   }
-  await sendPullRequestFeedback(task);
+  await sendPullRequestFeedback(task, { fresh });
   window.scheduleTerminalList?.();
 }
 // 고친 뒤 턴이 끝나거나 푸시하면 90초를 기다리지 않고 한 번 더 본다.
