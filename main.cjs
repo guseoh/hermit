@@ -880,7 +880,7 @@ app.whenReady().then(() => {
   async function listCodexModels(host) {
     const result = await host.request('model/list', {limit: 100});
     return (result?.data ?? []).filter(m => !m.hidden && isModelId('codex', m.model || m.id)).map(m => ({
-      id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
+      id: m.model || m.id, label: m.displayName || m.model || m.id, desc: String(m.description || '').trim().slice(0, 200), recommended: !!m.isDefault,
       efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
     }));
   }

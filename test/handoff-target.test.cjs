@@ -44,7 +44,7 @@ test('이름: 에이전트와 모델을 사람이 읽는 이름으로', async ()
   const { modelName, targetDetail } = await rules();
   const displayModel = require('../agents.js').displayModel;
   assert.equal(modelName('claude', 'opus', displayModel), 'Opus');
-  assert.equal(modelName('codex', 'gpt-6.3-astra', displayModel), 'GPT-6.3 astra');
+  assert.equal(modelName('codex', 'gpt-6.3-astra', displayModel), 'GPT-6.3 Astra');
   assert.equal(modelName('codex', null, displayModel), '');
   assert.equal(targetDetail({ provider: 'claude', model: 'opus', effort: 'high' }, displayModel), 'Opus · 추론 높음');
   assert.equal(targetDetail({ provider: 'claude', model: null, effort: null }, displayModel), 'CLI 기본값');

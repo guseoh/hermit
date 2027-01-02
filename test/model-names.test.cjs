@@ -24,6 +24,7 @@ test('displayModel: Claude·Codex·agy·알 수 없는 모델 표의 모든 예�
   assert.equal(agents.displayModel('codex', 'gpt-5-nano'), 'GPT-5 nano');
   assert.equal(agents.displayModel('codex', 'gpt-5.3-codex-max'), 'GPT-5.3 Codex Max');
   assert.equal(agents.displayModel('codex', 'gpt-5.4-pro'), 'GPT-5.4 Pro');
+  assert.equal(agents.displayModel('codex', 'gpt-6.2-sol'), 'GPT-6.2 Sol', '모르는 꼬리말도 이름처럼 적는다');
   assert.equal(agents.displayModel('codex', 'o3'), 'o3');
   assert.equal(agents.displayModel('codex', 'o4-mini'), 'o4-mini');
 

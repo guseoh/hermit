@@ -58,7 +58,7 @@ test('상단 탭바·하단 상태바 슬림화', () => {
   assert.match(usageCss, /#agent-usage #sleep-button:not\(\[data-active=true\]\) #sleep-label \{ display: none; \}/);
 });
 
-test('모델·추론 수준 팝오버 UI/UX 개편: UI 폰트 복원, 모델→목록→추론 순서, 라벨 눈금, agy 배지 분리', () => {
+test('모델·추론 수준 팝오버 UI/UX 개편: UI 폰트 복원, 모델→목록→추론 순서, 눈금 양 끝 라벨, agy 줄 묶기', () => {
   const overlays = read('renderer/styles/overlays.css');
   assert.match(overlays, /\.composer-model-popover \{[^}]*font-family: var\(--font\);/);
   assert.match(overlays, /\.composer-model-popover \.cmp-model-toggle \{[^}]*order: 1;/);
@@ -71,5 +71,5 @@ test('모델·추론 수준 팝오버 UI/UX 개편: UI 폰트 복원, 모델→�
   assert.match(composer, /cmp-row-badge/);
   assert.match(composer, /cmp-effort-card/);
   assert.match(composer, /cmp-effort-step-label/);
-  assert.match(composer, /선택한 agy 모델에 추론 강도/);
+  assert.match(composer, /modelRows\(provider, models\)/, 'agy의 수준별 모델은 한 줄로 묶는다(규칙은 test/model-rows.test.cjs)');
 });

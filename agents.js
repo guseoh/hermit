@@ -19,7 +19,7 @@
         resume: Object.freeze({ method: 'flag', template: '--resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) })
       }),
       models: Object.freeze([
-        Object.freeze({ id: 'fable', label: 'Fable', desc: '최신 별칭 · 계정별 지원 확인 필요', contextWindow: null }),
+        Object.freeze({ id: 'fable', label: 'Fable', desc: '최신 Fable 모델', contextWindow: null }),
         Object.freeze({ id: 'opus', label: 'Opus', desc: '깊은 추론·복잡한 설계', contextWindow: 200000 }),
         Object.freeze({ id: 'sonnet', label: 'Sonnet', desc: '일상 개발·속도와 정확도 균형', contextWindow: 200000 }),
         Object.freeze({ id: 'haiku', label: 'Haiku', desc: '빠른 응답·가벼운 작업', contextWindow: 200000 })
@@ -158,7 +158,7 @@
       const parts = s.slice(4).split('-').filter(Boolean);
       if (!parts.length) return 'GPT';
       const version = parts[0];
-      const tail = parts.slice(1).map(tok => CODEX_TAIL_MAP[tok.toLowerCase()] ?? tok);
+      const tail = parts.slice(1).map(tok => CODEX_TAIL_MAP[tok.toLowerCase()] ?? (/^[a-z]+$/.test(tok) ? capitalize(tok) : tok));
       return `GPT-${version}` + (tail.length ? ' ' + tail.join(' ') : '');
     }
     return s.length > 24 ? s.slice(0, 24) : s;
