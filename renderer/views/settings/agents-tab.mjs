@@ -5,6 +5,7 @@ import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 import { agoText } from '../../core/time-format.mjs';
 import { setSuggestionsOn, suggestionsOn } from '../prompt-suggestion.mjs';
+import { overviewOn, setOverviewOn } from '../chat-overview.mjs';
 import { setTalkEnabled, talkEnabled } from '../talk-link.mjs';
 
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
@@ -473,6 +474,12 @@ function buildSuggestionCard() {
   return { element: card('프롬프트 제안', line, el('p', 'settings-hub-muted', '대화의 두 번째 답부터 나옵니다. Codex와 Antigravity는 이 기능이 없습니다.')), line };
 }
 
+function buildOverviewCard() {
+  const line = row('개요 카드', '오른쪽 패널이 닫혀 있고 글 옆이 비었을 때, 답할 것·할 일·바뀐 파일·검사·PR을 대화 옆에 보입니다.', toggle(overviewOn(), setOverviewOn, '대화 옆 개요 카드'));
+  line.id = 'settings-chat-overview';
+  return { element: card('대화 옆 개요', line), line };
+}
+
 function buildHandoffPrefsCard() {
   const box = el('div', 'settings-hub-card');
   const head = el('div', 'settings-hub-card-head');
@@ -723,11 +730,12 @@ export function buildInstructionsTab() {
   const handoff = buildHandoffPrefsCard();
   const talk = buildTalkCard();
   const suggestion = buildSuggestionCard();
+  const overview = buildOverviewCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', suggestion.element), onPage('models', handoff.element), onPage('tools', agents.element));
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', suggestion.element), onPage('models', overview.element), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
-    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); suggestion.line.querySelector('input').checked = suggestionsOn(); handoff.refresh(); agents.refresh(false); },
+    refresh: () => { overview.line.querySelector('input').checked = overviewOn(); instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); suggestion.line.querySelector('input').checked = suggestionsOn(); handoff.refresh(); agents.refresh(false); },
     dirty: instructions.dirty
   };
 }

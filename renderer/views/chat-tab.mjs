@@ -178,7 +178,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // 검사할 대상. 작업(tasks)과 같은 모양이라 검사 규칙(review-header.mjs)을 그대로 쓴다. 결과는 대화와 함께 저장한다.
       check: {
         id: 'chat:' + chatId,
-        get verification() { return chat.verification; }, set verification(record) { chat.verification = record; link.scheduleConversationSave(); },
+        get verification() { return chat.verification; }, set verification(record) { chat.verification = record; link.scheduleConversationSave(); view.overview.refresh(); },
         get name() { return tab.name; }, get cwd() { return chat.workCwd; }, get worktree() { return chat.worktreeRoot ? { root: chat.worktreeRoot } : null; },
         take(text) { // 실패한 검사를 입력칸에 넣는다. 보내는 것은 사용자다
           activateWorkAreaTab(tab);

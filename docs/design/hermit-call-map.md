@@ -374,7 +374,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 80개
+### 저장 키(localStorage) 81개
 
 |키|선언·사용 파일|
 |---|---|
@@ -387,6 +387,7 @@
 |`hermit-auto-archive-days-v1`|renderer/views/task-manager.mjs|
 |`hermit-changes-status-v1`|renderer/views/changes-tree.mjs|
 |`hermit-changes-tree-v1`|renderer/views/changes-tree.mjs|
+|`hermit-chat-overview-v1`|renderer/views/chat-overview.mjs|
 |`hermit-chat-permission-v1`|renderer/views/chat-permission.mjs|
 |`hermit-chat-places-v1`|renderer/core/read-place.mjs|
 |`hermit-chat-queue-v1`|renderer/views/chat-tab-input.mjs|
