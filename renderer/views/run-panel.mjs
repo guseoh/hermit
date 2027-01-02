@@ -5,7 +5,7 @@ import { spanText, toolText } from '../core/side-model.mjs';
 import * as resultModel from '../core/result-model.mjs';
 import { verificationLine } from './review-header.mjs';
 import { handleInstructionAct } from './instruction-box.mjs';
-import { conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
+import { commentLine, conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
 export const box = (id, title, extra, ...body) => el('section', { class: 'rp-box', data: { key: id } }, el('h3', {}, title, extra ? el('small', {}, extra) : null), ...body);
@@ -64,6 +64,8 @@ export function mergeBox(item, run) {
     const news = runtime(task).prFeedback?.items;
     const opinions = news ? news.reviews.length + news.reviewComments.length + news.comments.length : 0;
     if (opinions && step.act !== 'pr-fix') rows.push(line('waiting', `아직 보내지 않은 리뷰 의견 ${opinions}개`, el('button', { class: 'nx-btn', data: { act: 'pr-fix' } }, '붙여넣기')));
+    const talk = pr.lookupFailed ? '' : commentLine(pr);
+    if (talk) rows.push(line('idle', talk, pr.comments.unknown && step.act !== 'pr-check' ? el('button', { class: 'nx-btn', data: { act: 'pr-check' } }, '다시 확인') : null));
   } else if (runtime(task).mergedPull) rows.push(line('done', `PR #${runtime(task).mergedPull} 병합함`));
   // GitHub 저장소가 아니거나 gh가 없으면 PR 이야기를 꺼내지 않는다.
   // 아직 묻지 않은 것을 'PR 없음'이라고 하지 않는다.

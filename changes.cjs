@@ -711,6 +711,29 @@ async function ghApi(cwd, route) {
   })).stdout).flat();
 }
 
+const threadQuery = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}
+  nodes{isResolved isOutdated path line originalLine comments(first:50){pageInfo{hasNextPage}nodes{databaseId author{login __typename}body createdAt url replyTo{databaseId}}}}}}}}`;
+const threadPages = 5; // 묶음 500개. 넘으면 일부만 읽었다고 말한다
+// 코드 의견. 묶음(GraphQL)으로 읽어야 해결됐는지 안다. 안 되면 REST로 읽고, 둘 다 안 되면 '없음'이 아니라 '읽지 못함'이다.
+async function readReviewComments({ graphql, rest }) {
+  const { commentsFromThreads, commentFromRest } = await pullModel();
+  try {
+    const comments = [];
+    let partial = false, after = null;
+    for (let left = threadPages; left > 0; left--) {
+      const page = commentsFromThreads(await graphql(after));
+      if (!page) throw new Error('reviewThreads');
+      comments.push(...page.comments);
+      partial ||= page.partial;
+      after = page.next;
+      if (!after) return { comments, unknown: false, partial };
+    }
+    return { comments, unknown: false, partial: true };
+  } catch { /* 아래에서 예전 방법으로 읽는다 */ }
+  try { return { comments: (await rest()).map(commentFromRest), unknown: false, partial: false }; }
+  catch { return { comments: [], unknown: true, partial: false }; }
+}
+
 // 현재 브랜치의 열린 PR 피드백. PR이 없으면 null.
 async function pullRequestFeedback(cwd) {
   const snapshot = await status(cwd);
@@ -729,7 +752,13 @@ async function pullRequestFeedback(cwd) {
     throw new Error('PR 정보를 가져오지 못했습니다.');
   }
   const { normalizeCheck } = await pullModel();
-  const reviewComments = await ghApi(snapshot.root, 'repos/' + repository + '/pulls/' + view.number + '/comments').catch(() => []);
+  const [owner, name] = repository.split('/');
+  const notes = await readReviewComments({
+    graphql: async after => JSON.parse((await exec('gh', ['api', 'graphql', '-f', 'query=' + threadQuery, '-f', 'owner=' + owner, '-f', 'name=' + name, '-F', 'number=' + view.number, ...(after ? ['-f', 'after=' + after] : [])], {
+      cwd: snapshot.root, windowsHide: true, timeout: 20000, maxBuffer: limit, env: { ...process.env, GH_PROMPT_DISABLED: '1' }
+    })).stdout),
+    rest: () => ghApi(snapshot.root, 'repos/' + repository + '/pulls/' + view.number + '/comments')
+  });
   return {
     repository, branch: snapshot.branch, number: view.number, url: view.url, title: view.title,
     state: view.state ?? '', head: view.headRefOid, reviewDecision: view.reviewDecision ?? '',
@@ -739,10 +768,7 @@ async function pullRequestFeedback(cwd) {
       id: review.id, author: review.author?.login ?? '', state: review.state, body: review.body ?? '', at: review.submittedAt
     })),
     comments: (view.comments ?? []).map(comment => ({ id: comment.id, author: comment.author?.login ?? '', body: comment.body ?? '', at: comment.createdAt })),
-    reviewComments: reviewComments.map(comment => ({
-      id: String(comment.id), author: comment.user?.login ?? '', body: comment.body ?? '', path: comment.path ?? '',
-      line: comment.line ?? comment.original_line ?? null, at: comment.created_at, url: comment.html_url ?? '', replyTo: comment.in_reply_to_id ?? null
-    }))
+    reviewComments: notes.comments, reviewCommentsUnknown: notes.unknown, reviewCommentsPartial: notes.partial
   };
 }
 
@@ -864,4 +890,4 @@ async function verifyProfile(shell, cwd, command, expected, { needs = '' } = {})
 
 module.exports = { git, locate, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
   createTaskWorktree, removeWorktree, stage, unstage, stageAll, commit, push,
-  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog };
+  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, readReviewComments, failedCheckLog };

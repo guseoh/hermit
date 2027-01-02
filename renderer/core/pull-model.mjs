@@ -24,12 +24,43 @@ export function rollupChecks(checks) {
   return states.every(state => PASSED.includes(state)) ? 'pass' : 'unknown';
 }
 
+/** GraphQL reviewThreads 한 쪽을 의견 목록으로. 번호는 REST와 같은 숫자라 전에 본 표시가 그대로 맞는다. 모양이 다르면 null. */
+export function commentsFromThreads(answer) {
+  const threads = answer?.data?.repository?.pullRequest?.reviewThreads;
+  if (!Array.isArray(threads?.nodes)) return null;
+  return {
+    next: threads.pageInfo?.hasNextPage ? threads.pageInfo.endCursor : null, partial: threads.nodes.some(thread => thread.comments?.pageInfo?.hasNextPage),
+    comments: threads.nodes.flatMap(thread => (thread.comments?.nodes ?? []).map(comment => ({
+      id: String(comment.databaseId), author: (comment.author?.login ?? '') + (comment.author?.__typename === 'Bot' ? '[bot]' : ''), body: comment.body ?? '', path: thread.path ?? '',
+      line: (thread.isOutdated ? thread.originalLine : thread.line ?? thread.originalLine) ?? null, resolved: thread.isResolved === true, outdated: thread.isOutdated === true,
+      at: comment.createdAt, url: comment.url ?? '', replyTo: comment.replyTo?.databaseId ?? null
+    })))
+  };
+}
+/** REST 의견 하나. 해결됐는지는 알려 주지 않는다(null). 지금 줄이 비고 처음 줄만 있으면 지난 코드에 달린 것이다. */
+export const commentFromRest = comment => ({
+  id: String(comment.id), author: comment.user?.login ?? '', body: comment.body ?? '', path: comment.path ?? '', line: comment.line ?? comment.original_line ?? null,
+  resolved: null, outdated: comment.line == null && comment.original_line != null, at: comment.created_at, url: comment.html_url ?? '', replyTo: comment.in_reply_to_id ?? null
+});
+
+const countComments = ({ reviewComments: list, reviewCommentsUnknown: unknown = false, reviewCommentsPartial: partial = false }) => {
+  const open = list.filter(comment => comment.resolved !== true);
+  return { unknown, partial, open: open.length, outdated: open.filter(comment => comment.outdated).length, resolved: list.length - open.length, unsure: open.some(comment => comment.resolved == null) };
+};
+/** 코드 의견 한 줄. 의견이 없으면 빈 글이다. 읽지 못한 것과 없는 것을 나눈다. */
+export function commentLine(pr) {
+  const seen = pr?.comments;
+  if (seen?.unknown) return 'PR 의견을 읽지 못함';
+  if (!seen || !(seen.open + seen.resolved)) return '';
+  return ['코드 의견 ' + seen.open, seen.outdated && '지난 코드 ' + seen.outdated, seen.resolved && '해결됨 ' + seen.resolved, seen.unsure && '해결 여부 모름', seen.partial && '일부만 읽음'].filter(Boolean).join(' · ');
+}
+
 /** 피드백 조회 결과로 작업에 남길 PR 정보. 같은 PR이면 앞서 알던 값을 잃지 않는다. */
 export function pullFromFeedback(feedback, previous = null) {
   if (!feedback) return null;
   const kept = previous?.number === feedback.number ? previous : {};
   return {
-    ...kept, lookupFailed: false, state: feedback.state ?? '', number: feedback.number, title: feedback.title, repository: feedback.repository, url: feedback.url, head: feedback.head,
+    ...kept, ...(feedback.reviewComments ? { comments: countComments(feedback) } : {}), lookupFailed: false, state: feedback.state ?? '', number: feedback.number, title: feedback.title, repository: feedback.repository, url: feedback.url, head: feedback.head,
     ciState: feedback.checksUnknown ? 'unknown' : rollupChecks(feedback.checks), failed: (feedback.checks ?? []).filter(check => check.failed).map(check => check.name),
     reviewDecision: feedback.reviewDecision ?? '', isDraft: feedback.isDraft === true, mergeable: feedback.mergeable ?? '', mergeState: feedback.mergeState ?? '', base: feedback.base ?? ''
   };
